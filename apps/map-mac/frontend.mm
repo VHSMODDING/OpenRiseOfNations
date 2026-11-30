@@ -63,7 +63,7 @@ const MainItem kMainItems[5] = {
     {"Tutorials", "Learn to play, step by step. Start with Tutorial 1.", true},
     {"Skirmish", "Battle computer opponents on a ready-made map.", true},
     {"Scenarios", "Chess exercises and the battle maps of the Conquer the World campaigns.", true},
-    {"Multiplayer", "Not available yet.", false},
+    {"Multiplayer", "LAN: host a game on a skirmish map, or join a game on your network.", true},
     {"Quit", "Leave Rise of Nations and return to the desktop.", true},
 };
 
@@ -1229,6 +1229,7 @@ NSCursor* ron_game_cursor(const ron::GameFiles& files, int cid) {
 			case 0: [self showScreen:@"tutorials"]; break;
 			case 1: [self showScreen:@"skirmish"]; break;
 			case 2: [self showScreen:@"scenarios"]; break;
+			case 3: [self.host frontEndMultiplayer]; break;
 			case 4: [self openQuitPopup]; break;
 			default: break;
 		}

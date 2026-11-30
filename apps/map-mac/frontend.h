@@ -16,6 +16,8 @@
 // Play a scenario (path relative to the install); difficulty 0..5, or -1 to keep the scenario's default (tutorials).
 - (void)frontEndPlay:(NSString*)scenario difficulty:(int)difficulty;
 - (void)frontEndChangeFolder;
+// LAN multiplayer: host (then pick a skirmish map) or join.
+- (void)frontEndMultiplayer;
 - (void)frontEndQuit;
 @end
 

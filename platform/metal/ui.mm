@@ -87,8 +87,34 @@ id<MTLTexture> make_rgba(id<MTLDevice> device, int w, int h, const uint8_t* rgba
 
 // ---------------------------------------------------------------- fonts
 
+// fonts.xml names system fonts (Georgia, Arial) that Windows installs; on macOS take the same family from the system
+// font folders, with the style's bold / italic face when there is one.
+static std::string system_font_path(const std::string& name, const std::string& style) {
+	if (name.empty()) return {};
+	const bool b = style.find('B') != std::string::npos, i = style.find('I') != std::string::npos;
+	std::vector<std::string> names;
+	const std::string face = b && i ? " Bold Italic" : b ? " Bold" : i ? " Italic" : "";
+	if (!face.empty()) names.push_back(name + face);
+	names.push_back(name);
+	for (const char* dir : {"/System/Library/Fonts/Supplemental/", "/System/Library/Fonts/", "/Library/Fonts/"}) {
+		for (const std::string& n : names) {
+			for (const char* ext : {".ttf", ".TTF"}) {
+				const std::string p = std::string(dir) + n + ext;
+				if (FILE* f = std::fopen(p.c_str(), "rb")) {
+					std::fclose(f);
+					return p;
+				}
+			}
+		}
+	}
+	return {};
+}
+
 bool UiFont::init(const GameFiles& files, const FontEntry& entry, float scale, id<MTLDevice> device) {
-	const std::string path = files.resolve(entry.file).empty() ? files.resolve("Data/Fonts/arial.ttf") : files.resolve(entry.file);
+	std::string path = entry.file.empty() ? std::string() : files.resolve(entry.file);
+	if (path.empty()) path = system_font_path(entry.name, entry.style);
+	if (path.empty()) path = files.resolve("Data/Fonts/arial.ttf");
+	if (path.empty()) path = system_font_path("Arial", entry.style);
 	if (path.empty()) return false;
 	entry_ = entry;
 	scale_ = scale;

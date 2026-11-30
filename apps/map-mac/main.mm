@@ -97,6 +97,7 @@
 #include "audio.hpp"
 #include "sim/script_ui.hpp"
 #include "renderer.hpp"
+#include "net/lan.hpp"
 #include "ui.hpp"
 #include "unit_draw.hpp"
 #import "frontend.h"
@@ -368,6 +369,66 @@ static int64_t sim_key(int32_t who, int32_t o, int32_t guy = 0) { return (int64_
 // GameInfo difficulty from --difficulty (0 easiest .. 5; -1 keeps the default 2). AI armies only attack once they
 // have enough standard units for the current military epoch (ai-spec find_target); in tut5 that takes difficulty 4.
 static int g_difficulty = -1;
+// The LAN session of the game being loaded / played (nullptr: solo). Owned here; the front end creates it.
+std::unique_ptr<ron::net::Lan> g_lan;
+// The skirmish setup of a solo game (a LAN game uses g_lan->setup()).
+ron::net::Setup g_setup;
+
+// Applies a skirmish setup to the scenario players (before Game::load; every peer does the same) and returns the seat
+// of each peer. Without per-player settings: peer 0 takes the first human seat, peer i the i-th computer seat.
+static std::vector<int32_t> apply_setup(ron::Scenario& sc, const ron::net::Setup& st, int peers) {
+	std::vector<int32_t> seats(size_t(std::max(1, peers)), -1);
+	auto playable = [](const ron::ScenarioPlayer& p) { return p.who != ron::sim::kGaiaWho && p.who != 0; };
+	if (st.players.empty()) {
+		for (const ron::ScenarioPlayer& p : sc.players)
+			if (p.is_human && playable(p)) {
+				seats[0] = p.who;
+				break;
+			}
+		size_t k = 1;
+		for (ron::ScenarioPlayer& p : sc.players) {
+			if (k >= seats.size()) break;
+			if (p.is_human || !playable(p)) continue;
+			p.is_human = 4;
+			seats[k++] = p.who;
+		}
+		return seats;
+	}
+	std::map<int32_t, ron::net::Setup::Player> cfg;
+	for (const auto& pl : st.players) cfg[pl.who] = pl;
+	bool teams = false;
+	for (ron::ScenarioPlayer& p : sc.players) {
+		auto it = cfg.find(p.who);
+		if (!playable(p) || it == cfg.end()) continue;
+		const auto& c = it->second;
+		p.is_human = c.peer >= 0 ? 4 : 0;
+		if (c.peer >= 0 && c.peer < int(seats.size())) seats[size_t(c.peer)] = p.who;
+		if (c.tribe >= 0) p.tribe = c.tribe;
+		if (c.difficulty >= 0) p.difficulty = c.difficulty;
+		teams |= c.team >= 0;
+	}
+	if (teams) {
+		auto team_of = [&](int32_t who) {
+			auto it = cfg.find(who);
+			return it == cfg.end() || it->second.team < 0 ? 100 + who : it->second.team;  // no team: alone
+		};
+		for (ron::ScenarioPlayer& p : sc.players) {
+			if (!playable(p)) continue;
+			std::vector<ron::ScenarioPlayer::Diplo> d;
+			for (const auto& e : p.diplomacy)
+				if (e.who == ron::sim::kGaiaWho || e.who == 0) d.push_back(e);
+			for (const ron::ScenarioPlayer& q : sc.players) {
+				if (!playable(q) || q.who == p.who) continue;
+				d.push_back({q.who, team_of(p.who) == team_of(q.who) ? 2 : 0, 0});
+			}
+			p.diplomacy = d;
+			p.has_diplomacy = true;
+			if (std::find(p.child_order.begin(), p.child_order.end(), uint16_t(41)) == p.child_order.end())
+				p.child_order.push_back(41);
+		}
+	}
+	return seats;
+}
 
 // Debugging aid: RON_SKIP=floor,land,trans,coral,water skips those passes.
 static bool debug_skip(const char* pass) {
@@ -561,6 +622,9 @@ static hud::Resources hud_resources(const ron::sim::Game* g, int who) {
 	std::unique_ptr<ron::sim::Game> _game;
 	std::unordered_map<int32_t, int> _pieceGraphic;    // gpiece -> unit graphic (-1: unknown)
 	ron::sim::CommandManager _cm;
+	std::vector<ron::sim::Command> _netLocal;  // LAN: issued since the last submit
+	int32_t _netSent;
+	BOOL _netWaiting;
 	ron::sim::GameView _prevView, _curView;
 	std::unordered_map<int64_t, size_t> _prevIndex;  // sim_key(who, o) -> index in _prevView.units
 	std::map<std::pair<int, int>, int> _scenarioGraphic;  // (who, o) -> unit graphic from the scenario resolution
@@ -777,7 +841,31 @@ static hud::Resources hud_resources(const ron::sim::Game* g, int who) {
 				_game = std::make_unique<ron::sim::Game>();
 				_game->anims = _art.get();
 				if (g_difficulty >= 0) _game->info.difficulty = uint8_t(g_difficulty);
-				_game->load(files, sc, *_simRules, _simSeed);
+				std::vector<int32_t> seats;
+				if (g_lan || !g_setup.players.empty()) {
+					ron::Scenario msc = sc;
+					seats = apply_setup(msc, g_lan ? g_lan->setup() : g_setup, g_lan ? g_lan->peers() : 1);
+					for (int32_t seat : seats)
+						if (seat < 0) throw std::runtime_error("a player has no seat on this map");
+					_game->load(files, msc, *_simRules, _simSeed);
+					_game->local_play = seats[0];
+				}
+				if (g_lan) {
+					g_lan->set_seats(seats);
+					_game->local_play = g_lan->seat();
+					_cm.repeat_groups = false;
+					const int32_t mine = g_lan->seat();
+					__unsafe_unretained MapRenderer* me = self;
+					_cm.sink = [me, mine](int32_t play, std::vector<ron::sim::Command>&& cmds) {
+						if (play != mine) return;  // only our own leader's units
+						for (auto& c : cmds) me->_netLocal.push_back(std::move(c));
+					};
+					g_lan->begin(_game->frame);
+					_netSent = _game->frame - 1;
+					std::printf("lan: peer %d of %d plays seat %d\n", g_lan->index(), g_lan->peers(), mine);
+				} else if (seats.empty()) {
+					_game->load(files, sc, *_simRules, _simSeed);
+				}
 				// Scenario, general powers and AI production scripts (sim/script_host.hpp).
 				const ron::sim::ScriptLoadReport srep = ron::sim::script_host_load(*_game, files, path, sc);
 				for (const std::string& e : srep.errors) std::fprintf(stderr, "script: %s\n", e.c_str());
@@ -1112,6 +1200,20 @@ static hud::Resources hud_resources(const ron::sim::Game* g, int who) {
 			[self cameraStep:kSimFrameMs];
 		}
 		_cm.process_turn(*_game);
+		if (g_lan) {
+			const int32_t f = _game->frame;
+			if (_netSent < f) {
+				g_lan->submit(f + g_lan->setup().delay, _netLocal, [self netChecksum]);
+				_netLocal.clear();
+				_netSent = f;
+			}
+			if (g_lan->failed() || !g_lan->ready(f)) {
+				_netWaiting = YES;
+				break;
+			}
+			_netWaiting = NO;
+			for (const auto& [seat, cmds] : g_lan->take(f)) _cm.execute(*_game, seat, cmds);
+		}
 		[self fillScriptInput];
 		_game->do_frame();
 		[self consumeScript];
@@ -1120,6 +1222,19 @@ static hud::Resources hud_resources(const ron::sim::Game* g, int who) {
 		_curView = ron::sim::make_view(*_game);
 	}
 	if (frames > 0) [self syncSimBuildings];
+}
+
+// LAN: a checksum of the simulation state the peers compare (frame, random seed, every unit's place and state).
+- (uint32_t)netChecksum {
+	uint32_t h = 2166136261u;
+	auto mix = [&](uint32_t v) { h = (h ^ v) * 16777619u; };
+	mix(uint32_t(_game->frame));
+	mix(_game->rng.seed());
+	for (const ron::sim::UnitView& u : _curView.units) {
+		if (!u.alive) continue;
+		mix(uint32_t(u.who)), mix(uint32_t(u.o)), mix(uint32_t(u.type)), mix(uint32_t(u.x)), mix(uint32_t(u.y));
+	}
+	return h;
 }
 
 // GROUP + MOVE_TO from leader `who`'s seat, executed at once (several process_turn calls per frame are allowed; each
@@ -2013,6 +2128,12 @@ static hud::Resources hud_resources(const ron::sim::Game* g, int who) {
 	                                                    _lookAt.x, _lookAt.y, _bloom ? @"  [bloom]" : @""];
 	if (!_selected.empty()) self.view.window.title = [self.view.window.title stringByAppendingFormat:@"  —  %zu selected", _selected.size()];
 	if (_game) self.view.window.title = [self.view.window.title stringByAppendingFormat:@"  —  frame %d%@", _game->frame, _paused ? @" (paused)" : @""];
+	if (g_lan) {
+		NSString* st = g_lan->failed() ? [NSString stringWithFormat:@"LAN: %s", g_lan->error().c_str()]
+		             : g_lan->desync() ? [NSString stringWithFormat:@"LAN: DESYNC at frame %d", g_lan->desync_frame()]
+		             : _netWaiting ? @"LAN: waiting for players…" : [NSString stringWithFormat:@"LAN: %d players", g_lan->peers()];
+		self.view.window.title = [self.view.window.title stringByAppendingFormat:@"  —  %@", st];
+	}
 }
 
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {
@@ -2191,7 +2312,7 @@ static hud::Resources hud_resources(const ron::sim::Game* g, int who) {
 			_simMs -= steps * kSimFrameMs;
 		}
 		[self stepSimulation:steps];
-		if (steps && (_game->frame % 15) == 0) [self updateTitle];
+		if ((steps && (_game->frame % 15) == 0) || (g_lan && (int(_timeMs) / 500) != (int(before) / 500))) [self updateTitle];
 	}
 	_uiScale = view.window ? float(view.window.backingScaleFactor) : 1.0f;
 	if (!_inPopup) [self cameraStep:_timeMs - before];
@@ -3992,6 +4113,7 @@ static int vk_of(NSEvent* e) {
 
 // The front end in the window (screen nil: the one remembered from last time).
 - (BOOL)showMenu:(NSString*)screen {
+	g_lan.reset();
 	if (!self.menu) {
 		NSString* err = nil;
 		self.menu = [[FrontEnd alloc] initWithDevice:self.device gameDir:self.gameDir error:&err];
@@ -4034,14 +4156,218 @@ static int vk_of(NSEvent* e) {
 	[self.window makeFirstResponder:self.view];
 }
 
+// ---------------------------------------------------------------- LAN multiplayer
+
+// A modal alert re-evaluated every 200 ms: `tick` returns the text to show, or nil to close the alert with
+// NSModalResponseOK (a later button press returns its own response).
+- (NSModalResponse)lanWait:(NSString*)title buttons:(NSArray<NSString*>*)buttons tick:(NSString* (^)(void))tick {
+	NSAlert* a = [[NSAlert alloc] init];
+	a.messageText = title;
+	a.informativeText = tick() ?: @"";
+	for (NSString* b in buttons) [a addButtonWithTitle:b];
+	NSTimer* t = [NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(NSTimer*) {
+		NSString* s = tick();
+		if (!s) [NSApp stopModalWithCode:NSModalResponseOK];
+		else a.informativeText = s;
+	}];
+	[NSRunLoop.currentRunLoop addTimer:t forMode:NSModalPanelRunLoopMode];
+	const NSModalResponse r = [a runModal];
+	[t invalidate];
+	return r;
+}
+
+// The skirmish setup window: per scenario player who plays it (computer, you, a LAN player), nation, team and
+// difficulty. Fills st.players; NO when cancelled.
+- (BOOL)skirmishSetup:(NSString*)scenario peers:(int)peers difficulty:(int)difficulty into:(ron::net::Setup&)st {
+	ron::Scenario sc;
+	std::vector<std::string> tribes;
+	try {
+		ron::GameFiles files(self.gameDir.UTF8String);
+		std::string path = scenario.UTF8String;
+		if (!files.resolve(path).empty()) path = files.resolve(path);
+		sc = ron::parse_scenario(ron::read_file(path));
+		const ron::sim::Rules rules = ron::sim::load_rules(files);
+		for (const auto& t : rules.tribes) {
+			std::string n = ron::sim::to_utf8(t.eng_name.empty() ? t.name : t.eng_name);
+			tribes.push_back(n.empty() ? "Nation " + std::to_string(tribes.size() + 1) : n);
+		}
+	} catch (const std::exception& e) {
+		[self alert:@"Could not read the map" text:@(e.what())];
+		return NO;
+	}
+	ron::Scenario probe = sc;
+	const std::vector<int32_t> autoSeats = apply_setup(probe, ron::net::Setup(), peers);
+	std::vector<const ron::ScenarioPlayer*> rows;
+	for (const ron::ScenarioPlayer& p : sc.players)
+		if (p.who != ron::sim::kGaiaWho && p.who != 0) rows.push_back(&p);
+	if (rows.empty()) return YES;
+
+	NSGridView* grid = [NSGridView gridViewWithNumberOfColumns:5 rows:0];
+	grid.rowSpacing = 6;
+	grid.columnSpacing = 10;
+	auto label = [](NSString* t, bool bold) {
+		NSTextField* l = [NSTextField labelWithString:t];
+		if (bold) l.font = [NSFont boldSystemFontOfSize:NSFont.systemFontSize];
+		return l;
+	};
+	[grid addRowWithViews:@[ label(@"Player", true), label(@"Played by", true), label(@"Nation", true), label(@"Team", true),
+	                        label(@"Difficulty", true) ]];
+	NSMutableArray<NSPopUpButton*>*ctl = [NSMutableArray array], *nat = [NSMutableArray array],
+	                                    *team = [NSMutableArray array], *dif = [NSMutableArray array];
+	const char* kDiff[6] = {"Easiest", "Easy", "Moderate", "Tough", "Tougher", "Toughest"};
+	for (const ron::ScenarioPlayer* p : rows) {
+		NSPopUpButton* c = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+		[c addItemWithTitle:@"Computer"];
+		[c addItemWithTitle:peers > 1 ? @"You (host)" : @"You"];
+		for (int i = 1; i < peers; i++) [c addItemWithTitle:[NSString stringWithFormat:@"LAN player %d", i]];
+		for (size_t i = 0; i < autoSeats.size(); i++)
+			if (autoSeats[i] == p->who) [c selectItemAtIndex:NSInteger(i) + 1];
+		NSPopUpButton* n = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+		[n addItemWithTitle:@"Map default"];
+		for (const std::string& t : tribes) [n addItemWithTitle:@(t.c_str())];
+		NSPopUpButton* t = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+		[t addItemWithTitle:@"Map default"];
+		for (int i = 1; i <= 4; i++) [t addItemWithTitle:[NSString stringWithFormat:@"Team %d", i]];
+		NSPopUpButton* d = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+		for (const char* k : kDiff) [d addItemWithTitle:@(k)];
+		[d selectItemAtIndex:std::clamp(difficulty, 0, 5)];
+		NSString* name = p->name.empty() ? [NSString stringWithFormat:@"Player %d", p->who] : @(p->name.c_str());
+		[grid addRowWithViews:@[ label(name, false), c, n, t, d ]];
+		[ctl addObject:c], [nat addObject:n], [team addObject:t], [dif addObject:d];
+	}
+	for (;;) {
+		NSAlert* a = [[NSAlert alloc] init];
+		a.messageText = @"Skirmish setup";
+		a.informativeText = @"Choose who plays each nation of this map. Players on the same team are allies; everyone "
+		                     "else is at war.";
+		[grid layoutSubtreeIfNeeded];
+		grid.frame = NSMakeRect(0, 0, grid.fittingSize.width, grid.fittingSize.height);
+		a.accessoryView = grid;
+		[a addButtonWithTitle:@"Start"];
+		[a addButtonWithTitle:@"Cancel"];
+		if ([a runModal] != NSAlertFirstButtonReturn) return NO;
+		st.players.clear();
+		std::vector<int> count(size_t(peers), 0);
+		for (size_t i = 0; i < rows.size(); i++) {
+			ron::net::Setup::Player pl;
+			pl.who = rows[i]->who;
+			pl.peer = int32_t(ctl[i].indexOfSelectedItem) - 1;
+			pl.tribe = int32_t(nat[i].indexOfSelectedItem) - 1;
+			pl.team = team[i].indexOfSelectedItem > 0 ? int32_t(team[i].indexOfSelectedItem) : -1;
+			pl.difficulty = int32_t(dif[i].indexOfSelectedItem);
+			if (pl.peer >= 0) count[size_t(pl.peer)]++;
+			st.players.push_back(pl);
+		}
+		if (std::all_of(count.begin(), count.end(), [](int k) { return k == 1; })) return YES;
+		[self alert:@"Check the players" text:@"Every human player (you and each LAN player) must play exactly one nation."];
+	}
+}
+
+- (void)frontEndMultiplayer {
+	g_lan.reset();
+	NSAlert* a = [[NSAlert alloc] init];
+	a.messageText = @"LAN multiplayer";
+	a.informativeText = @"Host a game on this computer, or join a game hosted on your network. Every player needs the same "
+	                     "version of OpenRiseOfNations and the same game files.";
+	[a addButtonWithTitle:@"Host"];
+	[a addButtonWithTitle:@"Join"];
+	[a addButtonWithTitle:@"Cancel"];
+	const NSModalResponse r = [a runModal];
+	if (r == NSAlertFirstButtonReturn) {
+		auto lan = std::make_unique<ron::net::Lan>();
+		std::string err;
+		if (!lan->host(ron::net::kPort, &err)) {
+			[self alert:@"Could not host" text:@(err.c_str())];
+			return;
+		}
+		g_lan = std::move(lan);
+		[self.menu showScreen:@"skirmish"];
+		[self alert:@"Hosting" text:@"Pick a skirmish map and press Play: the game starts once the other players have joined."];
+	} else if (r == NSAlertSecondButtonReturn) {
+		NSAlert* j = [[NSAlert alloc] init];
+		j.messageText = @"Join a LAN game";
+		j.informativeText = @"The host's address (shown on the host's screen):";
+		NSTextField* f = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 240, 24)];
+		f.stringValue = [NSUserDefaults.standardUserDefaults stringForKey:@"LanLastHost"] ?: @"192.168.1.";
+		j.accessoryView = f;
+		[j addButtonWithTitle:@"Join"];
+		[j addButtonWithTitle:@"Cancel"];
+		j.window.initialFirstResponder = f;
+		if ([j runModal] != NSAlertFirstButtonReturn) return;
+		NSString* addr = [f.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+		[NSUserDefaults.standardUserDefaults setObject:addr forKey:@"LanLastHost"];
+		auto lan = std::make_unique<ron::net::Lan>();
+		std::string err;
+		if (!lan->join(addr.UTF8String, ron::net::kPort, &err)) {
+			[self alert:@"Could not join" text:@(err.c_str())];
+			return;
+		}
+		ron::net::Lan* L = lan.get();
+		const NSModalResponse w = [self lanWait:@"Joined" buttons:@[ @"Leave" ] tick:^NSString* {
+			L->poll();
+			if (L->setup_received()) return nil;
+			if (L->failed()) return [NSString stringWithFormat:@"%s", L->error().c_str()];
+			return @"Connected. Waiting for the host to start the game…";
+		}];
+		if (w != NSModalResponseOK) return;
+		g_lan = std::move(lan);
+		const ron::net::Setup s = g_lan->setup();
+		[self frontEndPlay:@(s.scenario.c_str()) difficulty:s.difficulty seed:s.seed];
+	}
+}
+
 - (void)frontEndPlay:(NSString*)scenario difficulty:(int)difficulty {
+	uint32_t seed = 12345;
+	g_setup = ron::net::Setup();
+	if (!g_lan && difficulty >= 0) {
+		if (![self skirmishSetup:scenario peers:1 difficulty:difficulty into:g_setup]) return;
+	}
+	if (g_lan && g_lan->is_host() && !g_lan->setup_received()) {
+		std::string ips;
+		for (const std::string& ip : ron::net::Lan::local_addresses()) ips += (ips.empty() ? "" : ", ") + ip;
+		ron::net::Lan* L = g_lan.get();
+		NSString* ipText = @(ips.empty() ? "?" : ips.c_str());
+		const NSModalResponse r = [self lanWait:@"Hosting a LAN game" buttons:@[ @"Start", @"Cancel" ] tick:^NSString* {
+			L->poll();
+			return [NSString stringWithFormat:@"Players join with this address: %@\n\nPlayers connected: %d (plus you).\n"
+			                                   "Press Start when everyone is in.", ipText, L->clients()];
+		}];
+		if (r != NSAlertFirstButtonReturn) {
+			g_lan.reset();
+			return;
+		}
+		if (L->clients() == 0) {
+			g_lan.reset();
+			[self alert:@"Nobody joined" text:@"Starting a normal game against the computer."];
+			if (![self skirmishSetup:scenario peers:1 difficulty:difficulty into:g_setup]) return;
+		} else {
+			ron::net::Setup s;
+			NSString* root = self.gameDir;
+			NSString* rel = [scenario hasPrefix:[root stringByAppendingString:@"/"]] ? [scenario substringFromIndex:root.length + 1] : scenario;
+			s.scenario = rel.UTF8String;
+			s.seed = arc4random();
+			s.difficulty = difficulty;
+			s.seats.assign(size_t(L->clients() + 1), -1);
+			if (![self skirmishSetup:scenario peers:L->clients() + 1 difficulty:difficulty into:s]) {
+				g_lan.reset();
+				return;
+			}
+			L->start(s);
+			seed = s.seed;
+		}
+	}
+	[self frontEndPlay:scenario difficulty:difficulty seed:seed];
+}
+
+- (void)frontEndPlay:(NSString*)scenario difficulty:(int)difficulty seed:(uint32_t)seed {
 	[self.menu setBusy:@"Loading…"];
 	[self.view draw];
 	dispatch_async(dispatch_get_main_queue(), ^{
 		g_difficulty = difficulty;
 		NSString* err = nil;
-		MapRenderer* r = [[MapRenderer alloc] initWithDevice:self.device gameDir:self.gameDir scenario:scenario simulate:YES seed:12345 error:&err];
+		MapRenderer* r = [[MapRenderer alloc] initWithDevice:self.device gameDir:self.gameDir scenario:scenario simulate:YES seed:seed error:&err];
 		if (!r) {
+			g_lan.reset();
 			[self.menu setBusy:nil];
 			[self.menu showError:[NSString stringWithFormat:@"Could not load the scenario: %@", err ?: @"unknown error"]];
 			return;
