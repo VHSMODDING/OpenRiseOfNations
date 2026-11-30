@@ -1,0 +1,492 @@
+#include "net/lan.hpp"
+
+#include <cerrno>
+#include <cstring>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+using socklen_t = int;
+#define CLOSESOCK closesocket
+static bool would_block() { return WSAGetLastError() == WSAEWOULDBLOCK; }
+static void set_nonblock(int fd) {
+	u_long one = 1;
+	ioctlsocket(fd, FIONBIO, &one);
+}
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <ifaddrs.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#define CLOSESOCK ::close
+static bool would_block() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS; }
+static void set_nonblock(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
+#endif
+
+namespace ron::net {
+
+namespace {
+
+enum Msg : uint8_t { kHello = 1, kWelcome = 2, kCmds = 3, kTurn = 4, kDesync = 5, kBye = 6 };
+
+struct W {
+	std::vector<uint8_t>& b;
+	void u8(uint8_t v) { b.push_back(v); }
+	void u16(uint16_t v) { u8(uint8_t(v)), u8(uint8_t(v >> 8)); }
+	void u32(uint32_t v) { u16(uint16_t(v)), u16(uint16_t(v >> 16)); }
+	void i32(int32_t v) { u32(uint32_t(v)); }
+	void str(const std::string& s) {
+		u32(uint32_t(s.size()));
+		b.insert(b.end(), s.begin(), s.end());
+	}
+	void blob(const std::vector<uint8_t>& v) {
+		u32(uint32_t(v.size()));
+		b.insert(b.end(), v.begin(), v.end());
+	}
+};
+
+struct R {
+	const uint8_t* p;
+	size_t n, i = 0;
+	bool ok = true;
+	bool need(size_t k) {
+		if (i + k > n) ok = false;
+		return ok;
+	}
+	uint8_t u8() { return need(1) ? p[i++] : 0; }
+	uint16_t u16() {
+		const uint16_t lo = u8();
+		return uint16_t(lo | (uint16_t(u8()) << 8));
+	}
+	uint32_t u32() {
+		const uint32_t lo = u16();
+		return lo | (uint32_t(u16()) << 16);
+	}
+	int32_t i32() { return int32_t(u32()); }
+	std::string str() {
+		const uint32_t k = u32();
+		if (!need(k)) return {};
+		std::string s(reinterpret_cast<const char*>(p + i), k);
+		i += k;
+		return s;
+	}
+	std::vector<uint8_t> blob() {
+		const uint32_t k = u32();
+		if (!need(k)) return {};
+		std::vector<uint8_t> v(p + i, p + i + k);
+		i += k;
+		return v;
+	}
+};
+
+#ifdef _WIN32
+struct WsaInit {
+	WsaInit() {
+		WSADATA d;
+		WSAStartup(MAKEWORD(2, 2), &d);
+	}
+} g_wsa;
+#else
+struct NoSigpipe {
+	NoSigpipe() { signal(SIGPIPE, SIG_IGN); }
+} g_nosigpipe;
+#endif
+
+void tune(int fd) {
+	int one = 1;
+	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof one);
+#ifdef SO_NOSIGPIPE
+	setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+#endif
+	set_nonblock(fd);
+}
+
+}  // namespace
+
+void encode_commands(const std::vector<sim::Command>& cmds, std::vector<uint8_t>& out) {
+	W w{out};
+	w.u16(uint16_t(cmds.size()));
+	for (const sim::Command& c : cmds) {
+		w.u8(uint8_t(c.verb));
+		w.i32(c.who);
+		w.u16(uint16_t(c.objects.size()));
+		for (uint16_t o : c.objects) w.u16(o);
+		for (int32_t v : {c.x, c.y, c.set_angle}) w.i32(v);
+		w.u32(c.angle);
+		for (int8_t v : {c.orders, c.queued, c.form, c.width, c.disembark}) w.u8(uint8_t(v));
+		for (int32_t v : {c.form32, c.rotate, c.stance, c.ox, c.whom, c.ignore, c.order_kind, c.x2, c.y2, c.type, c.num,
+		                  c.all, c.mask, c.set, c.action, c.add_to_end})
+			w.i32(v);
+		w.u16(c.uid);
+		for (int32_t v : {c.good, c.amount, c.flags, c.peasants, c.peasants_wait, c.buildings}) w.i32(v);
+		w.u32(c.option_flags);
+	}
+}
+
+bool decode_commands(const uint8_t* p, size_t n, std::vector<sim::Command>& out) {
+	R r{p, n};
+	const uint16_t count = r.u16();
+	for (uint16_t k = 0; k < count && r.ok; k++) {
+		sim::Command c;
+		c.verb = sim::Verb(r.u8());
+		c.who = r.i32();
+		const uint16_t no = r.u16();
+		for (uint16_t j = 0; j < no && r.ok; j++) c.objects.push_back(r.u16());
+		for (int32_t* v : {&c.x, &c.y, &c.set_angle}) *v = r.i32();
+		c.angle = r.u32();
+		for (int8_t* v : {&c.orders, &c.queued, &c.form, &c.width, &c.disembark}) *v = int8_t(r.u8());
+		for (int32_t* v : {&c.form32, &c.rotate, &c.stance, &c.ox, &c.whom, &c.ignore, &c.order_kind, &c.x2, &c.y2,
+		                   &c.type, &c.num, &c.all, &c.mask, &c.set, &c.action, &c.add_to_end})
+			*v = r.i32();
+		c.uid = r.u16();
+		for (int32_t* v : {&c.good, &c.amount, &c.flags, &c.peasants, &c.peasants_wait, &c.buildings}) *v = r.i32();
+		c.option_flags = r.u32();
+		if (r.ok) out.push_back(std::move(c));
+	}
+	return r.ok;
+}
+
+Lan::Lan() = default;
+
+Lan::~Lan() {
+	for (Conn& c : conns_) {
+		if (c.fd >= 0) {
+			send_msg(c, kBye, {});
+			flush(c);
+			CLOSESOCK(c.fd);
+		}
+	}
+	if (listen_fd_ >= 0) CLOSESOCK(listen_fd_);
+}
+
+void Lan::fail(const std::string& e) {
+	if (error_.empty()) error_ = e;
+}
+
+bool Lan::host(uint16_t port, std::string* err) {
+	host_ = true;
+	index_ = 0;
+	listen_fd_ = int(socket(AF_INET, SOCK_STREAM, 0));
+	if (listen_fd_ < 0) {
+		if (err) *err = "socket() failed";
+		return false;
+	}
+	int one = 1;
+	setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof one);
+	sockaddr_in a{};
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_ANY);
+	a.sin_port = htons(port);
+	if (bind(listen_fd_, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || listen(listen_fd_, 8) != 0) {
+		if (err) *err = "port " + std::to_string(port) + " is busy (" + std::strerror(errno) + ")";
+		CLOSESOCK(listen_fd_);
+		listen_fd_ = -1;
+		return false;
+	}
+	set_nonblock(listen_fd_);
+	return true;
+}
+
+bool Lan::join(const std::string& address, uint16_t port, std::string* err) {
+	host_ = false;
+	addrinfo hints{}, *res = nullptr;
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_STREAM;
+	if (getaddrinfo(address.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res) {
+		if (err) *err = "unknown address " + address;
+		return false;
+	}
+	const int fd = int(socket(AF_INET, SOCK_STREAM, 0));
+	set_nonblock(fd);
+	connect(fd, res->ai_addr, socklen_t(res->ai_addrlen));
+	freeaddrinfo(res);
+	fd_set ws;
+	FD_ZERO(&ws);
+	FD_SET(fd, &ws);
+	timeval tv{5, 0};
+	int soerr = 0;
+	socklen_t len = sizeof soerr;
+	if (select(fd + 1, nullptr, &ws, nullptr, &tv) <= 0 ||
+	    getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&soerr), &len) != 0 || soerr != 0) {
+		if (err) *err = "could not reach " + address + ":" + std::to_string(port);
+		CLOSESOCK(fd);
+		return false;
+	}
+	tune(fd);
+	conns_.push_back(Conn{fd, {}, {}, 0});
+	std::vector<uint8_t> b;
+	W w{b};
+	w.u32(kProtocol);
+	send_msg(conns_[0], kHello, b);
+	flush(conns_[0]);
+	return true;
+}
+
+int Lan::clients() const {
+	int n = 0;
+	for (const Conn& c : conns_) n += c.fd >= 0;
+	return n;
+}
+
+void Lan::send_msg(Conn& c, uint8_t type, const std::vector<uint8_t>& payload) {
+	if (c.fd < 0) return;
+	W w{c.out};
+	w.u32(uint32_t(payload.size() + 1));
+	w.u8(type);
+	c.out.insert(c.out.end(), payload.begin(), payload.end());
+}
+
+void Lan::flush(Conn& c) {
+	while (c.fd >= 0 && !c.out.empty()) {
+		const auto k = ::send(c.fd, reinterpret_cast<const char*>(c.out.data()), int(c.out.size()), 0);
+		if (k > 0) {
+			c.out.erase(c.out.begin(), c.out.begin() + k);
+		} else {
+			if (k < 0 && would_block()) return;
+			CLOSESOCK(c.fd);
+			c.fd = -1;
+			fail(host_ ? "a player left the game" : "connection to the host lost");
+		}
+	}
+}
+
+void Lan::read(Conn& c) {
+	uint8_t buf[16384];
+	while (c.fd >= 0) {
+		const auto k = ::recv(c.fd, reinterpret_cast<char*>(buf), sizeof buf, 0);
+		if (k > 0) {
+			c.in.insert(c.in.end(), buf, buf + k);
+			continue;
+		}
+		if (k < 0 && would_block()) break;
+		CLOSESOCK(c.fd);
+		c.fd = -1;
+		fail(host_ ? "a player left the game" : "connection to the host lost");
+	}
+	size_t at = 0;
+	while (c.in.size() - at >= 4) {
+		const uint32_t len = uint32_t(c.in[at]) | uint32_t(c.in[at + 1]) << 8 | uint32_t(c.in[at + 2]) << 16 |
+		                     uint32_t(c.in[at + 3]) << 24;
+		if (len == 0 || len > (16u << 20)) {
+			fail("bad network message");
+			break;
+		}
+		if (c.in.size() - at - 4 < len) break;
+		handle(c, c.in[at + 4], c.in.data() + at + 5, len - 1);
+		at += 4 + len;
+	}
+	c.in.erase(c.in.begin(), c.in.begin() + long(at));
+}
+
+void Lan::poll() {
+	if (host_ && listen_fd_ >= 0) {
+		for (;;) {
+			const int fd = int(accept(listen_fd_, nullptr, nullptr));
+			if (fd < 0) break;
+			if (have_setup_) {  // game already started
+				CLOSESOCK(fd);
+				continue;
+			}
+			tune(fd);
+			conns_.push_back(Conn{fd, {}, {}, int(conns_.size()) + 1});
+		}
+	}
+	for (Conn& c : conns_) {
+		read(c);
+		flush(c);
+	}
+	if (host_ && !have_setup_) {  // drop clients that left the lobby
+		std::vector<Conn> keep;
+		for (Conn& c : conns_)
+			if (c.fd >= 0) keep.push_back(std::move(c));
+		for (size_t i = 0; i < keep.size(); i++) keep[i].index = int(i) + 1;
+		conns_ = std::move(keep);
+		error_.clear();
+	}
+}
+
+void Lan::start(const Setup& s) {
+	setup_ = s;
+	have_setup_ = true;
+	if (listen_fd_ >= 0) {
+		CLOSESOCK(listen_fd_);
+		listen_fd_ = -1;
+	}
+	for (Conn& c : conns_) {
+		std::vector<uint8_t> b;
+		W w{b};
+		w.u32(kProtocol);
+		w.i32(c.index);
+		w.str(s.scenario);
+		w.u32(s.seed);
+		w.i32(s.difficulty);
+		w.i32(s.delay);
+		w.u32(uint32_t(s.seats.size()));
+		for (int32_t seat : s.seats) w.i32(seat);
+		w.u32(uint32_t(s.players.size()));
+		for (const Setup::Player& pl : s.players) {
+			for (int32_t v : {pl.who, pl.peer, pl.tribe, pl.team, pl.difficulty}) w.i32(v);
+		}
+		send_msg(c, kWelcome, b);
+		flush(c);
+	}
+}
+
+void Lan::handle(Conn& c, uint8_t type, const uint8_t* p, size_t n) {
+	R r{p, n};
+	switch (type) {
+		case kHello:
+			if (r.u32() != kProtocol) fail("a player runs another version");
+			break;
+		case kWelcome: {
+			if (r.u32() != kProtocol) {
+				fail("the host runs another version");
+				return;
+			}
+			index_ = r.i32();
+			setup_.scenario = r.str();
+			setup_.seed = r.u32();
+			setup_.difficulty = r.i32();
+			setup_.delay = r.i32();
+			const uint32_t k = r.u32();
+			setup_.seats.clear();
+			for (uint32_t i = 0; i < k && r.ok && i < 8; i++) setup_.seats.push_back(r.i32());
+			const uint32_t np = r.u32();
+			setup_.players.clear();
+			for (uint32_t i = 0; i < np && r.ok && i < 16; i++) {
+				Setup::Player pl;
+				for (int32_t* v : {&pl.who, &pl.peer, &pl.tribe, &pl.team, &pl.difficulty}) *v = r.i32();
+				setup_.players.push_back(pl);
+			}
+			have_setup_ = r.ok;
+			break;
+		}
+		case kCmds: {  // host: a client's packet
+			const int32_t frame = r.i32();
+			const uint32_t sum = r.u32();
+			std::vector<uint8_t> blob = r.blob();
+			if (r.ok) host_packet(c.index, frame, sum, std::move(blob));
+			break;
+		}
+		case kTurn: {  // client
+			const int32_t frame = r.i32();
+			const uint32_t k = r.u32();
+			Turn t;
+			for (uint32_t i = 0; i < k && r.ok; i++) {
+				const int32_t seat = r.i32();
+				std::vector<uint8_t> blob = r.blob();
+				std::vector<sim::Command> cmds;
+				if (!decode_commands(blob.data(), blob.size(), cmds)) r.ok = false;
+				t.emplace_back(seat, std::move(cmds));
+			}
+			if (r.ok) turns_[frame] = std::move(t);
+			else fail("bad turn from the host");
+			break;
+		}
+		case kDesync:
+			if (desync_frame_ < 0) desync_frame_ = r.i32();
+			break;
+		case kBye:
+			fail(host_ ? "a player left the game" : "the host left the game");
+			break;
+		default: break;
+	}
+}
+
+void Lan::begin(int32_t base_frame) {
+	base_ = base_frame;
+	pending_.clear();
+	turns_.clear();
+}
+
+void Lan::host_packet(int index, int32_t frame, uint32_t checksum, std::vector<uint8_t> blob) {
+	Pending& pd = pending_[frame];
+	pd.by_peer[index] = {checksum, std::move(blob)};
+	if (int(pd.by_peer.size()) < peers()) return;
+	// Compare the checksums (all were taken at frame - delay).
+	const uint32_t ref = pd.by_peer.begin()->second.first;
+	for (const auto& [i, v] : pd.by_peer) {
+		if (v.first != ref && desync_frame_ < 0) {
+			desync_frame_ = frame - setup_.delay;
+			std::vector<uint8_t> b;
+			W w{b};
+			w.i32(desync_frame_);
+			for (Conn& c : conns_) send_msg(c, kDesync, b);
+		}
+	}
+	std::vector<uint8_t> msg;
+	W w{msg};
+	w.i32(frame);
+	w.u32(uint32_t(pd.by_peer.size()));
+	Turn t;
+	for (const auto& [i, v] : pd.by_peer) {
+		const int32_t seat = setup_.seats[size_t(i)];
+		w.i32(seat);
+		w.blob(v.second);
+		std::vector<sim::Command> cmds;
+		decode_commands(v.second.data(), v.second.size(), cmds);
+		t.emplace_back(seat, std::move(cmds));
+	}
+	for (Conn& c : conns_) {
+		send_msg(c, kTurn, msg);
+		flush(c);
+	}
+	turns_[frame] = std::move(t);
+	pending_.erase(frame);
+}
+
+void Lan::submit(int32_t frame, const std::vector<sim::Command>& cmds, uint32_t checksum) {
+	std::vector<uint8_t> blob;
+	encode_commands(cmds, blob);
+	if (host_) {
+		host_packet(0, frame, checksum, std::move(blob));
+	} else if (!conns_.empty()) {
+		std::vector<uint8_t> b;
+		W w{b};
+		w.i32(frame);
+		w.u32(checksum);
+		w.blob(blob);
+		send_msg(conns_[0], kCmds, b);
+		flush(conns_[0]);
+	}
+}
+
+bool Lan::ready(int32_t frame) {
+	if (frame < base_ + setup_.delay) return true;
+	if (turns_.count(frame)) return true;
+	poll();
+	return turns_.count(frame) != 0;
+}
+
+Turn Lan::take(int32_t frame) {
+	auto it = turns_.find(frame);
+	if (it == turns_.end()) return {};
+	Turn t = std::move(it->second);
+	turns_.erase(it);
+	return t;
+}
+
+std::vector<std::string> Lan::local_addresses() {
+	std::vector<std::string> out;
+#ifndef _WIN32
+	ifaddrs* ifs = nullptr;
+	if (getifaddrs(&ifs) != 0) return out;
+	for (ifaddrs* i = ifs; i; i = i->ifa_next) {
+		if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET) continue;
+		char buf[INET_ADDRSTRLEN];
+		inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(i->ifa_addr)->sin_addr, buf, sizeof buf);
+		if (std::strncmp(buf, "127.", 4) != 0) out.push_back(buf);
+	}
+	freeifaddrs(ifs);
+#endif
+	return out;
+}
+
+}  // namespace ron::net

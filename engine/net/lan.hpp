@@ -1,0 +1,118 @@
+// LAN multiplayer: deterministic lockstep over TCP with the host as relay (OpenRiseOfNations protocol; it does NOT
+// talk to the original game).
+//
+// Every peer runs the whole simulation. Player commands are not executed when issued: each peer sends the commands
+// it issued during frame F, stamped for frame F + delay, to the host. When the host holds every peer's packet for a
+// frame it broadcasts one TURN (the packets in peer order) and every peer, the host included, executes that TURN
+// before Game::do_frame of that frame. Frames [base, base + delay) carry no commands. Each packet also carries a
+// checksum of the sender's state; the host compares them per frame and flags a desync.
+//
+// Lobby: the host listens (kPort), clients connect, the host picks the scenario and calls start(), which sends each
+// client the Setup and its peer index. The scenario's first human seat belongs to the host (peer 0); peer i >= 1 takes
+// setup.seats[i], a seat that every peer turns human before Game::load.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "sim/commands.hpp"
+
+namespace ron::net {
+
+constexpr uint16_t kPort = 47624;
+constexpr uint32_t kProtocol = 2;
+
+struct Setup {
+	std::string scenario;            // path relative to the install
+	uint32_t seed = 12345;
+	int32_t difficulty = -1;
+	int32_t delay = 4;               // frames between issue and execution (4 x 67 ms)
+	std::vector<int32_t> seats;      // seats[i] = leader played by peer i
+	// Skirmish setup per scenario player (empty: the scenario as authored).
+	struct Player {
+		int32_t who = 0;
+		int32_t peer = -1;        // -1 computer, else the peer index that plays it (0 = host / solo player)
+		int32_t tribe = -1;       // -1 keep the scenario's
+		int32_t team = -1;        // -1 keep the scenario's diplomacy; same team = allied, else at war
+		int32_t difficulty = -1;  // computer players, 0..5; -1 the game's
+	};
+	std::vector<Player> players;
+};
+
+// Applies the skirmish setup to the scenario players before Game::load (every peer does the same) and returns the
+// seat of each peer (index = peer).
+
+
+using Turn = std::vector<std::pair<int32_t, std::vector<sim::Command>>>;  // (seat, commands) in peer order
+
+void encode_commands(const std::vector<sim::Command>& cmds, std::vector<uint8_t>& out);
+bool decode_commands(const uint8_t* p, size_t n, std::vector<sim::Command>& out);
+
+class Lan {
+public:
+	Lan();
+	~Lan();
+	Lan(const Lan&) = delete;
+	Lan& operator=(const Lan&) = delete;
+
+	// ---- lobby
+	bool host(uint16_t port, std::string* err);
+	bool join(const std::string& address, uint16_t port, std::string* err);  // blocking connect (5 s)
+	bool is_host() const { return host_; }
+	int clients() const;                 // host: connected clients
+	void poll();                         // pumps the sockets (lobby and game)
+	void start(const Setup& s);          // host: send WELCOME to every client
+	bool setup_received() const { return have_setup_; }  // client
+	const Setup& setup() const { return setup_; }
+	int index() const { return index_; }  // 0 = host
+	int peers() const { return int(setup_.seats.size()); }
+	void set_seats(std::vector<int32_t> s) { setup_.seats = std::move(s); }
+	int32_t seat() const { return setup_.seats.empty() ? 0 : setup_.seats[size_t(index_)]; }
+
+	// ---- game
+	void begin(int32_t base_frame);
+	// The local commands issued while `frame` was current (executed at frame + delay) and the state checksum.
+	void submit(int32_t frame, const std::vector<sim::Command>& cmds, uint32_t checksum);
+	bool ready(int32_t frame);   // the TURN for `frame` is here (polls)
+	Turn take(int32_t frame);
+
+	bool failed() const { return !error_.empty(); }
+	const std::string& error() const { return error_; }
+	bool desync() const { return desync_frame_ >= 0; }
+	int32_t desync_frame() const { return desync_frame_; }
+
+	static std::vector<std::string> local_addresses();
+
+private:
+	struct Conn {
+		int fd = -1;
+		std::vector<uint8_t> in, out;
+		int index = 0;
+	};
+	void send_msg(Conn& c, uint8_t type, const std::vector<uint8_t>& payload);
+	void flush(Conn& c);
+	void read(Conn& c);
+	void handle(Conn& c, uint8_t type, const uint8_t* p, size_t n);
+	void host_packet(int index, int32_t frame, uint32_t checksum, std::vector<uint8_t> blob);
+	void fail(const std::string& e);
+
+	bool host_ = false;
+	int listen_fd_ = -1;
+	std::vector<Conn> conns_;  // host: clients; client: [0] = host
+	Setup setup_;
+	bool have_setup_ = false;
+	int index_ = 0;
+	int32_t base_ = 0;
+	std::string error_;
+	int32_t desync_frame_ = -1;
+	struct Pending {
+		std::map<int, std::pair<uint32_t, std::vector<uint8_t>>> by_peer;
+	};
+	std::map<int32_t, Pending> pending_;  // host: packets per frame
+	std::map<int32_t, Turn> turns_;       // ready TURNs
+};
+
+}  // namespace ron::net

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "sim/objects.hpp"
@@ -131,6 +132,13 @@ public:
 
 	// CommandManager::process_turn @93ef10 (solo): execute the local package in order and record it.
 	void process_turn(Game& g);
+
+	// Lockstep (net/lan.hpp): when `sink` is set, process_turn hands the queued commands to it (with the issuing
+	// seat) instead of executing them; the TURN is executed later, on every peer, with execute(). `repeat_groups`
+	// false always sends the full GROUP (no num == 0 shortcut).
+	std::function<void(int32_t play, std::vector<Command>&& cmds)> sink;
+	bool repeat_groups = true;
+	void execute(Game& g, int32_t seat, const std::vector<Command>& cmds);
 
 	struct Record {
 		int32_t frame = 0;

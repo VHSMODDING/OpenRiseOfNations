@@ -179,7 +179,7 @@ bool CommandManager::issue_group(const Game& g, const std::vector<int32_t>& objs
 	Command c;
 	c.verb = Verb::Group;
 	c.who = who;
-	if (!(who == last_sent_who_ && keep == last_sent_ && uids == last_sent_uids_)) c.objects = keep;  // else num = 0
+	if (!repeat_groups || !(who == last_sent_who_ && keep == last_sent_ && uids == last_sent_uids_)) c.objects = keep;  // else num = 0
 	last_sent_who_ = who;
 	last_sent_ = keep;
 	last_sent_uids_ = uids;
@@ -425,7 +425,19 @@ bool CommandManager::issue_leader_options(int32_t peasants, int32_t peasants_wai
 	return true;
 }
 
+void CommandManager::execute(Game& g, int32_t seat, const std::vector<Command>& cmds) {
+	for (const Command& c : cmds) {
+		recorded.push_back({g.frame, c});
+		package_.process(g, c, seat, seat);
+	}
+}
+
 void CommandManager::process_turn(Game& g) {
+	if (sink) {
+		if (!local_.empty()) sink(play, std::move(local_));
+		local_.clear();
+		return;
+	}
 	for (const Command& c : local_) {
 		recorded.push_back({g.frame, c});
 		package_.process(g, c, play, play_who);
