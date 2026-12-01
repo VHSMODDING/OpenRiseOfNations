@@ -1,0 +1,8 @@
+re/decomp/heroes/callers.txt
+1
+Heroes::init_hero
+Heroes::close_hero
+ObjectData::has_general
+LeaderData::has_general
+HeroesData::find_hero
+HeroData::get_radius

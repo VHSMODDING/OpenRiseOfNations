@@ -75,7 +75,7 @@ using namespace ron::sim;
 
 struct Script {
 	enum Kind { Move, Halt, Form, Attack, Build, Queue, Rally, Swarm, Disband, Unqueue, Gather, CityGather, Buy, Sell,
-		        Tribute, Respond, Peasants, Select, Option } kind = Move;
+		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm } kind = Move;
 	int32_t who = 0;
 	std::vector<int32_t> objs;
 	int32_t x = 0, y = 0, frame = 0, form = -1, queue = 2, rotate = 0;
@@ -184,6 +184,7 @@ Script parse_attack(const std::string& a) {
 // --rally WHO:b1,b2@X,Y[@FRAME][/action]       rally point (GATHER_POINT; X < 0 clears)
 // --swarm WHO:o1@TWHO:TO[@FRAME][/order]       SWARM_AROUND: build (6) or repair (13) a building
 // --disband WHO:o1[@FRAME]                     DISBAND (units die, sites are cancelled, buildings demolish)
+// --spell WHO:o1,..[@FRAME]/TYPE               SPELL (the group casts spell TYPE, e.g. 635 ambush, 636 forced march)
 // --unqueue WHO:b@INDEX[@FRAME]                UNQUEUE (index -1 = last)
 std::vector<std::string> split(const std::string& s, char c) {
 	std::vector<std::string> v;
@@ -241,7 +242,9 @@ Script parse_prod(Script::Kind kind, const std::string& a) {
 		break;
 	}
 	case Script::Rally:
-		if (parts.size() < 2) throw std::runtime_error("bad --rally " + a);
+	case Script::Patrol:
+	case Script::AttackTo:
+		if (parts.size() < 2) throw std::runtime_error("bad --rally / --patrol / --attack-to " + a);
 		xy(parts[1]);
 		next = 2;
 		break;
@@ -1256,6 +1259,23 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				cm.issue_swarm_around(*g, s.objs, s.to, s.twho, s.order, QueuePos(s.queue));
 			} else if (s.kind == Script::Disband) {
 				cm.issue_disband(*g, s.objs, s.objs.size() > 1);
+			} else if (s.kind == Script::Patrol || s.kind == Script::AttackTo) {
+				if (s.kind == Script::Patrol) cm.issue_patrol(*g, s.objs, s.x, s.y);
+				else cm.issue_move_to(*g, s.objs, s.x, s.y, kQueueNew, -1, false, 0, kAttackTo);
+				if (print) std::printf("  f%-5d %s (%d, %d) by %d:%d%s\n", g->frame, s.kind == Script::Patrol ? "PATROL" : "ATTACK_TO",
+				                       s.x, s.y, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::Alarm) {
+				cm.issue_alarm(*g, s.objs);
+				if (print) std::printf("  f%-5d ALARM by %d:%d%s\n", g->frame, s.who, s.objs.empty() ? -1 : s.objs[0],
+				                       s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::Explore) {
+				cm.issue_unitmask(*g, s.objs, umask::kAutoExplore, true);
+				if (print) std::printf("  f%-5d AUTO_EXPLORE by %d:%d%s\n", g->frame, s.who, s.objs.empty() ? -1 : s.objs[0],
+				                       s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::Spell) {
+				cm.issue_spell(*g, s.objs, s.action);
+				if (print) std::printf("  f%-5d SPELL %s (%d) by %d:%d%s\n", g->frame, type_name(*g, s.action).c_str(),
+				                       s.action, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
 			} else if (s.kind == Script::Unqueue) {
 				for (int32_t o : s.objs) cm.issue_unqueue(*g, o, s.num);
 			} else if (s.kind == Script::Gather) {
@@ -1350,7 +1370,7 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				std::printf("  f%-5d %d:%-4d (%6d,%6d) a=%08x order=%d tgt=%d:%d path=%zu anim=%d collide=%d dmg=%d%s\n",
 				            g->frame, t.who, t.o, u->x, u->y, u->angle, int(u->order_type()), f0 ? f0->whom : -1,
 				            f0 ? f0->ox : -1, u->path.size(), u->guys.empty() ? -1 : int(u->guys[0].cur_anim),
-				            int(u->collide), u->damage, u->alive() ? "" : " DEAD");
+				            int(u->collide), u->damage, !u->alive() ? " DEAD" : u->on_map() ? "" : " inside");
 			}
 		}
 	}
@@ -1469,6 +1489,11 @@ int main(int argc, char** argv) {
 			else if (std::strcmp(argv[i], "--rally") == 0) scripts.push_back(parse_prod(Script::Rally, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--swarm") == 0) scripts.push_back(parse_prod(Script::Swarm, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--disband") == 0) scripts.push_back(parse_prod(Script::Disband, argv[i + 1]));
+			else if (std::strcmp(argv[i], "--patrol") == 0) scripts.push_back(parse_prod(Script::Patrol, argv[i + 1]));  // WHO:o@X,Y@FRAME
+			else if (std::strcmp(argv[i], "--attack-to") == 0) scripts.push_back(parse_prod(Script::AttackTo, argv[i + 1]));
+			else if (std::strcmp(argv[i], "--alarm") == 0) scripts.push_back(parse_prod(Script::Alarm, argv[i + 1]));  // WHO:o@FRAME
+			else if (std::strcmp(argv[i], "--explore") == 0) scripts.push_back(parse_prod(Script::Explore, argv[i + 1]));  // WHO:o@FRAME
+			else if (std::strcmp(argv[i], "--spell") == 0) scripts.push_back(parse_prod(Script::Spell, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--unqueue") == 0) scripts.push_back(parse_prod(Script::Unqueue, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--gather") == 0) scripts.push_back(parse_prod(Script::Gather, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--city-gather") == 0) scripts.push_back(parse_prod(Script::CityGather, argv[i + 1]));

@@ -1,0 +1,9 @@
+re/decomp/heroes4
+UnitData::mana
+UnitData::mana_left
+UnitData::is_casting
+Unit::add_cast_order
+LeaderData::has_spell
+Leader::verify_spell_flags
+SpellType::cast_entrench
+SpellType::cast_create_decoy

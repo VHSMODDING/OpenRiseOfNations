@@ -1,0 +1,8 @@
+re/decomp/air/types_air.txt
+AirOrder
+StrafeOrder
+AirPatrolOrder
+AirAttackGroundOrder
+TargetOrder
+UnitOrder
+Guy

@@ -1,0 +1,9 @@
+re/decomp/heal
+Unit::process_healing
+Unit::process_attrition
+Unit::suffer_attrition
+Unit::get_attrition
+Unit::process_supply
+LeaderData::get_heal_level
+Unit::repair_damage
+Unit::process

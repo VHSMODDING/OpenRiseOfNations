@@ -15,12 +15,12 @@ in the game window (section 10, 2026-10-13).
 | `engine/assets/cursors.*` | cursors.xml rows (strip cells for negative x / y) |
 | `engine/assets/catalog.*` | unit_graphics.xml icon fields (`tex_id`, `tex_col`, `tex_row`, `tex_x`, `tex_y`) |
 | `apps/ui-check` → `ron-ui-check` | `tree` / `texloads` print exactly what `re/tools/ifacelayout.mjs` prints; `fonts`, `strings`, and `check` (every window at 1024×768 and 1920×1080, every atlas in all 15 skins, digits, fonts, tables, cursors; ends with `failures: N`) |
-| `platform/metal/ui.*` | `UiRenderer`: IFaceRenderManager's API (`add` = add_smooth, `add_sub`, `tile`, `border` = draw_border, `expander` / `vexpander`, `fill`, `frame`, `write_digits` = write), the 9 IFaceRenderType states plus text and a multiply state, `UiFont` glyph atlases, one encode into the post-tonemap overlay pass |
-| `apps/map-mac/hud.*` | the HUD panels and their hit tests / clicks (reads a `hud::State`, never the simulation) |
-| `apps/map-mac/main.mm` | fills `hud::State` from the simulation views, runs the card's commands, building placement, selection rules, input routing, control groups, edge scroll, zoom, cursors, the minimap background; fills `sim::ScriptInput` and applies the scripts' camera moves, locks and pauses (section 8) |
-| `apps/map-mac/script_view.*` | the scenario scripts' presentation (section 8): consumes `sim::script_presentation`, keeps and draws the MessageWin / AnimNotice / ping / popup state |
+| `platform/common/ui.*` | `UiRenderer`: IFaceRenderManager's API (`add` = add_smooth, `add_sub`, `tile`, `border` = draw_border, `expander` / `vexpander`, `fill`, `frame`, `write_digits` = write), the 9 IFaceRenderType states plus text and a multiply state, `UiFont` glyph atlases, one encode into the post-tonemap overlay pass |
+| `apps/shared/hud.*` | the HUD panels and their hit tests / clicks (reads a `hud::State`, never the simulation) |
+| `apps/shared/game.*` | fills `hud::State` from the simulation views, runs the card's commands, building placement, selection rules, input routing, control groups, edge scroll, zoom, cursors, the minimap background; fills `sim::ScriptInput` and applies the scripts' camera moves, locks and pauses (section 8) |
+| `apps/shared/script_view.*` | the scenario scripts' presentation (section 8): consumes `sim::script_presentation`, keeps and draws the MessageWin / AnimNotice / ping / popup state |
 | `platform/audio/audio.*` | AVFoundation sound layer (section 9): the scenario voice channel, effects, the JukeBox |
-| `apps/map-mac/frontend.*`, `launcher.*` | the front end in the game window (section 10): Main Menu, map lists, AI difficulty, Quit popup; game-folder detection and the first-run picker |
+| `apps/shared/frontend.*`, `launcher.*` | the front end in the game window (section 10): Main Menu, map lists, AI difficulty, Quit popup; game-folder detection and the first-run picker |
 
 Check: `./build/ron-ui-check ~/Games/RiseOfNations check` → `failures: 0`; `ron-ui-check tree --all --w W --h H --file F`
 is byte-identical to `node re/tools/ifacelayout.mjs tree --all ...` for interface.xml, topmenu.xml, setupwin.xml and
@@ -70,7 +70,9 @@ Selection, control groups, build pages and targeting modes are seat-local.
 - **Top strip**: caption plate (105 + 10 × 21 + 105) with "Nation - Age", border3 around the cap area and help + menu,
   pop cap ("control/pop_cap", red blink at the cap) and city cap ("cities/limit") on HIGHLIGHT plates with digit set 0.
 - **Resource panel**: `adjust_rects` geometry (resources open, market and infrastructure collapsed: their bordered
-  columns and vertical toggles), commerce-cap box, six rows in good_order with icon, stockpile, "/" and rate.
+  columns and vertical toggles), commerce-cap box, six rows in good_order with icon, stockpile, "/" and rate. The three
+  toggles work (saved in `ResourcePanel`); the open market shows the buy | sell title and buy / sell price buttons for
+  food, timber, metal, oil (OPTION_BUY 57 / OPTION_SELL 60, Shift x5, Alt all).
 - **Selection panel**: single object: frame (back, misc_border, misc_tile, joints), team-colour name bar with the name
   (12 B, shadow), owner plate, portrait (icon cell ×2, frame overlay, health bar by health_level), hit points, stats
   (attack / 10, armor, range), buildings: construction or production progress bar and text, current item button with the
@@ -112,11 +114,10 @@ wheel and pinch zoom one level toward the cursor (in to 6, out to 4); trackpad s
   stances, formations, auto-explore, patrol, disband are not offered yet.
 - Rates and the commerce cap read 0 until the economy port exposes them (`hud_resources` in main.mm).
 - The clock's speed word is the English "Normal" / "Paused" (the localised names are not looked up yet).
-- Unfinished construction sites are drawn as the finished building.
 
 ## 6. Not yet
 
-Streamlined (collapsed) HUD mode; market and infrastructure sections; mini library and library panel; tooltips
+Streamlined (collapsed) HUD mode; infrastructure section contents (worker counts); market tooltips; mini library and library panel; tooltips
 (help.xml, costs); game messages and notices other than the scripts' (MessageWin is fed by the scripts only), timers;
 the territory layer of the minimap, rivers / mountains in its background; formation drag; the full key map (keymap.mjs); localised UI strings beyond the rules' names; HOTKEY command
 for control groups (seat-local now).
@@ -251,7 +252,7 @@ RON_FLOW_TEST=1 ./build/ronmap                                                  
 
 ## 10. Front end (2026-10-13)
 
-`apps/map-mac/frontend.*` draws the front end inside the game window (Metal, the UI layer of section 1); `launcher.*`
+`apps/shared/frontend.*` draws the front end inside the game window (Metal or OpenGL, the UI layer of section 1); `launcher.*`
 keeps only the game-folder detection, the first-run folder picker and the map lists. The screens, copy and placement
 follow the user's design (Main Menu with the title ribbon top left, the button frame, the help box, the game-folder row
 and the logo on the right; list screens with a centred ribbon, a note, a framed list, AI Difficulty, Back / Play; the

@@ -1,0 +1,43 @@
+#pragma once
+// Spells (docs/heroes-spec.md section 2): the SPELL command (Group::action_spell), the CAST_SPELL order
+// (Unit::add_cast_order, Unit::do_cast), SpellType::cast for the casts ported so far (generals: ambush, forced
+// march, restock supplies), the running spells on heroes (Caster::process_spells) and casters' mana.
+#include <cstdint>
+
+#include "sim/objects.hpp"
+
+namespace ron::sim {
+
+class Game;
+struct Group;
+
+namespace spell {
+constexpr int32_t kBribe = 0x275, kAmbush = 0x27b, kMarch = 0x27c, kEntrench = 0x27d, kSupplies = 0x27e,
+                  kDecoy = 0x27a;
+// SpellTypeData::spell_flags (craftrules FLAGS letters, a = bit 0).
+constexpr uint32_t kResearched = 0x1, kTargetMask = 0xe, kNoCancel = 0x40, kAsGroup = 0x1000;
+}  // namespace spell
+
+int32_t unit_mana(const Game& g, const Unit& u);       // UnitData::mana @609a50
+int32_t unit_mana_left(const Game& g, const Unit& u);  // UnitData::mana_left @609a30
+bool unit_is_casting(const Unit& u, int32_t t);        // UnitData::is_casting @60a530
+bool leader_has_spell(const Game& g, int32_t who, int32_t t);  // LeaderData::has_spell @6e0bc0
+// SpellTypeData::is_castable @675bc0: 0 no, 2 not here, 3 yes (only the cases of the ported casts are decoded).
+int32_t spell_is_castable(const Game& g, int32_t t, int32_t o, int32_t who, bool queued);
+int32_t spell_job_time(const Game& g, int32_t t, int32_t o, int32_t who);  // SpellTypeData::get_job_time @675800
+
+// Unit::add_cast_order @5e4a60.
+Order* add_cast_order(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t x, int32_t y, int32_t t, QueuePos q,
+                      bool expl);
+int32_t do_cast(Game& g, Unit& u, Order& o);  // Unit::do_cast @5ebfe0
+void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y);  // SpellType::cast @676ce0
+// Group::action_spell @6fe1a0 (self-targeted spells; targeted spells are TODO).
+void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom, int32_t x, int32_t y);
+
+// Caster::process_spells @739ad0 on hero slot `slot` of `who` (all: end every spell, as close_hero does).
+void caster_process_spells(Game& g, int32_t who, int32_t slot, bool all);
+void leader_verify_spell_flags(Game& g, int32_t who);  // Leader::verify_spell_flags @6ce190
+// Unit::process's caster part: running spells, then mana regeneration.
+void unit_process_caster(Game& g, Unit& u);
+
+}  // namespace ron::sim

@@ -1,0 +1,5 @@
+re/decomp/ui-tips
+Options::describe
+Scene::prepare_mouseover_text
+Scene::set_good_required
+Scene::load_help_key

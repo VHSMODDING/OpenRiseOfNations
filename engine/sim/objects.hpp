@@ -133,6 +133,14 @@ struct Order {
 	// started +0x1c, loaded +0x20, uid2 +0x24.
 	int32_t started = 0, loaded = 0;
 	uint16_t uid2 = 0xffff;
+
+	// SpellOrder (CAST_SPELL; heroes-spec 2): target ox / whom / uid and x / y above, paid +0x1c, spell type +0x20.
+	int32_t paid = 0, spell = -1;
+
+	// GroupPatrolOrder (GROUP_PATROL; Unit::add_patrol_order @5e4560): the waypoint Coords (+0x4 / +0x20 arrays) and
+	// the current waypoint (+0x3c). The leader / move id / slot use the GroupOrder fields oxx, whose, id, in_group.
+	std::vector<int32_t> wp_x, wp_y;
+	int32_t wp_index = 0;
 };
 
 // UnitOrder virtual predicates (docs/orders-spec.md section 3.3).
