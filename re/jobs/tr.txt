@@ -1,0 +1,6 @@
+re/decomp/transport
+UnitData::transport_type
+UnitData::can_ever_transport
+UnitData::can_transport
+Group::action_set_transport
+Group::action_transport

@@ -1,0 +1,545 @@
+openjdk version "25.0.5.1" 2026-11-17
+OpenJDK Runtime Environment Homebrew (build 25.0.5.1)
+OpenJDK 64-Bit Server VM Homebrew (build 25.0.5.1, mixed mode)
+INFO  Using log config file: jar:file:/opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml (LoggingInitialization)  
+INFO  Using log file: /Users/yohanmbp/Library/ghidra/ghidra_12.2_PUBLIC/application.log (LoggingInitialization)  
+INFO  Loading user preferences: /Users/yohanmbp/Library/ghidra/ghidra_12.2_PUBLIC/preferences (Preferences)  
+INFO  Searching for classes... (ClassSearcher)  
+INFO  Class search complete (866 ms) (ClassSearcher)  
+INFO  Initializing SSL Context (DefaultSSLContextInitializer)  
+INFO  Initializing Random Number Generator... (SecureRandomFactory)  
+INFO  Random Number Generator initialization complete: NativePRNGNonBlocking (SecureRandomFactory)  
+INFO  Loaded 2 trusted CA certificates from the OS trust store. (DefaultTrustManagerFactory)  
+INFO  Loaded 106 trusted CA certificates from the Java default trust store. (DefaultTrustManagerFactory)  
+INFO  Starting cache cleanup: /var/tmp/yohanmbp-ghidra/fscache2 (FileCacheMaintenanceDaemon)  
+INFO  Finished cache cleanup, estimated storage used: 0 (FileCacheMaintenanceDaemon)  
+INFO  Headless startup complete (1770 ms) (AnalyzeHeadless)  
+INFO  Class searcher loaded 60 extension points (19 false positives) (ClassSearcher)  
+INFO  HEADLESS Script Paths:
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/WildcardAssembler/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/Decompiler/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/SystemEmulation/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/FunctionID/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/FileFormats/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Processors/8051/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/VersionTracking/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Debug/Debugger-rmi-trace/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/BSim/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/DecompilerDependent/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Processors/Atmel/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/Swift/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Processors/DATA/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Debug/Debugger/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Processors/JVM/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Processors/PIC/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/GnuDemangler/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/PDB/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/BytePatterns/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/PyGhidra/ghidra_scripts
+    /Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/Base/ghidra_scripts
+    /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/MicrosoftCodeAnalyzer/ghidra_scripts (HeadlessAnalyzer)  
+INFO  HEADLESS: execution starts (HeadlessAnalyzer)  
+INFO  Creating project: /Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/ghidra/RON (HeadlessAnalyzer)  
+INFO  Creating project: /Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/ghidra/RON (DefaultProject)  
+INFO  REPORT: Processing input files:  (HeadlessAnalyzer)  
+INFO       project: /Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/ghidra/RON (HeadlessAnalyzer)  
+INFO  IMPORTING: file:///Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/bin/riseofnations.exe (HeadlessAnalyzer)  
+INFO  Using Loader: Portable Executable (PE) (ProgramLoader)  
+INFO  Using Language/Compiler: x86:LE:32:default:windows (ProgramLoader)  
+INFO  Using Library Search Path: [., /System/Library/dyld/dyld_shared_cache_arm64e, /System/Library/dyld/dyld_shared_cache_x86_64, /System/Library/dyld/dyld_shared_cache_x86_64h, /System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e, /System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64, /System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64h, /Users/yohanmbp/Library/Java/Extensions, /Library/Java/Extensions, /Network/Library/Java/Extensions, /System/Library/Java/Extensions, /usr/lib/java] (ProgramLoader)  
+INFO  TLS callbacks at ac6950 (TLSDirectory)  
+INFO  Removing 2 unused filesystems from cache (FileSystemInstanceManager)  
+INFO  Additional info:
+Loading file:///Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/bin/riseofnations.exe?MD5=11f0fe4c9039894bf6cddf73e41bc900...
+------------------------------------------------
+
+Searching 4 paths for library ADVAPI32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-CONVERT-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-ENVIRONMENT-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-FILESYSTEM-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-HEAP-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-LOCALE-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-MATH-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-RUNTIME-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-STDIO-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-STRING-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-TIME-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library API-MS-WIN-CRT-UTILITY-L1-1-0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library CELL_V140_RELEASE_WIN32_WIDE_4_0.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library CPPREST140_2_9.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library CROSSPLAYNETLIB.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library CROSSPLAYPROXY.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library DBGHELP.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library KERNEL32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library MFPLAT.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library MSVCP140.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library OLE32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library OLEAUT32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library SHELL32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library STEAM_API.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library USER32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library VCRUNTIME140.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library WINMM.DLL...
+Library not found.
+------------------------------------------------
+
+Linking the External Programs of 'riseofnations.exe' to imported libraries...
+  [WINMM.DLL] -> not found in project
+  [DBGHELP.DLL] -> not found in project
+  [ADVAPI32.DLL] -> not found in project
+  [KERNEL32.DLL] -> not found in project
+  [USER32.DLL] -> not found in project
+  [SHELL32.DLL] -> not found in project
+  [OLE32.DLL] -> not found in project
+  [STEAM_API.DLL] -> not found in project
+  [CROSSPLAYNETLIB.DLL] -> not found in project
+  [CROSSPLAYPROXY.DLL] -> not found in project
+  [MSVCP140.DLL] -> not found in project
+  [VCRUNTIME140.DLL] -> not found in project
+  [API-MS-WIN-CRT-HEAP-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-RUNTIME-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-STDIO-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-FILESYSTEM-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-TIME-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-STRING-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-UTILITY-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-CONVERT-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-MATH-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-ENVIRONMENT-L1-1-0.DLL] -> not found in project
+  [API-MS-WIN-CRT-LOCALE-L1-1-0.DLL] -> not found in project
+  [CELL_V140_RELEASE_WIN32_WIDE_4_0.DLL] -> not found in project
+  [CPPREST140_2_9.DLL] -> not found in project
+  [OLEAUT32.DLL] -> not found in project
+  [MFPLAT.DLL] -> not found in project
+------------------------------------------------
+
+ (ProgramLoader)  
+INFO  IMPORTING: Loaded 0 additional files (HeadlessAnalyzer)  
+INFO  REPORT: Execute script: SetPdb.java '/Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/bin/rise.pdb'  (HeadlessAnalyzer)  
+INFO  SCRIPT: /Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/ghidra_scripts/SetPdb.java (HeadlessAnalyzer)  
+INFO  SetPdb.java> PDB set to /Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/bin/rise.pdb (GhidraScript)  
+INFO  ANALYZING all memory and code: file:///Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/bin/riseofnations.exe (HeadlessAnalyzer)  
+WARN  Ignoring leading '_' chars on no-return name '___raise_securityfailure' specified in file: /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/Base/data/PEFunctionsThatDoNotReturn (NoReturnFunctionAnalyzer)  
+WARN  Ignoring leading '_' chars on no-return name '___report_rangecheckfailure' specified in file: /opt/homebrew/Cellar/ghidra/12.2/libexec/Ghidra/Features/Base/data/PEFunctionsThatDoNotReturn (NoReturnFunctionAnalyzer)  
+INFO  Unable to find DWARF information, skipping DWARF analysis (DWARFAnalyzer)  
+INFO  PDB analyzer parsing file: /Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/bin/rise.pdb (PdbUniversalAnalyzer)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/TurnDataCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_Spline (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_Ping (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_DropFlag (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ConsoleCmdCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CameraCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/QuitCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ResignCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SplineCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/PingCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ChatCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CheatViewAllCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CheatInitUnitCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CheatZeroBucketsCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CheatIncreaseBucketsCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CheatZeroTechsCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CheatGiveTechsCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NextCheckSumCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CheckSumsCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CheckRandomCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SpeedSetCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ComeOutCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/UnqueueCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SellCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/BuyCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ProposeAttackCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/DemandTributeCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/TributeCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/RejectCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AcceptCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ClearAllCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ClearTributesCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/DeclareCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/TreatyCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/HotKeyCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/BuildmaskCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/UnitmaskCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GuardCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/FollowCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/FlightCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/EjectAllCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/BuildCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/QueueUpCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SpellCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GatherPointCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/DisbandCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GarrisonCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GatherCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CityGatherCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/TradeCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/RepairCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/BoardShipCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SetTransportCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/LaunchPatrolCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/PatrolCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AttackGroundCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/MoveNearCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/MoveToCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SwarmAroundCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SiegeAttackCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AttackCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/FormCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/StanceCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GroupCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/RenameCityCommand (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SubObjectOut (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ObjectData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/UnitData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AnimalData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GoodData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ItemData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/BuildTypeData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/BuildType (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GameMods (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/WallData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/WallOut (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/BuildData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GroupOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/TargetOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AttackOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GroupAttackOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/MoveOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/PatrolOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AttackGroundOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AirOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AirAttackGroundOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GatherOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GuardOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/FollowOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CastOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/TradeOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/StrafeOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/FormOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GroupMoveOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/GarrisonOrder (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/HotKeyGroupOut (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/MountainRangeOut (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/MountainsOut (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_CommandPackageData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/basic_istream<wchar_t,std::char_traits<wchar_t>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/basic_istream<char,std::char_traits<char>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_TimeSync (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_SyncDirRequest (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_SyncDirInfo (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SyncDir (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/Concurrency/details/_Task_completion_event_impl<unsigned_char> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/Lobby/LobbyData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_GameSpyChallenge (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/basic_ofstream<char,std::char_traits<char>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/UserStatsReceived_t (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/basic_stringstream<wchar_t,std::char_traits<wchar_t>,std::allocator<wchar_t>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/LoadGame (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/gameserveritem_t (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_cab26a778e4185933e9c5b0cfaedfe5e>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SaveGame (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_SyncFileData (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_SyncFileEnd (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_SyncFileBegin (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_SyncSignal (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/Steam/ClientConnectionData_t (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CP2PAuthPlayer (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/Steam (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/_RPC_ASYNC_STATE (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/pair<std::basic_string<wchar_t,std::char_traits<wchar_t>,std::allocator<wchar_t>_>_const_,CachedPermissionsResults> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/Concurrency/details/_Task_completion_event_impl<bool> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/Concurrency/details/_CancellationTokenCallback<<lambda_28186570ea216c8e972f8c062ad26b1a>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_28 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_DropStamp (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_44 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_76 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/SpriteStruct (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_1aed20ddd98302e3d8fb517833f706af>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_39ef16737d94302a288ee4f3fd685ed2>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_4d2be8d0d455518050d58ca25f1f2bbb>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_7e712842a0d58d45067510267e62c2f0>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_7ff1f4bef583eda55f57e075e3966f2a>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/basic_ostringstream<wchar_t,std::char_traits<wchar_t>,std::allocator<wchar_t>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/basic_istringstream<wchar_t,std::char_traits<wchar_t>,std::allocator<wchar_t>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/basic_ofstream<wchar_t,std::char_traits<wchar_t>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/basic_ostringstream<char,std::char_traits<char>,std::allocator<char>_> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_68 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_24 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/FriendsIsFollowing_t (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_20 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_PlayerStatusResponse (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_36 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_48 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/NetMsg_Pause (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_56 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_16 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_4 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_8 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_32 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/$_s__RTTIBaseClassArray$_extraBytes_12 (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/HostPlayerList (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/CancelDropRequest (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/DropRequest (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/DsyncNotification (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/MigrateHostRequest (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/DestroyPlayerRequest (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/AddPlayerRequest (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_8bcf1aad64becdbcdd1e8f009f035349>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<<lambda_691263c0d6fc5fc780b6da5a963dcb74>,std::_Compressed_pair<std::_Wrap_alloc<Microsoft::Xbox::Telemetry::CELL::details::STLAllocator<std::_Ref_count_del_alloc<Microsoft::Xbox::Telemetry::CELL::details::IHistogramCollector,<lambda_691263c0d6fc5fc780b6da5a963dcb74>,Microsoft::Xbox::Telemetry::CELL::details::STLAllocator<Microsoft::Xbox::Telemetry::CELL::details::IHistogramCollector,Microsoft::Xbox::Telemetry::CELL::details::DefaultAllocatorGetter>_>,Microsoft::Xbox::Telemetry::CELL::details::DefaultAllocatorGetter>_>,Microsoft::Xbox::Telemetry::CELL::details::IHistogramCollector_*,1>,0> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<<lambda_6af9e921ce32b8fda6d5e3771cbd8147>,std::_Compressed_pair<std::_Wrap_alloc<Microsoft::Xbox::Telemetry::CELL::details::STLAllocator<std::_Ref_count_del_alloc<Microsoft::Xbox::Telemetry::CELL::IThreadingEndpoint,<lambda_6af9e921ce32b8fda6d5e3771cbd8147>,Microsoft::Xbox::Telemetry::CELL::details::STLAllocator<Microsoft::Xbox::Telemetry::CELL::IThreadingEndpoint,Microsoft::Xbox::Telemetry::CELL::details::DefaultAllocatorGetter>_>,Microsoft::Xbox::Telemetry::CELL::details::DefaultAllocatorGetter>_>,Microsoft::Xbox::Telemetry::CELL::IThreadingEndpoint_*,1>,0> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_e3f00806d791db8a7af708c2108d8e54>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_7101ad86a69fb40a12b20252e1461c01>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_2790e805e8f9c5d5ad4400462f5c1c7b>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_487e82deb71403e26b69c16f6d61d41c>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_7eb8a4b7a8895113086598e9b3fff38b>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_a23d4f5ae1f56917ee52a9453abd1780>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_f605c31e541e4301ae0f4dd36e9b8f62>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_0fa30a91fb4987ae8cf15073a6f2ab19>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_1d9793b5f70447eeccf6d9552083a3c7>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_e96fc16d3859ecad274d257924e0a566>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_cff2bdbcf97ef711c1a8256c4f1b8a20>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_ce86b000f7aa0bc761f87222bdc3aaec>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_30cc58745d271ac65daf7bf448f3d44d>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_b8824564de71782420eec2d82a8eb94d>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_41a5c20794f5ff053bea19cbfb081c68>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_99a18ce9fbc2ef50744b2d0ea212d5c0>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_c22b8ae0fcb3887a4014275d1c8c3f11>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_6b08818a8cffb3c5a823c016d00d7f3c>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_3e6fc91f641db1ffc0e6fe7091aa0150>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_2847b7b7a1146d2e3d521819f4791b88>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_8cc60a45625e8c847eb06a0c2bf855b2>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_f9e8db77f2c6d8bd3a2554673709e4e0>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_1022c9b45f1963c7a9670ab84e1a9adf>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_c753cd72eda0eb4a6b6c77883d2fbef0>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_49b2de74eab873fb0364796322e86b90>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_c550ebec11ef4fd39ccb401771a7e540>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_7b6fdd15ffd5738f336022f326045db6>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_2f5293729e05bbc548d217f2f86e5985>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_95985440881a930f661d6092bc9e15ff>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_aed5f8af79a993171f9e0e620d2ac6d9>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_8e48c01e7fe852cd423a3941728a6934>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_9f0ccc4d4bbd456a3b4962a30d8cc1c3>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_49091dcfe62089572089f15d2544b92b>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_196d2195eee2c386366c868c69b174a1>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_f5b48906730d4e0fa9807f8a8a5376e9>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_15a7c8e5c2a2e87b2788863ed4cf976b>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_f93283e94cce6978ac1e096bfecc6db8>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_8d99913c3aedfe4d5e46f3693f1cbc8e>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_bae7e455193398aa926fbf8edb0bbfd7>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_e29b4ca3af908bcef81efa21fa222dab>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_2684409ce949c012b05765de29d3ca4d>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_6315d8703f4d3c9d1f064ecc2eb0f351>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_88c65a3d9e6d8a75fa1a4e52a31a0028>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_1f4b1be91dd61f099e0c3fb72444b9ac>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_8edafa0d333d338c039b0273287a5dd3>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_e8307a7e31a9e8006bc0193d559f1fae>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_1c6203f80837d8a711533a45a22f9560>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_b79b7deb1955839ef55a6a720fe9f787>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_8a4a8491e02408f622423826997ff033>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_6f511b8e288c3a35e9426d9327e46b81>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_cf01844199dfe3974153e254833dded6>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_76aee5e00e2842873208f3b93ca2ed4c>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_26aff526e22916ee06be498f1ebaffe9>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_57d407eb5e69ff9e9f213fa0e848aead>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_a0bcae274cc1f1786dfb8cec623bb866>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_17cdb1c3047b909e6e05cb676a44dfe6>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_0f40cb444c30d176fad6f605d59ce27b>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_c6d378c19eb0eead6063304d2ab9bd16>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_020903f377f618ac0df185e3cafbf879>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_bce6d5e303a0841e5e1acc945f76c552>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_2e7fbef190402009403e56aa110dadf5>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_16d6b4218cbcc2cd9b5f8cd7b3b129b5>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_03ce5b34fb48b0ada487dcb87fd8a479>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_591695ee4f778a0fa82e98713ad3509a>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_ac0f585719a7c5235970dccdffbc75bd>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/web/json/details/_Object (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/_MINIDUMP_CALLBACK_OUTPUT (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_9b2bf9b6d811e76ce0a2610836782f21>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/std/_Compressed_pair<std::allocator<int>,<lambda_4832ec07a70f0f7cb0a35e210d505926>,1> (CppCompositeType)  
+WARN  PDB STRUCTURE reconstruction failed to align /rise.pdb/ABI/Windows/Perception/Spatial/SpatialBoundingFrustum (CppCompositeType)  
+INFO  resolveCount: 216388 (DefaultPdbApplicator)  
+INFO  conflictCount: 188 (DefaultPdbApplicator)  
+INFO  PDB Types and Main Symbols Processing Terminated Normally (DefaultPdbApplicator)  
+INFO  PDB Universal: scheduling PDB Function Internals Analysis (PdbUniversalAnalyzer)  
+INFO  Packed database cache: /var/tmp/yohanmbp-ghidra/packed-db-cache (PackedDatabaseCache)  
+INFO  hit non-returning function, restarting decompiler switch analyzer later (DecompilerSwitchAnalyzer)  
+WARN  Decompiling 007174a0: Unable to read bytes at ram:5e5e5e00 (DecompileCallback)  
+WARN  Decompiling 00724460: Unable to read bytes at ram:3a000000 (DecompileCallback)  
+WARN  Decompiling 008be140: Unable to read bytes at ram:01000000 (DecompileCallback)  
+INFO  Unprocessed TypeDescriptor: void (__stdcall *)(class Microsoft::Xbox::Telemetry::CELL::details::IStatisticsCreator *) (TypeDescriptorModel)  
+INFO  Unprocessed TypeDescriptor: void (__stdcall *)(class Microsoft::Xbox::Telemetry::CELL::details::IStatisticsCreator *) (TypeDescriptorModel)  
+INFO  Unprocessed TypeDescriptor: int (__cdecl *)(void) (TypeDescriptorModel)  
+INFO  Unprocessed TypeDescriptor: int (__cdecl *)(void) (TypeDescriptorModel)  
+INFO  Applied data type archive: windows_vs12_32 (ApplyDataArchiveAnalyzer)  
+INFO  Applied data type archive: windows_vs12_32 (ApplyDataArchiveAnalyzer)  
+INFO  Applied data type archive: windows_vs12_32 (ApplyDataArchiveAnalyzer)  
+INFO  PDB Function Internals Processing Terminated Normally (DefaultPdbApplicator)  
+INFO  PDB Applicator Reporting (DefaultPdbApplicator)  
+INFO  ===Begin PdbApplicatorMetrics Report===
+Could not apply one or more instances of an unsupported PDB data type: MemberFunctionIdMsType
+Could not apply one or more instances of an unsupported PDB data type: StringIdMsType
+Could not apply one or more instances of an unsupported PDB data type: SubstringListMsType
+Could not apply one or more instances of an unsupported PDB data type: MethodListMsType
+Could not apply one or more instances of an unsupported PDB data type: BuildInfoMsType
+Could not apply one or more instances of an unsupported PDB data type: FunctionIdMsType
+Could not apply one or more instances of an unsupported PDB symbol type: IndirectCallSiteInfoMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: RegisterMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: BasePointerRelative32MsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: InlinedFunctionEndMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: Compile3MsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: Compile2MsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: ConstantMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: ObjectNameMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: FileStaticMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: HeapAllocationSiteMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: EnvironmentBlockMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: InlinedFunctionCallsiteMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: GlobalThreadStorage32MsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: BuildInformationMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: FrameSecurityCookieMsSymbol
+Could not apply one or more instances of an unsupported PDB symbol type: CalleesMsSymbol
+Could not nest one or more instances of a PDB symbol type: HeapAllocationSiteMsSymbol
+Could not nest one or more instances of a PDB symbol type: IndirectCallSiteInfoMsSymbol
+Could not nest one or more instances of a PDB symbol type: InlinedFunctionCallsiteMsSymbol
+Could not nest one or more instances of a PDB symbol type: RegisterMsSymbol
+Could not nest one or more instances of a PDB symbol type: BasePointerRelative32MsSymbol
+Could not nest one or more instances of a PDB symbol type: InlinedFunctionEndMsSymbol
+Could not nest one or more instances of a PDB symbol type: UserDefinedTypeMsSymbol
+Could not nest one or more instances of a PDB symbol type: FrameSecurityCookieMsSymbol
+Could not nest one or more instances of a PDB symbol type: ConstantMsSymbol
+Could not nest one or more instances of a PDB symbol type: CalleesMsSymbol
+Could not nest one or more instances of a PDB symbol type: FileStaticMsSymbol
+Could not process C13InlineeLines
+====End PdbApplicatorMetrics Report====
+ (PdbApplicatorMetrics)  
+INFO  PDB Applicator Reporting Terminated Normally (DefaultPdbApplicator)  
+INFO  No functions detected that make variadic function calls with format strings containing format specifiers (FormatStringAnalyzer)  
+INFO  -----------------------------------------------------
+    ASCII Strings                              0.693 secs
+    Apply Data Archives                        0.449 secs
+    Call Convention ID                         0.213 secs
+    Call-Fixup Installer                       0.486 secs
+    Create Address Tables                      1.261 secs
+    Create Address Tables - One Time           2.997 secs
+    Create Function                            0.032 secs
+    DWARF                                      0.001 secs
+    Data Reference                             1.916 secs
+    Decompiler Switch Analysis                 7.920 secs
+    Decompiler Switch Analysis - One Time     63.791 secs
+    Demangler Microsoft                        3.001 secs
+    Disassemble                                0.001 secs
+    Disassemble Entry Points                  17.517 secs
+    Disassemble Entry Points - One Time        0.415 secs
+    Embedded Media                             0.053 secs
+    External Entry References                  0.000 secs
+    Function ID                                8.175 secs
+    Function Start Pre Search                  0.053 secs
+    Function Start Search                      2.280 secs
+    Function Start Search After Code           0.511 secs
+    Function Start Search After Data           1.243 secs
+    Non-Returning Functions - Discovered       4.522 secs
+    Non-Returning Functions - Known            0.008 secs
+    PDB Universal                             19.388 secs
+    PDB Universal Function Internals           2.648 secs
+    PDB Universal Reporting                    0.001 secs
+    Reference                                  2.219 secs
+    Scalar Operand References                  8.960 secs
+    Shared Return Calls                        2.401 secs
+    Source Language Support                    0.006 secs
+    Stack                                     22.314 secs
+    Subroutine References                      1.181 secs
+    Subroutine References - One Time           0.056 secs
+    Variadic Function Signature Override       3.249 secs
+    Windows x86 PE Exception Handling          7.006 secs
+    Windows x86 PE RTTI Analyzer              10.525 secs
+    Windows x86 Thread Environment Block (TEB) Analyzer     0.010 secs
+    WindowsResourceReference                   0.286 secs
+    X86 Function Callee Purge                  0.364 secs
+    x86 Constant Reference Analyzer           21.664 secs
+-----------------------------------------------------
+     Total Time   219 secs
+-----------------------------------------------------
+ (AutoAnalysisManager)  
+INFO  REPORT: Analysis succeeded for file: file:///Users/yohanmbp/Documents/DEV/MacOS/RISE/OpenRiseOfNations/re/bin/riseofnations.exe (HeadlessAnalyzer)  
+INFO  /riseofnations.exe: file created (yohanmbp) (LocalFileSystem)  
+INFO  REPORT: Save succeeded for: /riseofnations.exe (RON:/riseofnations.exe) (HeadlessAnalyzer)  
+INFO  REPORT: Import succeeded (HeadlessAnalyzer)  

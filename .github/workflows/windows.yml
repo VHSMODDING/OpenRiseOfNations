@@ -1,0 +1,42 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows-exe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW-w64
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64
+
+      - name: Fetch SDL2 and zlib for MinGW
+        run: |
+          mkdir -p deps-win && cd deps-win
+          curl -sL -o sdl2.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-devel-2.30.9-mingw.tar.gz
+          tar xzf sdl2.tar.gz
+          curl -sL -o zlib.tar.gz https://zlib.net/fossils/zlib-1.3.1.tar.gz
+          tar xzf zlib.tar.gz
+          make -C zlib-1.3.1 -f win32/Makefile.gcc PREFIX=x86_64-w64-mingw32- libz.a
+
+      - name: Build OpenRiseOfNations.exe
+        run: |
+          # Ubuntu's MinGW defaults to the win32 thread model; std::thread / std::mutex need the posix one.
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix || true
+          WIN_DEPS=$PWD/deps-win ./build-sdl.sh windows
+
+      - name: Package
+        run: |
+          cd build/windows
+          rm -rf obj
+          cp ../../docs/windows.md README-Windows.md
+          zip -r ../OpenRiseOfNations-windows.zip .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenRiseOfNations-windows
+          path: build/OpenRiseOfNations-windows.zip

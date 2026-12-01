@@ -1,0 +1,4 @@
+re/decomp/heal
+UnitData::get_attrition
+UnitData::is_gathering
+Leader::meet$

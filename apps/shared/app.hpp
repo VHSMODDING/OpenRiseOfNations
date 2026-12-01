@@ -1,0 +1,153 @@
+// The application shared by every edition (Mac: AppKit + Metal, Windows / Linux / Mac: SDL2 + OpenGL): command-line
+// options, the front end <-> game flow, LAN lobby, game setup, headless snapshots and the scripted test inputs. A shell
+// (apps/map-mac/main.mm, apps/sdl/main.cpp) only opens the window, turns its events into the input calls below, and
+// brackets each drawn frame (Shell::begin_frame / end_frame).
+//
+// Usage: OpenRiseOfNations [game-dir] [--menu [SCREEN] [--snapshot out.png [--size WxH]]]
+//        OpenRiseOfNations [game-dir] <scenario.scx | random:...> [options]
+//   --zoom LEVEL (0 far .. 6 closest)  --at X,Y  --no-bloom  --no-fog  --no-hud  --ui-scale S  --no-sim  --seed S
+//   --difficulty 0..5  --frames N  --snapshot out.png [--size WxH]  --farm-time SECONDS  --script-log
+//   --build NAME@X,Y[@TEAM]  --unit NAME@X,Y[@ANGLE]  (static extras by graphic name)
+//   --move WHO:o1,o2@X,Y[@FRAME]  --attack WHO:o1,..@TWHO:TO[@FRAME]  (GROUP + order at FRAME)
+//   --play WHO  --select WHO:o1,..[@FRAME]  --select-build WHO:o1,..[@FRAME]  --select-all  --build-page N
+//   --place TYPE@X,Y  --place-click  --queue WHO:O@TYPE[*N]  --option N[:MENU[:TYPE]]@FRAME  --cursor X,Y@FRAME
+//   --look X,Y@FRAME  --zoom-at LEVEL@FRAME
+//   See docs/ui-port.md for the HUD, script UI and front end these drive.
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "frontend.hpp"
+#include "game.hpp"
+#include "host.hpp"
+#include "platform.hpp"
+
+// What the shell provides beyond Host (window services shared with the game / menu).
+struct Shell : Host {
+	virtual void* native_window() = 0;  // parent of message boxes (may be null)
+	virtual Sz window_size() = 0;       // points
+	// Starts drawing a frame into the window; false when none can be drawn now (the frame is skipped).
+	virtual bool begin_frame() = 0;
+	virtual void end_frame() = 0;
+	virtual void set_cursor(void* cursor) = 0;
+	// Processes pending window events (the nested loop of modal script popups); false when quitting.
+	virtual bool pump_events() = 0;
+};
+
+struct AppOptions {
+	std::string dir, scenario, snapshot, menu_screen;
+	bool menu = false;
+	int w = 1600, h = 1000, zoom = -1, frames = 0, difficulty = -1, play = -1, build_page = -1, place_type = -1;
+	float at_x = -1, at_y = -1, ui_scale = 1, farm_time = 0, place_x = 0, place_y = 0;
+	bool bloom = true, fog = true, hud = true, simulate = true, select_all = false, place_click = false, script_log = false;
+	uint32_t seed = 12345;
+	struct Select {
+		int who = 0, frame = -1;  // frame -1: before the first frame
+		bool builds = false;
+		std::vector<int32_t> objs;
+	};
+	std::vector<Select> selects;
+	struct Option {
+		int option = -1, menu = -1, type = -1, frame = 0;
+	};
+	std::vector<Option> options;
+	struct At {
+		float x = 0, y = 0;
+		int frame = 0;
+	};
+	std::vector<At> cursors, looks;
+	struct Zoom {
+		int level = 5, frame = 0;
+	};
+	std::vector<Zoom> zooms;
+	struct Queue {
+		int who = 0, o = 0, type = 0, n = 1;
+	};
+	std::vector<Queue> queues;
+	struct Move {
+		int who = 0, frame = 0;
+		std::vector<int32_t> objs;
+		int32_t x = 0, y = 0;
+	};
+	std::vector<Move> moves;
+	struct Attack {
+		int who = 0, frame = 0, twho = 0, to = 0;
+		std::vector<int32_t> objs;
+	};
+	std::vector<Attack> attacks;
+	struct Extra {
+		std::string name;
+		float x = 0, y = 0;
+		int team = 1;
+	};
+	std::vector<Extra> builds, units;  // units: angle in `team`
+};
+
+// Parses the command line. Returns -1 to continue, else an exit code (bad option / --help).
+int parse_app_options(int argc, char** argv, AppOptions& o);
+
+class App : public FrontEndHost {
+public:
+	explicit App(Shell* shell) : shell_(shell) {}
+	// The game folder: the option, the remembered / usual install, else the shell asks (false: none, quit).
+	bool resolve_game_dir(const AppOptions& o);
+	// Runs the options: a headless snapshot returns its exit code (>= 0); otherwise the window content is set up
+	// (menu or game) and -1 is returned for the shell to enter its event loop.
+	int start(const AppOptions& o);
+	// A headless snapshot (no window): the shell only needs a renderer context.
+	int snapshot(const AppOptions& o);
+
+	// ---- the shell's loop
+	void frame();       // LAN ticks, the menu / game swap, one drawn frame
+	bool quitting() const { return quit_; }
+	void shutdown();
+
+	// ---- input (points, NSEventModifierFlags)
+	void key(const KeyEvent& k);
+	void text(const std::string& utf8);
+	void mouse_moved(Pt p, bool left, bool right, Pt delta);
+	void mouse_down(Pt p, bool right, uint32_t mods, int clicks);
+	void mouse_up(Pt p, bool right, uint32_t mods);
+	void scroll(Pt p, double dx, double dy, bool precise);
+	void magnify(Pt p, float amount);
+	void mouse_inside(bool inside);
+	void modifiers(uint32_t mods);  // the modifier keys changed (scripts read them)
+	void request_quit() { quit_ = true; }
+	void* cursor_at(Pt p);
+
+	// ---- FrontEndHost
+	void frontEndPlay(const std::string& scenario, int difficulty) override;
+	void frontEndChangeFolder() override;
+	void frontEndMultiplayer() override;
+	void frontEndQuit() override { quit_ = true; }
+	void frontEndModsChanged() override;
+	void frontEndChooseModsFolder() override;
+
+	const std::string& dir() const { return dir_; }
+
+private:
+	bool showMenu(const std::string& screen);
+	void startGame(const std::string& scenario, int difficulty, uint32_t seed);
+	void apply_mods();
+	float uiScale();
+	void drawFrame();
+	std::string lobbyText() const;
+	void lobbyChoice(int b);
+	void openSetup(const std::string& scenario, int peers, int difficulty,
+	               std::function<void(const std::string&, const std::vector<ron::net::Setup::Player>&,
+	                                  const ron::net::Setup::Options&)> done);
+	void lanTick();
+	std::unique_ptr<MapRenderer> makeGame(const AppOptions& o, bool headless, std::string* err);
+
+	Shell* shell_;
+	std::string dir_;
+	std::unique_ptr<FrontEnd> menu_;
+	std::unique_ptr<MapRenderer> game_;
+	bool quit_ = false, returnToMenu_ = false, nested_ = false;
+	enum class Lan { None, Lobby, Joined } lanState_ = Lan::None;
+	std::string lobbyScenario_;
+	int lobbyDifficulty_ = 2;
+};

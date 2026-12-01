@@ -1,0 +1,9 @@
+re/decomp/heroes
+Caster::.*
+Spell[A-Za-z]*::.*
+[A-Za-z]+::.*general.*
+[A-Za-z]+::.*[Ss]pell.*
+[A-Za-z]+::.*[Hh]ero.*
+[A-Za-z]+::.*[Dd]espot.*
+[A-Za-z]+::.*[Pp]lunder.*
+[A-Za-z]+::.*[Cc]itizen.*

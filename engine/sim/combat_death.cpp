@@ -7,6 +7,7 @@
 #include "sim/economy.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
+#include "sim/heroes.hpp"
 #include "sim/orders.hpp"
 #include "sim/pathfinder.hpp"
 #include "sim/production.hpp"
@@ -182,7 +183,11 @@ void unit_close(Game& g, Unit& u, int32_t death, int32_t gpiece, float deg) {
 			    u.type < kUnits + 352)
 				g.scen.units_killed[size_t(who)][size_t(u.type - kUnits)]++;
 		}
-		// TODO(heroes / supplies / caravans / specials): close_hero, close_supply, close_caravan, close_special;
+		if (u.hero >= 0 && u.who < 8 && u.ptype && (u.ptype->unit_flags2 & 0x20)) {  // Heroes::close_hero
+			heroes_close(g, u.who, u.hero);
+			u.hero = -1;
+		}
+		// TODO(supplies / specials): close_supply, close_special;
 		// aircraft carriers re-anchor their planes' patrol points.
 	}
 	if (death != 0) {

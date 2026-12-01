@@ -1,5 +1,7 @@
 #include "net/lan.hpp"
 
+#include "assets/mods.hpp"
+
 #include <cerrno>
 #include <cstring>
 
@@ -314,6 +316,7 @@ void Lan::poll() {
 
 void Lan::start(const Setup& s) {
 	setup_ = s;
+	setup_.mods = mods::fingerprint();
 	have_setup_ = true;
 	if (listen_fd_ >= 0) {
 		CLOSESOCK(listen_fd_);
@@ -330,9 +333,14 @@ void Lan::start(const Setup& s) {
 		w.i32(s.delay);
 		w.u32(uint32_t(s.seats.size()));
 		for (int32_t seat : s.seats) w.i32(seat);
+		{
+			const Setup::Options& o = s.options;
+			for (int32_t v : {o.resources, o.tech_cost, o.reveal, o.pop_limit, o.rush, o.start_age, o.end_age, o.elimination, o.victory, o.wonderwin, o.popwin}) w.i32(v);
+		}
+		w.str(setup_.mods);
 		w.u32(uint32_t(s.players.size()));
 		for (const Setup::Player& pl : s.players) {
-			for (int32_t v : {pl.who, pl.peer, pl.tribe, pl.team, pl.difficulty}) w.i32(v);
+			for (int32_t v : {pl.who, pl.peer, pl.tribe, pl.team, pl.difficulty, pl.color}) w.i32(v);
 		}
 		send_msg(c, kWelcome, b);
 		flush(c);
@@ -358,11 +366,20 @@ void Lan::handle(Conn& c, uint8_t type, const uint8_t* p, size_t n) {
 			const uint32_t k = r.u32();
 			setup_.seats.clear();
 			for (uint32_t i = 0; i < k && r.ok && i < 8; i++) setup_.seats.push_back(r.i32());
+			{
+				Setup::Options& o = setup_.options;
+				for (int32_t* v : {&o.resources, &o.tech_cost, &o.reveal, &o.pop_limit, &o.rush, &o.start_age, &o.end_age, &o.elimination, &o.victory, &o.wonderwin, &o.popwin}) *v = r.i32();
+			}
+			setup_.mods = r.str();
+			if (r.ok && setup_.mods != mods::fingerprint()) {
+				fail("the host plays with other mods (" + setup_.mods.substr(0, setup_.mods.find('#')) + "); enable the same mods");
+				return;
+			}
 			const uint32_t np = r.u32();
 			setup_.players.clear();
 			for (uint32_t i = 0; i < np && r.ok && i < 16; i++) {
 				Setup::Player pl;
-				for (int32_t* v : {&pl.who, &pl.peer, &pl.tribe, &pl.team, &pl.difficulty}) *v = r.i32();
+				for (int32_t* v : {&pl.who, &pl.peer, &pl.tribe, &pl.team, &pl.difficulty, &pl.color}) *v = r.i32();
 				setup_.players.push_back(pl);
 			}
 			have_setup_ = r.ok;

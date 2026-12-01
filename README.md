@@ -44,9 +44,14 @@ adaptation of the *Extended Edition* logo.)
    `~/Games/RiseOfNations` (or a Steam / CrossOver folder) on its own and asks for it only when it can't; **Change…**
    on the Main Menu points it at another folder that contains `Data` and `scenario`. In a game, `Esc` (with nothing
    selected) or `F10` opens the game menu with **Return to Main Menu**; the game-over screen offers it too.
-   **Multiplayer** is not available yet. The menus work with the mouse or the keyboard (arrows, Return, Esc).
+   **Multiplayer** plays LAN games with other OpenRiseOfNations players, on Macs and Windows PCs alike (see
+   [docs/windows.md](docs/windows.md#lan-multiplayer-windows-and-mac-together)). The menus work with the mouse or the
+   keyboard (arrows, Return, Esc).
 
 Requirements: macOS 12 Monterey or newer, any Mac with Metal (all Apple Silicon Macs and most Intel Macs from 2012 on).
+
+**Windows:** download `OpenRiseOfNations-windows.zip`, unzip it and run `OpenRiseOfNations.exe` (an SDL2 / OpenGL build
+of the same engine; see [docs/windows.md](docs/windows.md)).
 
 ## Getting the game files onto a Mac
 
@@ -103,7 +108,7 @@ Without a scenario it opens the Main Menu; `--menu tutorials` (or `skirmish`, `s
 | **Computer opponent** | Economy, building placement, research, ages, new cities, armies that muster and attack, diplomacy |
 | **Scripts** | A compatible compiler and virtual machine for the game's BigHugeScript; the tutorials and scenarios run their triggers and objectives |
 | **Audio** | Scenario voice-overs, effects and music |
-| **Not yet** | Random maps and the skirmish setup screen, the Conquer the World campaign map, multiplayer, saves and replays, garrisons, heroes and spells, transports and aircraft, healing and attrition, many smaller details |
+| **Not yet** | Random maps and the skirmish setup screen, the Conquer the World campaign map, online multiplayer (LAN works), saves and replays, garrisons, heroes and spells, transports and aircraft, healing and attrition, many smaller details |
 
 The simulation is written to be **bit-identical** with the original (the game uses deterministic lockstep for
 multiplayer), but so far it has only been checked against reference tools derived from the original code, not yet
@@ -128,7 +133,7 @@ No decompiled code, art, sound or other game data is included in this repository
 heavy use of AI coding agents (Anthropic's Claude Code), directed and reviewed by the maintainer.
 
 Good starting points for reading: [`docs/systems-map.md`](docs/systems-map.md) (how the original is organised),
-[`docs/STATUS.md`](docs/STATUS.md) (where things stand and what's next), and
+[`docs/PORT-PROGRESS.md`](docs/PORT-PROGRESS.md) (where things stand and what's next), and
 [`docs/sim-implementation.md`](docs/sim-implementation.md) (what is ported, file by file).
 
 ## Building from source
@@ -174,8 +179,9 @@ and `./build/ronmap <game dir> --menu skirmish --snapshot out.png` for the menus
 | `engine/render` | Platform-independent rendering logic: render states, terrain and dressing meshes, farms, fog overlay, lighting |
 | `engine/sim` | The deterministic simulation: rules, world, units, orders, path-finding, fog, combat, economy, production, AI, script host |
 | `engine/script` | The BigHugeScript compiler and virtual machine |
-| `platform/metal`, `platform/audio` | Metal renderer, UI layer, AVFoundation audio |
-| `apps/` | The game app (`map-mac`), the viewer and the command-line tools |
+| `apps/shared`, `platform/common` | The application itself (menus, game view, HUD, LAN), shared by every OS |
+| `platform/metal`, `platform/gl`, `platform/audio`, `platform/sdl` | Renderer and audio backends (Mac / SDL) |
+| `apps/` | The shells (`map-mac`: AppKit + Metal, `sdl`: SDL2 + OpenGL), the viewer and the command-line tools |
 | `docs/` | The specifications |
 | `re/` | Reverse-engineering tooling: Ghidra scripts, job files and the JS reference tools (decompiler output stays local) |
 

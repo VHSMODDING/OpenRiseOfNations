@@ -1,0 +1,3 @@
+re/decomp/heal
+UnitData::is_idle$
+ScenarioFuncSet::enable_take_attrition

@@ -340,6 +340,11 @@ void init_spell(Loader& L, XNode* el, int t) {
 	o.help_name = xml::get_text(el, u"GRAPH");
 	const ustr tn = xml::get_text(el, u"TYPENAME");
 	o.type_name = tn.empty() ? name : tn;
+	o.tex.id = xml::get_text(el, u"TEX_ID");  // UI only (the command-card icon; not in the rules image)
+	o.tex.col = i8(xml::get_text_num(el, u"TEX_COL"));
+	o.tex.row = i8(xml::get_text_num(el, u"TEX_ROW"));
+	o.tex.x = i16(xml::get_text_num(el, u"TEX_X", -1));
+	o.tex.y = i16(xml::get_text_num(el, u"TEX_Y", -1));
 	o.grid_x = i8(xml::get_text_num(el, u"GRID_X", -1));
 	o.grid_y = i8(xml::get_text_num(el, u"GRID_Y", -1));
 	o.grid_x2 = i8(xml::get_text_num(el, u"GRID_X2", -1));
