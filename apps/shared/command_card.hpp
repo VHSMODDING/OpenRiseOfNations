@@ -9,7 +9,9 @@
 #include <vector>
 
 #include "sim/air.hpp"
+#include "sim/combat.hpp"
 #include "sim/game.hpp"
+#include "sim/groups.hpp"
 #include "sim/production.hpp"
 #include "sim/spells.hpp"
 
@@ -27,6 +29,7 @@ struct Ctx {
 	const std::vector<std::pair<int, int>>* selected_builds = nullptr;  // (who, o) buildings
 	int targeting = -1, place_type = -1, build_page = -1;
 	bool own_air = false;
+	bool advanced = false;  // player_profile.prefs bit 2: the "Advanced Menu" extra unit orders
 	// The unit's type (the renderer's UnitView), -1 when unknown.
 	std::function<int(int who, int o)> unit_type;
 	// The icon of unit type t (the renderer's unit graphic).
@@ -103,14 +106,59 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 			opt(hud::kOptCancel, 4, 3, true);
 			return out;
 		}
+		// UnitOut::make_options @615fc0 over the selected ground units (Options::add merges: enabled if any allows it).
+		bool attackers = false, formable = false, explore_any = false, ground = false;
+		int stance_type = -2, stances[6] = {}, forms[sim::kNumForms] = {};
+		for (const auto& [who, o] : *c.selected) {
+			const sim::Unit* u = g.unit(who, o);
+			if (!u || !u->alive() || sim::unit_is_plane(*u)) continue;
+			ground = true;
+			const bool att = u->ptype->attack != 0;
+			attackers = attackers || att;
+			if (att && (u->type < 50 || u->type > 53)) {
+				formable = true;
+				if (u->form >= 0 && u->form < sim::kNumForms) forms[u->form]++;
+			}
+			const bool ex = (u->unit_masks & sim::umask::kAutoExplore) != 0;
+			explore_any = explore_any || ex;
+			const int st = sim::unit_stance_type(*u->ptype);
+			if (st >= 0 && st != sim::kStanceCaster) {
+				stance_type = stance_type == -2 || stance_type == st ? st : -1;
+				if (st == stance_type && u->stance >= 0 && u->stance < 6) stances[u->stance]++;
+			}
+		}
 		opt(hud::kOptMoveTo, 0, 0, own);
-		opt(hud::kOptAttackTo, 1, 0, false);  // TODO(sim): the ATTACK_TO verb (attack-move) is not ported
+		if (attackers) opt(hud::kOptAttackTo, 1, 0, own);
 		if (citizens) {
 			opt(hud::kOptBuild, 0, 1, own);
 			opt(hud::kOptBuildMilitary, 1, 1, own);
 			opt(hud::kOptBuildWonder, 2, 1, own);
-			opt(hud::kOptRepair, 3, 1, false);
-			opt(hud::kOptAlarmPeasant, 4, 0, false);
+			opt(hud::kOptRepair, 3, 1, own);
+			opt(hud::kOptAlarmPeasant, 4, 0, own);
+		}
+		if (ground) {
+			if (c.advanced && !citizens) opt(hud::kOptPatrol, 4, 0, own);
+			hud::Option* ex = opt(hud::kOptAutoExplore, 0, 2, own);
+			ex->orange = explore_any;  // ORANGE: on (or mixed)
+			if (c.advanced && stance_type >= 0) {
+				static const char* kStanceList[4] = {"combat", "worker", "caster", "packer"};
+				int best = 0, kinds = 0;
+				for (int s = 0; s < 6; s++) {
+					if (stances[s] > stances[best]) best = s;
+					if (stances[s] > 0) kinds++;
+				}
+				hud::Option* so = opt(hud::kOptStance, 2, 2, own);
+				so->iface = kStanceList[stance_type], so->iface_idx = best, so->orange = kinds > 1;
+			}
+			if (c.advanced && formable) {
+				int best = 0, kinds = 0;
+				for (int f = 0; f < sim::kNumForms; f++) {
+					if (forms[f] > forms[best]) best = f;
+					if (forms[f] > 0) kinds++;
+				}
+				hud::Option* fo = opt(hud::kOptForm, 3, 2, own);
+				fo->iface = "form", fo->iface_idx = best, fo->orange = kinds > 1;
+			}
 		}
 		if (own) add_spells(c, out);
 		opt(hud::kOptHalt, 0, 3, own);
@@ -143,8 +191,16 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 				type_icon(T, *op);
 			}
 		}
-		if (own && b->inside_down >= 0) opt(hud::kOptEjectAll, 4, 3, true);  // the garrison comes out
-		if (own) opt(hud::kOptDisband, 3, 3, true);
+		// BuildOut::make_options: cities ALARM / ALL_CLEAR (4,0); BACK_TO_WORK (1,3), EJECT_ALL (2,3), DISBAND (4,3).
+		if (own && (b->flags & sim::objflag::kCity) && b->city >= 0 && size_t(b->city) < g.cities[size_t(who)].size()) {
+			const bool alarm = (g.cities[size_t(who)][size_t(b->city)].city_flags & sim::cityflag::kAlarm) != 0;
+			opt(alarm ? hud::kOptAllClear : hud::kOptAlarm, 4, 0, true);
+		}
+		if (own && b->inside_down >= 0 && sim::num_aircraft_limit(g, *b) == 0) {
+			opt(hud::kOptBackToWork, 1, 3, true);
+			opt(hud::kOptEjectAll, 2, 3, true);  // the garrison comes out
+		}
+		if (own) opt(hud::kOptDisband, 4, 3, true);
 		if (own && sim::num_aircraft_limit(g, *b) > 0) {
 			const bool any = b->inside_down >= 0;
 			opt(hud::kOptAirstrike, 0, 3, any);

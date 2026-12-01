@@ -6,7 +6,7 @@
 > (`docs/STATUS.md` a été fusionné ici le 2026-12-01.)
 
 Dernière mise à jour : 2026-12-01. Branche du fork : `VHSMODDING/OpenRiseOfNations` → `lan-multiplayer-skirmish-setup`.
-Rien n'est commité depuis `c6246bc` (tout est dans l'arbre de travail).
+Dernier commit poussé : `b5c476d` (PR #1, VHSMODDING/OpenRiseOfNations). Depuis : carte de commandes, alarmes, infobulles, territoire sur la minicarte, marché (non commités).
 
 ## Objectif
 
@@ -90,6 +90,31 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   `--move`, …) marchent maintenant aussi sous Windows. Préférences : fichier `settings.txt` partout (Mac :
   `~/Library/Application Support/OpenRiseOfNations/`, réglages NSUserDefaults importés au premier lancement).
 - Bouton DISBAND (dissoudre) dans la carte de commandes, unités et bâtiments (Mac + SDL).
+- Carte de commandes (2026-12-01, `UnitOut::make_options` relu) : ATTACK_TO (attaque-déplacement : MOVE_TO avec
+  `orders = 2`, ou attaque si on clique un ennemi), REPAIR (citoyens, SWARM_AROUND ordre 13 ; clic droit d'un citoyen
+  sur un bâtiment allié : construire un chantier / réparer un bâtiment abîmé), exploration auto (UNITMASK 0x100,
+  orange quand active), et avec le **menu avancé** (bouton `advanced_options` de la barre, réglage `AdvancedMenu`) :
+  PATROL (4,0), STANCE (2,2) et FORM (3,2) qui montrent la posture / formation la plus fréquente (icônes TEX_ORDERS_0,
+  orange si mélangées ; clic = suivante, Maj = précédente). Curseurs Attack To / Repair pendant le ciblage.
+- Alarmes (`sim/alarm.*`, ALARM opcode 27) : bouton ALARM_PEASANT des citoyens (chacun file dans le bâtiment ami le
+  plus proche qui a de la place, filtre FILTER_CAN_GARRISON = 21 porté dans `valid_filter`), et ALARM / ALL_CLEAR des
+  villes en (4,0) : les citoyens dans le rayon de la ville s'y abritent jusqu'à sa capacité (ville + bâtiments de sa
+  liste), puis la fin d'alerte vide les bâtiments. Bâtiments : BACK_TO_WORK (1,3), EJECT_ALL (2,3), DISBAND (4,3)
+  remis aux places de la spec.
+- Infobulles (ui-spec 6.5) sur la carte de commandes : après 2 ticks immobile, boîte en bas à gauche au-dessus du
+  HUD (plaque « scroll » teintée noir, largeur ≤ moitié de l'écran, polices helpbox_size1..5), titre NAME + DESC
+  d'options.xml, et pour former / rechercher / construire le nom du type et son coût en icônes (blanc si payable,
+  rouge sinon). Balisage `{ } [ ] {*n #ICONn` et plaque « scroll » dans `platform/common/ui` (réutilisés par
+  `script_view`).
+- Marché (ui-spec 6.2, `draw_market_area` / `draw_market_button` / `on_button_clicked`) : volet gauche du panneau
+  des ressources, titre Acheter | Vendre (noms d'options.xml), une paire de boutons par bien du marché (nourriture,
+  bois, métal, pétrole) avec le prix en richesse par lot de 100 (chiffres jeu 1, teinte achat 0x006C1E / vente
+  0x007B9B, x2/3 si désactivé). Clic = BUY 57 / SELL 60 (Maj = x5, Alt = tout) via `issue_buy / issue_sell`. Les
+  trois volets (marché / ressources / infrastructure) s'ouvrent et se ferment au clic, état gardé dans `ResourcePanel`.
+- Minicarte : calque territoire (render_borders) : couleur de bordure du propriétaire par demi-wcoord, alpha 0x50
+  dedans / 0xC8 sur les bords (voisin non possédé ou non allié), sous le brouillard ; recalculé toutes les 15 frames.
+- Simulation : patrouille au sol (`sim/patrol.*` : PATROL opcode 10, ordre GROUP_PATROL, `do_patrol`,
+  `redo_patrol_order` dans `finish_insert`), UNITMASK opcode 32 (`group_action_unitmask`).
 
 ### Héros (en cours, `docs/heroes-spec.md`)
 - Liste des héros par joueur (`sim/heroes.*`) : créée à l'init de toute unité héros, libérée à sa mort ; rayon
@@ -110,20 +135,40 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Simplifications connues (TODO)
 - Transports : au débarquement, les autres passagers ne sont pas éjectés automatiquement.
 - Garnisons : placement à la sortie, retour au travail, avions sur aérodromes / porte-avions, ville (assimilation).
-- Carte de commandes : ATTACK_TO (attaque-déplacement), REPAIR, ALARM désactivés ; postures, formations,
-  exploration auto, patrouille absents.
-- Interface : infobulles, panneau bibliothèque, marché, messages de jeu hors scripts, calque territoire de la minicarte.
-- Chantiers de construction dessinés comme des bâtiments finis.
+- Alarme : citoyens dans les bâtiments d'une ville (branche vfunc +0x90) non rappelés, sort civil des héros 0x42 à la
+  fin d'alerte non lancé, sons d'alarme absents.
+- Carte de commandes : ADVANCE, GUARD, ATTACK_GROUND,
+  TRANSPORT, DISEMBARK absents ; patrouille : ajout de points (QUEUE_LAST) traité comme un nouvel ordre ; curseur de
+  patrouille non identifié (curseur Move To).
+- Infobulles : seulement sur la carte de commandes (pas sur les objets de la carte, les panneaux, la minicarte) ; pas
+  de raccourcis clavier ni de texte help.xml ; verbosité fixe (2).
+- Marché : activation des boutons déduite (marché + droit d'achat, richesse >= prix / stock >= 100) car
+  `update_visibility` @0081ba60 n'est pas relu ; pas d'infobulle sur les boutons ; pas de clignotement rouge quand
+  une transaction échoue. Volet infrastructure : s'ouvre mais reste vide (compteurs d'ouvriers non dessinés).
+- Interface : panneau bibliothèque, messages de jeu hors scripts ; minicarte : couleurs de relation (pref 0x100) et filtre d'alpha par onglet absents.
 
-## Prochaines étapes
-1. **Héros / généraux** : liste, aura, sorts sans cible, embuscade / marche forcée faits ; ensuite boutons UI,
-   retranchement, leurres (voir section Héros).
-2. Aviation : projectiles visibles, missiles, IA aérienne, roulis / tangage.
-3. Sauvegardes.
-4. Restes d'interface (voir TODO), règles CBP [H].
-5. Test LAN réel Mac ↔ Windows.
-6. Restes de simulation : sorts (espions, généraux), packers / routes des caravanes, CTW, terraformation,
-   sauvegarde / chargement des scripts, bonus de leader (techs / raretés / merveilles).
+## Reste à faire (par priorité)
+
+1. **Interface**
+   - Volet infrastructure : compteurs d'ouvriers par bien (fermiers, bûcherons, caravanes, savants, mineurs, pétrole).
+   - Marché : infobulles des boutons, clignotement rouge si la transaction échoue, relire `update_visibility` @0081ba60.
+   - Panneau bibliothèque et mini-bibliothèque (âges, recherches).
+   - Messages et alertes du jeu hors scripts (MessageWin), minuteries.
+   - Mode HUD réduit (streamlined).
+   - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
+   - Infobulles sur les objets de la carte, les panneaux et la minicarte ; raccourcis clavier, texte help.xml.
+   - Fenêtres diplomatie, statistiques, chat.
+2. **Carte de commandes** : ADVANCE, GUARD, ATTACK_GROUND, TRANSPORT, DISEMBARK ; ajout de points de patrouille
+   (QUEUE_LAST) ; curseur de patrouille.
+3. **Héros** : leurres, sorts ciblés (espions), STOP_SPELL, auras d'armure / attaque / soins, apparition et
+   réapparition des héros de gouvernement, IA qui lance des sorts.
+4. **Aviation** : projectiles visibles, missiles et nucléaire, IA aérienne, roulis / tangage.
+5. **Sauvegardes / chargement** de parties (pas commencé), y compris l'état des scripts.
+6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
+7. **Simulation** : routes des caravanes (packers), CTW, terraformation, bonus de leader (techs, raretés, merveilles),
+   règles CBP.
+8. **Simplifications à reprendre** : éjection des passagers au débarquement ; garnisons (placement à la sortie,
+   retour au travail, avions, assimilation par la ville) ; alarme (bâtiments de ville, sort civil, sons).
 
 ## Outils de test
 - Jeu sur ce Mac : `/Users/yohanmbp/Library/Application Support/Steam/steamapps/common/Rise of Nations`
@@ -138,6 +183,42 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
 
+- 2026-12-01 : section « Reste à faire » réécrite (remplace « Prochaines étapes ») ; état des commits corrigé
+  (`b5c476d` poussé sur la PR #1).
+
+- 2026-12-01 : interface, marché : `Hud::res_button_rect / res_button_at`, volet marché dans `draw_resources`, clics
+  des 3 bascules et des 8 boutons achat / vente dans `mouse_down / mouse_up` (`apps/shared/hud.*`), prix et
+  `can_trade` dans `hud::Resources`, options 57 / 60 / 314-316 et préférence `ResourcePanel` dans `game.cpp`,
+  `--option 57:BIEN@F / 60:BIEN@F` (achat / vente) et `315@F` (bascule) dans `app.cpp`. Correctif : `set_res_flags`
+  invalide le cache de `layout()`. Tests : capture ceaging1 (boutons grisés, pas de marché), caribbean : achat de
+  bois + vente de nourriture → bois 300→400, nourriture 300→200, richesse 408→359, prix mis à jour ; exe Windows
+  compilé. Attention : chaque `--option 315` bascule la préférence enregistrée d'un lancement à l'autre.
+
+- 2026-12-01 : minicarte, calque territoire : `MapRenderer::updateMinimapTerritory` (texture MINIMAP_TERRITORY),
+  `State.has_territory`, couche dans `Hud::draw_minimap`. Capture ceaging1 vérifiée (territoire rouge autour de la
+  ville). Vérification des étapes 1-2 : empreintes arm64 = x86_64 (ceaging1 avec alarmes, cemicrowars avec
+  patrouille / exploration / ATTACK_TO, cegeneral3, cemicrowars 3000 frames IA), exe Windows compilé.
+- 2026-12-01 : vérifié que les chantiers sont déjà dessinés (sous-couche CONSTRUCTION puis échafaudages selon
+  l'avancement ; captures ceaging1, camp de bûcherons à f20 / f60 / f100) : TODO périmé retiré ici et dans `ui-port.md`.
+- 2026-12-01 : interface étape 3, infobulles : `UiRenderer::markup / markup_width / scroll` (`platform/common/ui.*`),
+  `Hud::draw_tooltip`, `hud::Tip`, `State.describe`, icônes `icon_texs.xml`, DESC d'options.xml, coût par
+  `get_cost` dans `game.cpp`, option `--hover X,Y` de l'appli pour les captures. Captures Mac vérifiées (bouton
+  Citoyen : nom + coût nourriture ; bouton Alarme : nom + description).
+- 2026-12-01 : interface étape 2, alarmes : `engine/sim/alarm.{hpp,cpp}` (`group_action_alarm`,
+  `group_action_alarm_peasant`), verbe 27 + `issue_alarm`, FILTER_CAN_GARRISON (21) dans `ai_setup.cpp`
+  (`valid_filter`, jump table lue dans l'exe @67e44d), carte (ALARM_PEASANT / ALARM / ALL_CLEAR / BACK_TO_WORK),
+  `ron-sim --alarm` et mention « inside » dans `--dump-every`. Tests ceaging1 : alarme des citoyens (bûcherons à
+  l'abri), alarme de la ville (5 citoyens à l'abri à f150) puis fin d'alerte (sortie, retour au travail) ; capture
+  de la carte d'une ville vérifiée.
+- 2026-12-01 : interface étape 1, carte de commandes : `engine/sim/patrol.{hpp,cpp}` (PATROL / GROUP_PATROL /
+  `do_patrol` / `redo_patrol_order`, UNITMASK), verbes 10 et 32 dans `commands.*`, `Order.wp_x/wp_y/wp_index`,
+  `unit_is_busy` exposé (`production.hpp`) ; `command_card.hpp` (ATTACK_TO, REPAIR, AUTO_EXPLORE, PATROL / STANCE / FORM
+  en menu avancé, couleur orange, icônes IFACETEX), `hud.*` (bouton advanced_options, `Option.iface/orange`),
+  `game.cpp` (ciblages, `commandRepairAt`, curseurs, réglage `AdvancedMenu`), `--advanced` (appli), `ron-sim --patrol /
+  --attack-to / --explore`. Tests : patrouille cemicrowars (allers-retours x 5 900 ↔ 9 000), exploration (EXPLORE_TO),
+  ATTACK_TO arrivé à (20000, 20000) ; empreintes arm64 = x86_64 (cemicrowars avec les 3 commandes, cegeneral3,
+  cemicrowars 3000 frames `--ai-every 8`) ; capture Mac de la carte vérifiée ; exe Windows compilé. Pas de comparaison
+  avec les empreintes d'avant (pas d'ancien binaire) : la logique ne change que si ces commandes sont données.
 - 2026-12-01 : unification Mac / Windows : `apps/shared/{app,game,frontend,hud,script_view,launcher,platform,host}`,
   `platform/common/{ui,unit_draw,logo_quad}`, moteur Metal réécrit avec l'API de `platform/gl` (`ron::gfx`), PNG dans
   `engine/render/png`, coquilles `apps/map-mac/{main,platform_mac}.mm` et `apps/sdl/main.cpp`. Builds Mac / SDL / Windows ;

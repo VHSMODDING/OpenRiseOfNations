@@ -70,7 +70,9 @@ Selection, control groups, build pages and targeting modes are seat-local.
 - **Top strip**: caption plate (105 + 10 × 21 + 105) with "Nation - Age", border3 around the cap area and help + menu,
   pop cap ("control/pop_cap", red blink at the cap) and city cap ("cities/limit") on HIGHLIGHT plates with digit set 0.
 - **Resource panel**: `adjust_rects` geometry (resources open, market and infrastructure collapsed: their bordered
-  columns and vertical toggles), commerce-cap box, six rows in good_order with icon, stockpile, "/" and rate.
+  columns and vertical toggles), commerce-cap box, six rows in good_order with icon, stockpile, "/" and rate. The three
+  toggles work (saved in `ResourcePanel`); the open market shows the buy | sell title and buy / sell price buttons for
+  food, timber, metal, oil (OPTION_BUY 57 / OPTION_SELL 60, Shift x5, Alt all).
 - **Selection panel**: single object: frame (back, misc_border, misc_tile, joints), team-colour name bar with the name
   (12 B, shadow), owner plate, portrait (icon cell ×2, frame overlay, health bar by health_level), hit points, stats
   (attack / 10, armor, range), buildings: construction or production progress bar and text, current item button with the
@@ -112,11 +114,10 @@ wheel and pinch zoom one level toward the cursor (in to 6, out to 4); trackpad s
   stances, formations, auto-explore, patrol, disband are not offered yet.
 - Rates and the commerce cap read 0 until the economy port exposes them (`hud_resources` in main.mm).
 - The clock's speed word is the English "Normal" / "Paused" (the localised names are not looked up yet).
-- Unfinished construction sites are drawn as the finished building.
 
 ## 6. Not yet
 
-Streamlined (collapsed) HUD mode; market and infrastructure sections; mini library and library panel; tooltips
+Streamlined (collapsed) HUD mode; infrastructure section contents (worker counts); market tooltips; mini library and library panel; tooltips
 (help.xml, costs); game messages and notices other than the scripts' (MessageWin is fed by the scripts only), timers;
 the territory layer of the minimap, rivers / mountains in its background; formation drag; the full key map (keymap.mjs); localised UI strings beyond the rules' names; HOTKEY command
 for control groups (seat-local now).

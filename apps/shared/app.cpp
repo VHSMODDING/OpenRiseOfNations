@@ -122,6 +122,8 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			AppOptions::At t;
 			std::sscanf(argv[++i], "%f,%f@%d", &t.x, &t.y, &t.frame);
 			(a == "--cursor" ? o.cursors : o.looks).push_back(t);
+		} else if (a == "--hover" && more) {
+			std::sscanf(argv[++i], "%d,%d", &o.hover_x, &o.hover_y);
 		} else if (a == "--zoom-at" && more) {
 			AppOptions::Zoom t;
 			std::sscanf(argv[++i], "%d@%d", &t.level, &t.frame);
@@ -145,6 +147,8 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			o.difficulty = std::atoi(argv[++i]);
 		} else if (a == "--no-fog") {
 			o.fog = false;
+		} else if (a == "--advanced") {
+			o.advanced = true;  // the Advanced Menu for this run (not saved)
 		} else if (a == "--no-bloom") {
 			o.bloom = false;
 		} else if (a == "--menu") {
@@ -216,6 +220,7 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o, bool headless, s
 	if (o.at_x >= 0) r->lookAtX_y(o.at_x, o.at_y);
 	r->_bloom = o.bloom;
 	r->_fogOn = o.fog;
+	if (o.advanced) r->_advancedMenu = true;
 	if (o.farm_time > 0) r->advanceFarmsTo(uint32_t(o.farm_time * 15.0f));
 	for (const AppOptions::Extra& b : o.builds) r->placeBuilding_x_y_team(b.name, b.x, b.y, b.team);
 	for (const AppOptions::Extra& u : o.units) r->placeUnit_x_y_angle_team(u.name, u.x, u.y, float(u.team), 1);
@@ -255,6 +260,10 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o, bool headless, s
 		for (const AppOptions::Option& t : o.options) {
 			if (t.frame != f) continue;
 			// As the card runs it: the option's button, then the page and the building button.
+			if (t.option == hud::kOptBuy || t.option == hud::kOptSell) {  // --option 57:GOOD@F / 60:GOOD@F (market)
+				r->runCardOption_object(t.option, t.menu);
+				continue;
+			}
 			r->runCardOption_object(t.option < 0 ? hud::kOptCancel : t.option, -1);
 			if (t.menu >= 0) r->setBuildPage(t.menu);
 			if (t.type >= 0) r->runCardOption_object(1000, t.type);
@@ -270,6 +279,7 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o, bool headless, s
 		}
 		if (f < o.frames) r->stepSimulation(1);
 	}
+	if (o.hover_x >= 0) r->hoverNow(o.hover_x, o.hover_y);
 	if (o.select_all) r->selectAll();
 	r->onExit = [this](bool q) {
 		if (q) quit_ = true;

@@ -219,6 +219,8 @@ void group_action_build(Game& g, Group& gr, int32_t x, int32_t y, int32_t type, 
 void group_action_swarm_around(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q, int32_t order, bool expl);
 // Unit::add_build_order @5e5210 / add_repair_order @5e4ff0.
 Order* add_build_order(Game& g, Unit& u, int32_t ox, int32_t whom, QueuePos q, bool expl);
+// UnitData::is_busy @60a370 (construct.cpp; always false until packing / garrison entry are simulated).
+bool unit_is_busy(const Unit& u);
 Order* add_repair_order(Game& g, Unit& u, int32_t ox, int32_t whom, QueuePos q, bool expl);
 // Unit::do_build @5eebf0 (BUILD_AT handler) and Unit::do_repair @5ee420 (REPAIR handler); return do_job's value.
 int32_t do_build(Game& g, Unit& u, Order& o);

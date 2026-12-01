@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,9 @@ struct Resources {
 	std::array<int, 6> stock{}, rate{};
 	int pop = 0, pop_cap = 0, cities = 0, city_limit = 0, commerce_cap = 0;
 	int age = 0;
+	// Market prices in wealth per lot of 100, by good TypeIndex; can_trade = a market and the buy / sell right.
+	std::array<int, 6> buy{}, sell{};
+	bool can_trade = false;
 };
 
 // A command-card entry (Options: option, object, grid slot).
@@ -59,6 +63,9 @@ struct Option {
 	int tex_col = 0, tex_row = 0, tex_x = -1, tex_y = -1;
 	bool enabled = true;
 	bool latched = false;  // the targeting mode this option started is active
+	std::string iface;  // STANCE / FORM: the n-th IFACETEX of this IFACEOPTIONS list (combat, worker, caster, packer, form)
+	int iface_idx = 0;
+	bool orange = false;   // setup_button: ORANGE (255,160,0) for on / mixed (AUTO_EXPLORE on, mixed stance or form)
 };
 
 struct Blip {
@@ -77,6 +84,13 @@ struct Ping {
 	bool flash = true;
 };
 
+// A tooltip (Scene info_first / cost / hotkey / info_text, ui-spec 6.5), in Buffer slot markup.
+struct Tip {
+	std::string title;               // info_first (slot 1 is the title colour)
+	std::string cost, hotkey;        // " (" ... ")" strings, appended to the title when they fit
+	std::vector<std::string> lines;  // info_text
+};
+
 struct State {
 	float world_w = 1, world_h = 1;  // world units
 	// Fog levels for the viewer (0..3) per fog cell; empty = all visible.
@@ -84,6 +98,8 @@ struct State {
 	int fog_xs = 0, fog_ys = 0;
 	std::vector<Blip> blips;
 	float view_corners[4] = {0, 0, 0, 0};  // the main view's screen corners (0,0) and (w,h) on z = 0: x0, y0, x1, y1
+	bool has_territory = false;  // the "MINIMAP_TERRITORY" texture (owner border colours) is registered
+	int territory_xs = 0, territory_ys = 0;
 	bool has_minimap_bg = false;           // the "MINIMAP_BG" texture is registered with the UiRenderer
 	std::vector<Object> selection;
 	std::vector<Option> options;
@@ -99,6 +115,8 @@ struct State {
 	int hilite_option = -1, hilite_object = -1;
 	std::string highlight_tex;
 	std::vector<Ping> pings;
+	// Options::describe for a command-card button: fills the tip (the HUD has already put the option's NAME / DESC in).
+	std::function<void(const Option&, Tip&)> describe;
 	std::string ping_tex;  // the default ping's alpha mask (UiRenderer id), "" = squares only
 };
 
@@ -122,9 +140,14 @@ public:
 	Action mouse_drag(int x, int y, const State& s);
 	Action mouse_up(int x, int y, bool right, const State& s);
 	void mouse_move(int x, int y) { hover_x_ = x, hover_y_ = y; }
+	// Test hook (--hover): hover at (x, y) with the tooltip delay already elapsed.
+	void hover_now(int x, int y) { hover_x_ = x, hover_y_ = y, tip_slot_ = -2; }
 	int bar_top() const { return base_.t; }
 	// The resource panel's bottom edge (screen), MessageWin's anchor (resource panel height + 20).
 	int resource_bottom() const { return res_win_.b; }
+	// IFaceResources flags (bit 0 market, 1 resources, 2 infra), persisted by the app like player_profile.*_open.
+	int res_flags() const { return res_flags_; }
+	void set_res_flags(int f) { res_flags_ = f & 7, ui_w_ = -1; }  // forces layout() to resize the panel
 	// IFaceMain's rectangles by lower-case name (GraphicWinXML::find_rect after client_to_screen): every IFACERECT of
 	// IFACEMAINBASE (left_window, mid_window, right_window, ...) plus "minimap" (the map) and the card slots
 	// ("butt_XY"). For ScenarioFuncSet::get_iface_rect (get_button_*).
@@ -140,7 +163,7 @@ public:
 
 private:
 	struct OptionInfo {
-		std::string tex_id, name, english;
+		std::string tex_id, name, english, desc;
 		int col = 0, row = 0;
 	};
 	void draw_bar(ron::backend::UiRenderer& ui, const State& s);
@@ -149,8 +172,9 @@ private:
 	void draw_minimap(ron::backend::UiRenderer& ui, const State& s);
 	void draw_selected(ron::backend::UiRenderer& ui, const State& s);
 	void draw_options(ron::backend::UiRenderer& ui, const State& s);
+	void draw_tooltip(ron::backend::UiRenderer& ui, const State& s);
 	void draw_icon_button(ron::backend::UiRenderer& ui, const std::string& tex_id, int col, int row, int tx, int ty, const ron::IfaceRect& r,
-	                      int factor, bool small);
+	                      int factor, bool small, bool orange = false);
 	void draw_health(ron::backend::UiRenderer& ui, const ron::IfaceRect& r, int hp, int max_hp, bool small);
 	void hdivider(ron::backend::UiRenderer& ui, int x, int y, int w, bool thick);
 	void vdivider(ron::backend::UiRenderer& ui, int x, int y, int h, bool thick);
@@ -173,6 +197,12 @@ private:
 	int hover_x_ = -1, hover_y_ = -1;
 	bool minimap_drag_ = false;
 	int pressed_slot_ = -1;
+	int pressed_res_ = -1;  // IFaceResources button id held down (0..2 toggles, 3..8 sell, 9..14 buy)
+	// The IFaceResources button under (x, y) (adjust_buttons @00819660 ids), -1 none.
+	int res_button_at(int x, int y) const;
+	ron::IfaceRect res_button_rect(int id) const;
+	std::vector<ron::IfacePiece> icons_;  // icon_texs.xml (#ICONn = icons_[n - 1])
+	int tip_slot_ = -1, tip_since_ = 0;   // MouseOver: the hovered card slot and the graphic tick it started
 };
 
 // OptionIndex values (rise.pdb enum; re/analysis/types_ui.txt) used by the card.
@@ -180,7 +210,10 @@ enum : int {
 	kOptBuild = 0, kOptBuildMilitary = 1, kOptBuildWonder = 2, kOptRepair = 3, kOptPatrol = 8, kOptMoveTo = 9, kOptAttackTo = 10,
 	kOptDisband = 15, kOptStance = 17, kOptForm = 19, kOptHalt = 25, kOptGarrison = 26, kOptAlarmPeasant = 27,
 	kOptBackToWork = 30, kOptEjectAll = 31, kOptAutoExplore = 33, kOptTrain = 47, kOptResearch = 48, kOptGather = 51,
-	kOptAirstrike = 36, kOptAirPatrol = 37, kOptRecall = 46, kOptCancel = 67,
+	kOptAirstrike = 36, kOptAirPatrol = 37, kOptRecall = 46, kOptCancel = 67, kOptGuard = 6, kOptAdvance = 24, kOptAlarm = 28, kOptAllClear = 29,
+	kOptBuy = 57, kOptSell = 60,  // object = the good; Shift = x5 (500), Alt = all
+	kOptToggleResources = 314, kOptToggleMarket = 315, kOptToggleInfra = 316,
+	kOptToggleAdvanced = 128,  // the bar's advanced_options button (player_profile.prefs bit 2)
 };
 
 }  // namespace hud

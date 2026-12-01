@@ -4,7 +4,7 @@ Goal: understand Rise of Nations: Extended Edition well enough to build our own
 engine that runs natively on macOS and loads the game data from a user's own
 install (the OpenRA / OpenMW model). Ship no original assets or decompiled code.
 
-**Resuming work? Read `docs/STATUS.md` first** (current state and next steps).
+**Resuming work? Read `docs/PORT-PROGRESS.md` first** (the single progress log). **Every action must be recorded there and kept up to date** (status sections + the dated journal at the bottom), in the same session.
 
 Findings live in `docs/`: start with `docs/systems-map.md`, then `docs/formats.md` and
 `docs/graphsys-interface.md`. Update them as findings change.
@@ -57,8 +57,13 @@ Tooling is Node and bash; Python 3 is also available on the Mac.
 - `./build/ronmap <game dir> <scenario.scx>` renders a scenario (terrain, trees, `--build`/`--unit` placements) with the
   game's camera. Both apps take `--snapshot out.png`: **use snapshots to check rendering yourself** (read the PNG).
 - `node re/tools/*-preview.mjs` are software reference renderers (terrain, buildings, attachments) writing to `re/previews/`.
-- Code layout: `engine/assets` (readers), `engine/render` (render states, mesh builders, lighting), `platform/metal`
-  (Metal backend: combiner shader, state cache, post chain, unit drawing), `apps/` (check, viewer, map).
+- Code layout (one front end for every OS, no duplicated app code): `engine/` (assets, render, sim, net, mapgen; no
+  platform deps), `apps/shared/` (**the whole application**: options, menus, game view, HUD, scripts UI, LAN flow:
+  `app`, `game`, `frontend`, `hud`, `script_view`, `command_card`, `launcher`, `platform`), `platform/common/` (UI
+  renderer + fonts, unit drawing, logo quad: written against the `ron::gfx` API), and two thin layers per OS: the
+  renderer backend (`platform/metal` or `platform/gl`, same `ron::gfx` API) and the shell (`apps/map-mac/main.mm`
+  AppKit + MTKView, `apps/sdl/main.cpp` SDL2). Audio: `platform/audio` (AVFoundation) / `platform/sdl`. A feature is
+  written once in `apps/shared`; never add logic to a shell.
 - `ron-check ~/Games/RiseOfNations` baseline: 802/802 models, 1823/1826 anims, `failures: 0`. The 3 missing .bha files and
   `HERDSEALS-TYPE2`'s `texture=".\art\sealbrown.bh3"` (reported as a game data error) are bugs in the shipped data.
 

@@ -77,8 +77,12 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 		o.row = e.get_int("tex_row");
 		if (const ron::XmlElement* n = e.child("NAME")) o.name = n->get("#text");
 		if (const ron::XmlElement* n = e.child("ENGLISH_NAME")) o.english = n->get("#text");
+		if (const ron::XmlElement* n = e.child("DESC")) o.desc = n->get("#text");
 		option_info_.push_back(o);
 	});
+	// icon_texs.xml: the inline #ICONn pieces (Buffer::init_icon_texs @005112d0).
+	const ron::XmlElement icons = ron::parse_xml(files.read_text("Data/icon_texs.xml"));
+	ron::for_each_element(icons, "IFACETEX", [&](const ron::XmlElement& e) { icons_.push_back(ron::iface_piece(e)); });
 	return true;
 }
 
@@ -223,8 +227,8 @@ void Hud::vdivider(UiRenderer& ui, int x, int y, int h, bool thick) {
 // IFaceButton::on_redraw @007fc730 for an icon button: the cell stretched with HIGHLIGHT (x2) in grey `factor`, then the
 // frame overlay (def_overlay_texs0, ALPHA, same colour).
 void Hud::draw_icon_button(UiRenderer& ui, const std::string& tex_id, int col, int row, int tx, int ty, const IfaceRect& r, int factor,
-                           bool small) {
-	const uint32_t c = rgb(factor, factor, factor);
+                           bool small, bool orange) {
+	const uint32_t c = orange ? rgb(factor, factor * 160 / 255, 0) : rgb(factor, factor, factor);
 	if (!tex_id.empty()) ui.add(icon_piece(tex_id, col, row, tx, ty, small), float(r.l), float(r.t), float(r.w()), float(r.h()), c, UiType::Highlight);
 	if (!small) ui.add(ron::iface_find_piece(*btn_el_, "def_overlay_texs0"), float(r.l), float(r.t), float(r.w()), float(r.h()), c);
 }
@@ -259,6 +263,84 @@ void Hud::draw(UiRenderer& ui, const State& s) {
 	draw_top_strip(ui, s);
 	ui.next_window();
 	draw_resources(ui, s);
+	ui.next_window();
+	draw_tooltip(ui, s);
+}
+
+// Scene::prepare_mouseover_text @008b9520 / render_mouseover_text @008bda80 for the command card: after 2 still ticks
+// over a button, a box at x 10 above the HUD (bottom = height - 4 - 198), as wide as its widest line (at most half the
+// screen), on the black-tinted scroll plate, in the helpbox_size1..5 slots.
+void Hud::draw_tooltip(UiRenderer& ui, const State& s) {
+	const int slot = s.selection.empty() ? -1 : card_slot_at(hover_x_, hover_y_);
+	const Option* op = nullptr;
+	for (const Option& o : s.options) {
+		if (slot >= 0 && o.grid_x * 4 + o.grid_y == slot) op = &o;
+	}
+	if (!op) {
+		tip_slot_ = -1;
+		return;
+	}
+	if (tip_slot_ == -2) tip_slot_ = slot, tip_since_ = s.graphic_tick - 2;  // hover_now
+	if (slot != tip_slot_) tip_slot_ = slot, tip_since_ = s.graphic_tick;
+	if (s.graphic_tick - tip_since_ < 2) return;
+	Tip tip;
+	if (op->option >= 0 && size_t(op->option) < option_info_.size()) {
+		const OptionInfo& oi = option_info_[size_t(op->option)];
+		tip.title = "{" + oi.name + "}";
+		if (!oi.desc.empty()) tip.lines.push_back(oi.desc);
+	}
+	if (s.describe) s.describe(*op, tip);
+	if (tip.title.empty() && tip.lines.empty()) return;
+	ron::backend::UiRenderer::Markup m;
+	static const char* kTags[5] = {"helpbox_size1", "helpbox_size2", "helpbox_size3", "helpbox_size4", "helpbox_size5"};
+	static const uint32_t kColors[5] = {rgb(190, 190, 190), kWhite, rgb(255, 0, 0), kWhite, rgb(0, 128, 0)};
+	for (int i = 0; i < 5; i++) {
+		m.font[i] = ui.font_tag(kTags[i]);
+		if (m.font[i] < 0) m.font[i] = ui.font(ui_w_ >= 1280 ? 14 : 12, ron::kFontBold | (i >= 3 ? ron::kFontItalic : 0));
+		m.color[i] = kColors[i];
+	}
+	m.font[5] = m.font[0], m.color[5] = m.color[0];
+	m.shadow = kBlack;
+	m.icons = &icons_;
+	const int max_w = ui_w_ / 2;  // help_box_width
+	std::vector<std::string> lines;
+	const std::string tail = tip.cost + tip.hotkey;
+	if (ui.markup_width(m, tip.title + tail) <= max_w - 5) {
+		lines.push_back(tip.title + tail);
+	} else {
+		lines.push_back(tip.title);
+		if (!tail.empty()) lines.push_back(tail);
+	}
+	if (!tip.lines.empty()) lines.push_back("");
+	for (const std::string& l : tip.lines) {
+		// Word wrap to the box width.
+		std::string cur;
+		size_t i = 0;
+		while (i <= l.size()) {
+			size_t j = l.find(' ', i);
+			if (j == std::string::npos) j = l.size();
+			const std::string word = l.substr(i, j - i);
+			const std::string next = cur.empty() ? word : cur + " " + word;
+			if (!cur.empty() && ui.markup_width(m, next) > max_w) {
+				lines.push_back(cur);
+				cur = word;
+			} else {
+				cur = next;
+			}
+			i = j + 1;
+		}
+		lines.push_back(cur);
+	}
+	const ron::FontMetrics* fm = ui.font_metrics(m.font[0]);
+	const int lh = fm ? fm->font_height : 14;
+	int w = 0;
+	for (const std::string& l : lines) w = std::max(w, ui.markup_width(m, l));
+	w = std::min(w, max_w);
+	const int h = lh * int(lines.size());
+	const int bottom = ui_h_ - 4 - 198, x = 10, top = bottom - h;
+	ui.scroll(*rm_el_, {x - 8, x + w + 8, top - 4, bottom + 4}, kBlack);  // scroll_pad 8 / 4
+	ui.next_layer();
+	for (size_t i = 0; i < lines.size(); i++) ui.markup(m, lines[i], float(x), float(top + lh * int(i)));
 }
 
 // IFaceMainBase::on_redraw @00811600 (opened) and on_window_redraw @00811b60.
@@ -375,12 +457,52 @@ void Hud::draw_resources(UiRenderer& ui, const State& s) {
 		const int ay = rc.t + (rc.h() - 3 * a.height - 4) / 2;
 		for (int k = 0; k < 3; k++) ui.add(a, float(rc.l + (rc.w() - a.width) / 2), float(ay + k * (a.height + 2)));
 	};
-	// Market (collapsed: border and toggle; expanded: buy / sell rows are not wired yet).
+	// Market (draw_market_area @00818f20): toggle, then when open the buy | sell title and a button pair per market good.
 	ui.border(bd, {market_rect_.l + 1, market_rect_.r - 1, market_rect_.t + 1, market_rect_.b - 1});
-	{
-		IfaceRect b0 = rect_in(r, "IFACERECT", (res_flags_ & 3) == 3 ? "market_button_rect1" : "market_button_rect0", w, h);
-		b0.b = market_rect_.h() - b0.t;
-		vtoggle(b0.offset(market_rect_.l, market_rect_.t), (res_flags_ & 3) == 3);
+	vtoggle(res_button_rect(0), (res_flags_ & 3) == 3);
+	if ((res_flags_ & 3) == 3) {
+		const IfaceRect m = market_rect_;
+		const IfaceRect title = rect_in(r, "IFACERECT", "market_title_rect", w, h).offset(m.l, m.t);
+		const IfaceRect buy0 = rect_in(r, "IFACERECT", "market_buy_rect", w, h).offset(m.l, m.t);
+		const IfaceRect sell0 = rect_in(r, "IFACERECT", "market_sell_rect", w, h).offset(m.l, m.t);
+		ui.next_layer();
+		plate(title, kPlate);
+		ui.next_layer();
+		const int f = ui.font(14);
+		const int mid = (buy0.r + sell0.l) / 2;
+		auto label = [&](int opt) { return opt < int(option_info_.size()) ? option_info_[size_t(opt)].name : std::string(); };
+		ui.text_centered(f, label(kOptBuy), {title.l, mid, title.t, title.b}, kGrey);
+		ui.text_centered(f, label(kOptSell), {mid, title.r, title.t, title.b}, kGrey);
+		hdivider(ui, title.l, title.b, title.w(), true);
+		const int pitch = buy0.h() + 3;
+		vdivider(ui, mid - 1, buy0.t, pitch * 4 - 3, false);
+		// draw_market_button @00817ba0: 3-slice (pressed: tex1x, content +1,+1), HIGHLIGHT, tint sell 0x007B9B /
+		// buy 0x006C1E, x2/3 disabled; the price in digit set 1, white (grey disabled).
+		static const int goods[4] = {0, 1, 4, 5};  // food, timber, metal, oil
+		for (int i = 0; i < 4; i++) {
+			const int good = goods[i];
+			for (int sell = 0; sell < 2; sell++) {
+				const int id = (sell ? 3 : 9) + i;
+				const IfaceRect b = res_button_rect(id);
+				const int price = sell ? s.res.sell[size_t(good)] : s.res.buy[size_t(good)];
+				const bool on = s.res.live && s.res.can_trade &&
+				                (sell ? s.res.stock[size_t(good)] >= 100 : s.res.stock[2] >= price);
+				const bool down = pressed_res_ == id && b.contains(hover_x_, hover_y_);
+				uint32_t c = sell ? 0x007B9B : 0x006C1E;
+				if (!on) c = (((c >> 16 & 255) * 2 / 3) << 16) | (((c >> 8 & 255) * 2 / 3) << 8) | ((c & 255) * 2 / 3);
+				c |= 0xFF000000;
+				const std::string t = down ? "market_button_tex1" : "market_button_tex0";
+				ui.next_layer();
+				ui.expander(ron::iface_find_piece(r, t + "0"), ron::iface_find_piece(r, t + "1"), ron::iface_find_piece(r, t + "2"), b, c,
+				            UiType::Highlight);
+				ui.next_layer();
+				const std::string d = std::to_string(price);
+				const int o = down ? 1 : 0;
+				ui.write_digits(d, float(b.l + (b.w() - ui.digits_width(d, 1)) / 2 + o), float(b.t + (b.h() - ui.digits_height(1)) / 2 + o),
+				                on ? kWhite : kGrey, 1);
+			}
+			if (i < 3) hdivider(ui, buy0.l, buy0.b + pitch * i, sell0.r - buy0.l, false);
+		}
 	}
 	ui.next_layer();
 	// Resources (draw_resource_area @00818cc0).
@@ -438,9 +560,7 @@ void Hud::draw_resources(UiRenderer& ui, const State& s) {
 	// Infrastructure (collapsed).
 	ui.border(bd, {infra_rect_.l + 1, infra_rect_.r - 1, infra_rect_.t + 1, infra_rect_.b - 1});
 	{
-		IfaceRect b0 = rect_in(r, "IFACERECT", (res_flags_ & 6) == 6 ? "infra_button_rect1" : "infra_button_rect0", w, h);
-		b0.b = infra_rect_.h() - b0.t;
-		vtoggle(b0.offset(infra_rect_.l, infra_rect_.t), (res_flags_ & 6) == 6);
+		vtoggle(res_button_rect(2), (res_flags_ & 6) == 6);
 	}
 	ui.next_layer();
 }
@@ -461,6 +581,13 @@ void Hud::draw_minimap(UiRenderer& ui, const State& s) {
 		ui.add_quad("", xy, uv, rgb(40, 60, 40), UiType::Normal);
 	}
 	ui.next_layer();
+	if (s.has_territory && s.territory_xs > 0) {
+		// Territory (render_borders): the owners' border colours, alpha 0x50 inside / 0xC8 on edges.
+		const float tx = float(s.territory_xs), ty = float(s.territory_ys);
+		const float uv[8] = {0, 0, tx, 0, tx, ty, 0, ty};
+		ui.add_quad("MINIMAP_TERRITORY", xy, uv, kWhite, UiType::Alpha);
+		ui.next_layer();
+	}
 	if (s.fog && s.fog_xs > 0) {
 		// The fog texture multiplies the map (fog-spec 9.4); texel centres at fog-cell centres.
 		const float fx = float(s.fog_xs), fy = float(s.fog_ys);
@@ -719,7 +846,14 @@ void Hud::draw_options(UiRenderer& ui, const State& s) {
 			}
 			IfaceRect r = rc;
 			if (held || !o->enabled) r = r.offset(0, 0);
-			draw_icon_button(ui, tex, col, row, o->tex_x, o->tex_y, r, factor, false);
+			if (!o->iface.empty()) {
+				// setup_button: STANCE / FORM show the group's most common stance or formation.
+				const uint32_t c = o->orange ? rgb(factor, factor * 160 / 255, 0) : rgb(factor, factor, factor);
+				ui.add(ron::iface_find_piece(e, o->iface, o->iface_idx), float(r.l), float(r.t), float(r.w()), float(r.h()), c, UiType::Highlight);
+				ui.add(ron::iface_find_piece(*btn_el_, "def_overlay_texs0"), float(r.l), float(r.t), float(r.w()), float(r.h()), c);
+			} else {
+				draw_icon_button(ui, tex, col, row, o->tex_x, o->tex_y, r, factor, false, o->orange);
+			}
 			if (o->option == kOptResearch) {
 				const IfacePiece badge = ron::iface_find_piece(*btn_el_, "research_icon");
 				ui.add(badge, float(rc.r - 19), float(rc.b - 25));
@@ -749,6 +883,42 @@ void Hud::draw_options(UiRenderer& ui, const State& s) {
 	}
 }
 
+// IFaceResources::adjust_buttons @00819660: 0 market toggle, 1 resource toggle, 2 infra toggle, 3..8 sell, 9..14 buy
+// (rows of the market goods, pitch 20). Screen space (the panel sits at the top-left).
+IfaceRect Hud::res_button_rect(int id) const {
+	const ron::XmlElement& r = *res_el_;
+	const int w = ui_w_, h = ui_h_;
+	if (id == 0 || id == 2) {
+		const IfaceRect& sec = id == 0 ? market_rect_ : infra_rect_;
+		const bool open = id == 0 ? (res_flags_ & 3) == 3 : (res_flags_ & 6) == 6;
+		const std::string n = id == 0 ? "market_button_rect" : "infra_button_rect";
+		IfaceRect b = rect_in(r, "IFACERECT", n + (open ? "1" : "0"), w, h);
+		b.b = sec.h() - b.t;
+		return b.offset(sec.l, sec.t);
+	}
+	if (id == 1) return rect_in(r, "IFACERECT", "resource_button_rect1", w, h).offset(resource_rect_.l, resource_rect_.t);
+	const bool sell = id < 9;
+	const int row = sell ? id - 3 : id - 9;
+	const IfaceRect b = rect_in(r, "IFACERECT", sell ? "market_sell_rect" : "market_buy_rect", w, h);
+	return b.offset(market_rect_.l, market_rect_.t + (b.h() + 3) * row);
+}
+
+int Hud::res_button_at(int x, int y) const {
+	if (!res_win_.contains(x, y)) return -1;
+	if (res_button_rect(1).contains(x, y)) return 1;
+	if (!(res_flags_ & 2)) return -1;  // collapsing the resources hides both side toggles
+	for (int id : {0, 2}) {
+		if (res_button_rect(id).contains(x, y)) return id;
+	}
+	if ((res_flags_ & 3) == 3) {
+		for (int i = 0; i < 4; i++) {  // the market's four goods (num_market_resources)
+			if (res_button_rect(3 + i).contains(x, y)) return 3 + i;
+			if (res_button_rect(9 + i).contains(x, y)) return 9 + i;
+		}
+	}
+	return -1;
+}
+
 // ---------------------------------------------------------------- input
 
 Action Hud::mouse_down(int x, int y, bool right, const State& s) {
@@ -765,6 +935,7 @@ Action Hud::mouse_down(int x, int y, bool right, const State& s) {
 		minimap_drag_ = !right;
 		return a;
 	}
+	if (!right) pressed_res_ = res_button_at(x, y);
 	if (!s.selection.empty()) {
 		const int slot = card_slot_at(x, y);
 		if (slot >= 0) pressed_slot_ = slot;
@@ -797,6 +968,26 @@ Action Hud::mouse_up(int x, int y, bool right, const State& s) {
 	if (right && map_.contains(x, y) && minimap_to_world(x, y, s, wx, wy)) {
 		a.kind = ActionKind::MinimapOrder;
 		a.wx = wx, a.wy = wy;
+		return a;
+	}
+	{
+		// IFaceResources::on_button_clicked @0081b570: toggles, then BUY / SELL for the row's good.
+		const int id = res_button_at(x, y), was = pressed_res_;
+		pressed_res_ = -1;
+		if (!right && id >= 0 && id == was) {
+			static const int goods[4] = {0, 1, 4, 5};
+			static const int toggles[3] = {kOptToggleMarket, kOptToggleResources, kOptToggleInfra};
+			a.kind = ActionKind::Option;
+			if (id < 3) a.option = toggles[id];
+			else a.option = id < 9 ? kOptSell : kOptBuy, a.object = goods[(id < 9 ? id - 3 : id - 9)];
+			pressed_slot_ = -1;
+			return a;
+		}
+	}
+	if (!right && bar_buttons_.size() > 1 && bar_buttons_[1].contains(x, y)) {
+		a.kind = ActionKind::Option;  // OPTION_TOGGLE_ADVANCED: the "Advanced Menu" extra unit orders (ui-spec 6.4)
+		a.option = kOptToggleAdvanced;
+		pressed_slot_ = -1;
 		return a;
 	}
 	const int slot = card_slot_at(x, y);

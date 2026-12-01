@@ -2,6 +2,7 @@
 // The original's OrderList is a circular list whose execution order is head_node->prev first; here it is a deque in
 // execution order (front() = current order). QUEUE_FIRST is push_front, every other add is push_back.
 #include "sim/orders.hpp"
+#include "sim/patrol.hpp"
 #include "sim/spells.hpp"
 #include "sim/air.hpp"
 #include "sim/garrison.hpp"
@@ -424,6 +425,8 @@ int32_t do_job(Game& g, Unit& u, OrderType t, Order* o) {
 		return do_garrison(g, u, *o);  // Unit::do_garrison @5e6b80 (sim/garrison.cpp)
 	case kCastSpell:
 		return do_cast(g, u, *o);  // Unit::do_cast @5ebfe0 (sim/spells.cpp)
+	case kGroupPatrol:
+		return do_patrol(g, u, *o);  // Unit::do_patrol @5f1910 (sim/patrol.cpp)
 	case kAirPatrol: case kStrafe:
 		return do_air_order(g, u, *o);  // sim/air.cpp
 	case kSpecialAnim:
