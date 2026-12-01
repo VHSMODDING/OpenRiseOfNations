@@ -4,6 +4,7 @@
 // Evidence (local, gitignored): re/decomp/ai/, re/decomp/ai2/, re/decomp/ai_port/ (Leader_random_personality,
 // Leader_init, ObjectsData_find_unit / find_building / find_city with their disassembly in ai_port/asm,
 // Search_valid_filter_body.asm), re/decomp/combat_A/Search_valid_search.
+#include "sim/garrison.hpp"
 #include "sim/ai.hpp"
 #include "sim/ai_internal.hpp"
 
@@ -520,6 +521,13 @@ bool valid_filter(const Game& g, int32_t cw, int32_t co, int32_t f1, int32_t f2,
 			const OrderType a = action_type(*static_cast<const Unit*>(ob));
 			return a == kOrderNone || a == kGather || a == kMoveTo;
 		}
+	case 21: {  // FILTER_CAN_GARRISON (jump-table entry @67e44d): unit (f1, f2) can enter this building and fits
+		const Unit* u = g.unit(f2, f1);
+		if (!u || !u->alive() || ob->is_unit || !ob->alive()) return false;
+		const Build& b = *static_cast<const Build*>(ob);
+		const bool mutual = cw == f2 || (is_ally(g, f2, cw) && is_ally(g, cw, f2));  // UnitData::can_garrison
+		return mutual && type_can_garrison(g, *u->ptype, b.type) && garrison_has_room(g, b, *u);
+	}
 	case 13: return ob->ptype->domain == f1;  // FILTER_DOMAIN
 	case 14: return ob->ptype->domain != f1;  // FILTER_NOT_DOMAIN
 	default: return true;

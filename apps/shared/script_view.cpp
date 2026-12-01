@@ -272,22 +272,7 @@ std::vector<std::string> View::wrap(UiRenderer& ui, int f, const std::string& te
 // IFaceRenderManager::draw_scroll @0051cdb0: the IFACERENDERMANAGER "scroll" 9-slice (TEX_CIV) stretched over the rect
 // (corners native, edges and middle stretched), tinted.
 void View::scroll_plate(UiRenderer& ui, IfaceRect r, uint32_t tint) const {
-	IfacePiece p[9];
-	for (int i = 0; i < 9; i++) p[i] = ron::iface_find_piece(*rm_el_, "scroll", i);
-	if (!p[0].valid()) {
-		ui.fill(float(r.l), float(r.t), float(r.w()), float(r.h()), (tint & 0x00FFFFFF) | 0xA0000000);
-		return;
-	}
-	const int lw = p[0].width, rw = p[2].width, th = p[0].height, bh = p[6].height;
-	const int mw = std::max(0, r.w() - lw - rw), mh = std::max(0, r.h() - th - bh);
-	const int xs[3] = {r.l, r.l + lw, r.l + lw + mw}, ws[3] = {lw, mw, rw};
-	const int ys[3] = {r.t, r.t + th, r.t + th + mh}, hs[3] = {th, mh, bh};
-	for (int row = 0; row < 3; row++) {
-		for (int col = 0; col < 3; col++) {
-			if (ws[col] <= 0 || hs[row] <= 0) continue;
-			ui.add(p[row * 3 + col], float(xs[col]), float(ys[row]), float(ws[col]), float(hs[row]), tint, UiType::Alpha);
-		}
-	}
+	ui.scroll(*rm_el_, r, tint);
 }
 
 // MessageWin::draw_scen_objectives @007e75b0.

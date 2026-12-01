@@ -25,6 +25,10 @@ enum class Verb : uint8_t {
 	Garrison = 20, EjectAll = 26, ComeOut = 49,
 	// aircraft (sim/air.hpp)
 	LaunchPatrol = 11, Flight = 28,
+	// ground patrols and unit masks (sim/patrol.hpp)
+	Patrol = 10, UnitMask = 32,
+	// alarms (sim/alarm.hpp)
+	Alarm = 27,
 	// spells (sim/spells.hpp)
 	Spell = 23, StopSpell = 29,
 	// economy (docs/economy-spec.md section 11)
@@ -118,6 +122,12 @@ public:
 	// SPELL (21): i32 ox, whom, type, x, y: the group casts spell `type` (Group::action_spell).
 	bool issue_spell(const Game& g, const std::vector<int32_t>& objs, int32_t type, int32_t ox = -1, int32_t whom = -1,
 	                 int32_t x = 0, int32_t y = 0);
+	// PATROL (10): i32 to_x, to_y, i8 queued -> Group::action_patrol. UNITMASK (32): i32 unitmask, set ->
+	// Group::action_unitmask (AUTO_EXPLORE 0x100).
+	bool issue_patrol(const Game& g, const std::vector<int32_t>& objs, int32_t x, int32_t y, QueuePos q = kQueueNew);
+	// ALARM (27, no arguments): citizens take shelter, or the selected cities raise / clear their alarm.
+	bool issue_alarm(const Game& g, const std::vector<int32_t>& objs);
+	bool issue_unitmask(const Game& g, const std::vector<int32_t>& objs, int32_t mask, bool set);
 	bool issue_disband(const Game& g, const std::vector<int32_t>& objs, bool all = false);
 	// BUILDMASK: toggles INFINITE (0x40, repeat the queue) or REPEAT_AIR (0x80).
 	bool issue_buildmask(const Game& g, const std::vector<int32_t>& buildings, int32_t mask, bool set = true);

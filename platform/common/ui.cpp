@@ -395,6 +395,102 @@ const FontMetrics* UiRenderer::font_metrics(int f) const {
 	return f >= 0 && size_t(f) < fonts_.size() && fonts_[size_t(f)] ? &fonts_[size_t(f)]->metrics() : nullptr;
 }
 
+namespace {
+// Splits markup into runs (slot, text) and icons (slot -1, text = the index).
+template <class F>
+void markup_runs(const std::string& s, F f) {
+	int slot = 0;
+	std::string run;
+	auto flush = [&]() {
+		if (!run.empty()) f(slot, run);
+		run.clear();
+	};
+	for (size_t i = 0; i < s.size(); i++) {
+		const char c = s[i];
+		const bool dbl = i + 1 < s.size() && s[i + 1] == c;
+		if ((c == '{' || c == '}' || c == '[' || c == ']') && dbl) {
+			run += c;
+			i++;
+			continue;
+		}
+		if (c == '{') {
+			flush();
+			slot = 1;
+			if (i + 2 < s.size() && s[i + 1] == '*' && s[i + 2] >= '0' && s[i + 2] <= '5') slot = s[i + 2] - '0', i += 2;
+		} else if (c == '[') {
+			flush();
+			slot = 2;
+		} else if (c == '}' || c == ']') {
+			flush();
+			slot = 0;
+		} else if (c == '#' && s.compare(i, 5, "#ICON") == 0) {
+			size_t j = i + 5;
+			while (j < s.size() && s[j] >= '0' && s[j] <= '9') j++;
+			if (j == i + 5) {
+				run += c;
+				continue;
+			}
+			flush();
+			f(-1, s.substr(i + 5, j - i - 5));
+			i = j - 1;
+		} else {
+			run += c;
+		}
+	}
+	flush();
+}
+}  // namespace
+
+int UiRenderer::markup_width(const Markup& m, const std::string& utf8) {
+	int w = 0;
+	markup_runs(utf8, [&](int slot, const std::string& t) {
+		if (slot < 0) {
+			const int n = std::atoi(t.c_str());
+			if (m.icons && n >= 1 && size_t(n) <= m.icons->size()) w += (*m.icons)[size_t(n - 1)].width + 4;
+		} else {
+			w += text_width(m.font[slot], t);
+		}
+	});
+	return w;
+}
+
+void UiRenderer::markup(const Markup& m, const std::string& utf8, float x, float y) {
+	float pen = x;
+	const FontMetrics* fm = font_metrics(m.font[0]);
+	const int line_h = fm ? fm->font_height : 14;
+	markup_runs(utf8, [&](int slot, const std::string& t) {
+		if (slot < 0) {
+			const int n = std::atoi(t.c_str());
+			if (!m.icons || n < 1 || size_t(n) > m.icons->size()) return;
+			const IfacePiece& p = (*m.icons)[size_t(n - 1)];
+			add(p, pen, y + float(line_h - p.height) / 2, 0, 0, 0xFFFFFFFF, UiType::Alpha2);
+			pen += float(p.width + 4);
+			return;
+		}
+		text(m.font[slot], t, pen, y, m.color[slot], m.shadow);
+		pen += float(text_width(m.font[slot], t));
+	});
+}
+
+void UiRenderer::scroll(const XmlElement& rm, const IfaceRect& r, uint32_t tint) {
+	IfacePiece p[9];
+	for (int i = 0; i < 9; i++) p[i] = iface_find_piece(rm, "scroll", i);
+	if (!p[0].valid()) {
+		fill(float(r.l), float(r.t), float(r.w()), float(r.h()), (tint & 0x00FFFFFF) | 0xA0000000);
+		return;
+	}
+	const int lw = p[0].width, rw = p[2].width, th = p[0].height, bh = p[6].height;
+	const int mw = std::max(0, r.w() - lw - rw), mh = std::max(0, r.h() - th - bh);
+	const int xs[3] = {r.l, r.l + lw, r.l + lw + mw}, ws[3] = {lw, mw, rw};
+	const int ys[3] = {r.t, r.t + th, r.t + th + mh}, hs[3] = {th, mh, bh};
+	for (int row = 0; row < 3; row++) {
+		for (int col = 0; col < 3; col++) {
+			if (ws[col] <= 0 || hs[row] <= 0) continue;
+			add(p[row * 3 + col], float(xs[col]), float(ys[row]), float(ws[col]), float(hs[row]), tint, UiType::Alpha);
+		}
+	}
+}
+
 int UiRenderer::text_width(int f, const std::string& utf8) {
 	if (f < 0 || !fonts_[size_t(f)]) return 0;
 	int w = 0;

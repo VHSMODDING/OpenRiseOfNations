@@ -167,6 +167,20 @@ public:
 	// Centred in a rect (horizontally; vertically on the FontHeight cell).
 	void text_centered(int f, const std::string& utf8, const IfaceRect& r, uint32_t argb, uint32_t shadow = 0);
 
+	// Buffer::write_multi_font_raw_l @0050f390 markup (ui-spec 6.5): `{` slot 1, `{*n` slot n (0..5), `[` slot 2,
+	// `}` / `]` back to slot 0, doubled characters are literals; `#ICONn` draws icons[n - 1] inline (advance width + 4).
+	// A slot selects font[n] and color[n]; every run gets the 1,1 shadow.
+	struct Markup {
+		int font[6] = {-1, -1, -1, -1, -1, -1};
+		uint32_t color[6] = {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};
+		uint32_t shadow = 0xFF000000;
+		const std::vector<IfacePiece>* icons = nullptr;
+	};
+	int markup_width(const Markup& m, const std::string& utf8);
+	void markup(const Markup& m, const std::string& utf8, float x, float y);
+	// IFaceRenderManager::draw_scroll @0051cdb0: the IFACERENDERMANAGER (`rm`) "scroll" 9-slice stretched over r, tinted.
+	void scroll(const XmlElement& rm, const IfaceRect& r, uint32_t tint);
+
 	// Draws everything queued since begin() into the bound framebuffer (drawable pixels dw x dh, no depth) and clears
 	// the queue.
 	void encode(int dw, int dh);

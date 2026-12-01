@@ -5,12 +5,12 @@
 //
 // Usage: OpenRiseOfNations [game-dir] [--menu [SCREEN] [--snapshot out.png [--size WxH]]]
 //        OpenRiseOfNations [game-dir] <scenario.scx | random:...> [options]
-//   --zoom LEVEL (0 far .. 6 closest)  --at X,Y  --no-bloom  --no-fog  --no-hud  --ui-scale S  --no-sim  --seed S
+//   --zoom LEVEL (0 far .. 6 closest)  --at X,Y  --no-bloom  --no-fog  --advanced  --no-hud  --ui-scale S  --no-sim  --seed S
 //   --difficulty 0..5  --frames N  --snapshot out.png [--size WxH]  --farm-time SECONDS  --script-log
 //   --build NAME@X,Y[@TEAM]  --unit NAME@X,Y[@ANGLE]  (static extras by graphic name)
 //   --move WHO:o1,o2@X,Y[@FRAME]  --attack WHO:o1,..@TWHO:TO[@FRAME]  (GROUP + order at FRAME)
 //   --play WHO  --select WHO:o1,..[@FRAME]  --select-build WHO:o1,..[@FRAME]  --select-all  --build-page N
-//   --place TYPE@X,Y  --place-click  --queue WHO:O@TYPE[*N]  --option N[:MENU[:TYPE]]@FRAME  --cursor X,Y@FRAME
+//   --place TYPE@X,Y  --place-click  --queue WHO:O@TYPE[*N]  --option N[:MENU[:TYPE]]@FRAME (57:GOOD / 60:GOOD buy / sell, 315 toggles the market)  --cursor X,Y@FRAME
 //   --look X,Y@FRAME  --zoom-at LEVEL@FRAME
 //   See docs/ui-port.md for the HUD, script UI and front end these drive.
 #pragma once
@@ -43,6 +43,7 @@ struct AppOptions {
 	int w = 1600, h = 1000, zoom = -1, frames = 0, difficulty = -1, play = -1, build_page = -1, place_type = -1;
 	float at_x = -1, at_y = -1, ui_scale = 1, farm_time = 0, place_x = 0, place_y = 0;
 	bool bloom = true, fog = true, hud = true, simulate = true, select_all = false, place_click = false, script_log = false;
+	bool advanced = false;  // --advanced: the Advanced Menu for this run
 	uint32_t seed = 12345;
 	struct Select {
 		int who = 0, frame = -1;  // frame -1: before the first frame
@@ -59,6 +60,7 @@ struct AppOptions {
 		int frame = 0;
 	};
 	std::vector<At> cursors, looks;
+	int hover_x = -1, hover_y = -1;  // --hover X,Y: the HUD mouse position (UI pixels) for snapshots
 	struct Zoom {
 		int level = 5, frame = 0;
 	};

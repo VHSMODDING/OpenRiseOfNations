@@ -1,0 +1,7 @@
+re/decomp/ui-orders
+Group::action_alarm_peasant
+Group::action_all_clear
+CommandPackage::process_all_clear
+Unit::alarm.*
+Unit::find_alarm.*
+Unit::.*garrison_nearby.*

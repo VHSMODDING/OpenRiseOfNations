@@ -1,0 +1,3 @@
+re/decomp/ui-orders/types_filter.txt
+^FilterIndex$
+^SearchIndex$

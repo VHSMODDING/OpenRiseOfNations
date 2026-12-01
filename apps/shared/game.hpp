@@ -156,6 +156,7 @@ public:
 	bool _bloom = true;
 	bool _paused = false;
 	bool _fogOn = true;
+	bool _advancedMenu = false;  // the "Advanced Menu" pref (bar button advanced_options; settings key AdvancedMenu)
 	bool _hudOn = true;
 	float _uiScale = 1;
 	// Leaving the game from the game menu or the game-over screen: quit = false returns to the Main Menu.
@@ -184,6 +185,8 @@ public:
 	bool issueMoveWho_objects_x_y(int who, const std::vector<int32_t>& objs, int32_t x, int32_t y);
 	simd_float2 groundAt(Pt p);
 	bool commandGarrisonAt(Pt p);
+	// Citizens on an own or allied building: SWARM_AROUND, BUILD_AT for an unfinished site, REPAIR when damaged.
+	bool commandRepairAt(Pt p, bool repair_only);
 	bool commandAirstrikeAt(Pt p);                // FLIGHT at the enemy under the cursor (planes / their bases)
 	void commandAirPatrolAt(Pt p);                // LAUNCH_PATROL at the ground point
 	std::vector<int32_t> ownAirObjects();         // own selected planes, and own selected bases holding planes
@@ -208,6 +211,7 @@ public:
 	void encodeConstructionOf_graphic_type_at_alpha_encoder(const PlacedBuilding& b, const ron::BuildGraphic& g, int32_t type, simd_float3 L, int alpha, rg::Encoder& enc);
 	void encodeScaffoldOf_type_at_half_progress_encoder(const PlacedBuilding& b, int32_t type, simd_float3 L, float h, float p, rg::Encoder& enc);
 	void lookAtX_y(float x, float y);
+	void hoverNow(int x, int y) { _hud.hover_now(x, y); }  // --hover (snapshots)
 	simd_float2 screenOf(simd_float3 p);
 	void selectAll();
 	void selectInRect_add(UiRect r, bool add);
@@ -251,7 +255,8 @@ public:
 	void runOption_object_modifiers(int option, int object, uint32_t m);
 	void handleHudAction_modifiers(const hud::Action& a, uint32_t m);
 	void selectionChanged();
-	void orderAtWorldX_y_modifiers(float x, float y, uint32_t m);
+	// kind: the MOVE_TO `orders` byte (1 MOVE_TO, 2 ATTACK_TO); 0 = PATROL (opcode 10).
+	void orderAtWorldX_y_modifiers(float x, float y, uint32_t m, int kind = 1);
 	Pt toDrawable(Pt p);
 	simd_float2 uiPointOfUnit(const SimUnitDrawn& d);
 	simd_float2 uiPointOfBuilding(const PlacedBuilding& b);
@@ -427,7 +432,9 @@ private:
 	std::unique_ptr<ron::IfaceLayout> _layout;
 	rg::UiRenderer _ui;
 	hud::Hud _hud;
-	rg::TexRef _miniBG, _miniFog;
+	rg::TexRef _miniBG, _miniFog, _miniTerritory;
+	std::vector<int8_t> _miniTerritoryOwners;  // world.w(wx, wy).who per wcoord, last uploaded
+	void updateMinimapTerritory();
 	std::vector<uint8_t> _miniFogLevels;
 	std::vector<simd_float2> _treeXY;
 	std::vector<std::pair<int32_t, int32_t>> _selectedBuilds;  // selected buildings (never mixed with units)

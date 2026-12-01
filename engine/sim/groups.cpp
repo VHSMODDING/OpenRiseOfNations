@@ -16,6 +16,7 @@
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
+#include "sim/patrol.hpp"
 #include "sim/search.hpp"
 #include "sim/trig.hpp"
 
@@ -825,9 +826,12 @@ void group_finish_insert(Game& g, Group& gr, std::vector<Order>& saved) {
 			// 🟡 re-issued as a QUEUE_LAST group attack on the same target (mandatory as saved).
 			group_action_attack(g, gr, o.ox, o.whom, o.mandatory, kQueueLast, 0);
 			break;
+		case kGroupPatrol:
+			group_redo_patrol_order(g, gr, o);  // sim/patrol.cpp
+			break;
 		default:
 			// TODO(orders-spec 2.1): BUILD_AT/REPAIR (action_swarm_around), GATHER, BOARD_SHIP, FOLLOW, GUARD,
-			// CAST_SPELL, TRADE_ROUTE, GROUP_PATROL (redo_patrol_order), ATTACK_GROUND, GARRISON: those group actions
+			// CAST_SPELL, TRADE_ROUTE, ATTACK_GROUND, GARRISON: those group actions
 			// are not ported (and their orders are not created yet).
 			break;
 		}

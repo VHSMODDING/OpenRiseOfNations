@@ -1,4 +1,6 @@
 #include "sim/commands.hpp"
+#include "sim/alarm.hpp"
+#include "sim/patrol.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -98,6 +100,15 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		return;
 	case Verb::Build:
 		if (group >= 0) group_action_build(g, g.groups.g[size_t(group)], c.x, c.y, c.type, QueuePos(c.queued));  // @948110
+		return;
+	case Verb::Patrol:
+		if (group >= 0) group_action_patrol(g, g.groups.g[size_t(group)], c.x, c.y, QueuePos(c.queued));  // @949380
+		return;
+	case Verb::Alarm:
+		if (group >= 0) group_action_alarm(g, g.groups.g[size_t(group)]);  // process_alarm @947ef0
+		return;
+	case Verb::UnitMask:
+		if (group >= 0) group_action_unitmask(g, g.groups.g[size_t(group)], uint32_t(c.mask), c.set);  // @947790
 		return;
 	case Verb::BuildMask:
 		if (group >= 0) group_action_buildmask(g, g.groups.g[size_t(group)], c.mask, c.set);  // @947680
@@ -352,6 +363,33 @@ bool CommandManager::issue_buildmask(const Game& g, const std::vector<int32_t>& 
 	if (!issue_group(g, buildings)) return false;
 	Command c;
 	c.verb = Verb::BuildMask;
+	c.mask = mask;
+	c.set = set ? 1 : 0;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_patrol(const Game& g, const std::vector<int32_t>& objs, int32_t x, int32_t y, QueuePos q) {
+	if (!issue_group(g, objs)) return false;
+	Command c;
+	c.verb = Verb::Patrol;
+	c.x = x, c.y = y, c.queued = int8_t(q);
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_alarm(const Game& g, const std::vector<int32_t>& objs) {
+	if (!issue_group(g, objs)) return false;
+	Command c;
+	c.verb = Verb::Alarm;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_unitmask(const Game& g, const std::vector<int32_t>& objs, int32_t mask, bool set) {
+	if (!issue_group(g, objs)) return false;
+	Command c;
+	c.verb = Verb::UnitMask;
 	c.mask = mask;
 	c.set = set ? 1 : 0;
 	local_.push_back(c);
