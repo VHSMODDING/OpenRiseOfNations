@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "sim/game.hpp"
+#include "sim/heroes.hpp"
 #include "sim/placement.hpp"
 #include "sim/script_host.hpp"
 #include "sim/search.hpp"
@@ -118,10 +119,9 @@ bool unit_is_packing(const Unit& u) {
 	(void)u;
 	return false;
 }
-// ObjectData::has_general @646b00: TODO(heroes) — no heroes yet (as groups.cpp).
+// ObjectData::has_general @646b00 (sim/heroes.cpp).
 int32_t object_has_general(const Game& g, const Unit& u, int32_t mask, int32_t type) {
-	(void)g, (void)u, (void)mask, (void)type;
-	return -1;
+	return has_general(g, u, uint32_t(mask), type);
 }
 
 }  // namespace

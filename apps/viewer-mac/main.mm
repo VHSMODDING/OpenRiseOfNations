@@ -37,7 +37,7 @@
 #include "renderer.hpp"
 #include "unit_draw.hpp"
 
-namespace rm = ron::metal;
+namespace rm = ron::gfx;
 
 // ---------------------------------------------------------------------------------------------- viewer-only shader
 
@@ -68,7 +68,7 @@ struct GroundUniforms {
 };
 
 
-static const MTLPixelFormat kOutputFormat = MTLPixelFormatBGRA8Unorm;
+static const MTLPixelFormat kOutputFormat = rm::kOutputFormat;
 
 static simd_float4x4 perspective(float fovy, float aspect, float zn, float zf) {
 	const float ys = 1.0f / std::tan(fovy * 0.5f), xs = ys / aspect, zs = zf / (zn - zf);
@@ -149,8 +149,8 @@ static const int kTeamColorCount = int(sizeof(kTeamColors) / sizeof(kTeamColors[
 	[self resetCamera];
 
 	std::string err;
-	if (!_states.init(_device, rm::SceneTargets::kColor, rm::SceneTargets::kDepth, err) ||
-	    !_post.init(_device, _states.library(), kOutputFormat, err)) {
+	rm::metal_init(_device, _queue);
+	if (!_states.init(err) || !_post.init(err)) {
 		*error = @(err.c_str());
 		return nil;
 	}
@@ -159,8 +159,8 @@ static const int kTeamColorCount = int(sizeof(kTeamColors) / sizeof(kTeamColors[
 	MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
 	pd.vertexFunction = [lib newFunctionWithName:@"ground_vertex"];
 	pd.fragmentFunction = [lib newFunctionWithName:@"ground_fragment"];
-	pd.colorAttachments[0].pixelFormat = rm::SceneTargets::kColor;
-	pd.depthAttachmentPixelFormat = rm::SceneTargets::kDepth;
+	pd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA16Float;  // the HDR scene target (rm::SceneTargets)
+	pd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
 	_groundPipeline = lib ? [_device newRenderPipelineStateWithDescriptor:pd error:&nserr] : nil;
 	if (!_groundPipeline) {
 		*error = [NSString stringWithFormat:@"Ground pipeline failed: %@", nserr.localizedDescription];
@@ -173,7 +173,7 @@ static const int kTeamColorCount = int(sizeof(kTeamColors) / sizeof(kTeamColors[
 
 	try {
 		_files = std::make_unique<ron::GameFiles>(dir.UTF8String);
-		_drawer.init(_device, _queue, &_states, _files.get());
+		_drawer.init(&_states, _files.get());
 		_lighting = ron::load_scene_lighting(*_files);
 		const float* a = _lighting.unit_ambient;
 		const float* d = _lighting.unit_diffuse;
@@ -328,18 +328,19 @@ static const int kTeamColorCount = int(sizeof(kTeamColors) / sizeof(kTeamColors[
 	[enc setFragmentBytes:&gu length:sizeof gu atIndex:1];
 	[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
 
-	[enc setVertexBytes:&scene length:sizeof scene atIndex:2];
-	[enc setFragmentBytes:&scene length:sizeof scene atIndex:2];
+	rm::Encoder e(&_states);
+	e.scene(scene);
 	const simd_float4 team = _team ? simd_make_float4(kTeamColors[_teamIndex], 1) : simd_make_float4(1, 1, 1, 1);
-	_drawer.draw(enc, _unit, _anim, _timeMs, matrix_identity_float4x4, team);
+	_drawer.draw(e, _unit, _anim, _timeMs, matrix_identity_float4x4, team);
 }
 
 // Renders the scene (one cell per unit for a sheet) into the HDR target, then tonemaps into `output`.
 // Returns a label line per cell.
-- (std::string)renderInto:(id<MTLTexture>)output commandBuffer:(id<MTLCommandBuffer>)cb cols:(int)cols rows:(int)rows {
-	const NSUInteger w = output.width, h = output.height;
-	_targets.ensure(_device, w, h);
-	id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:_targets.scene_pass(MTLClearColorMake(0.035, 0.04, 0.05, 1.0))];
+- (std::string)renderInto:(const rm::Output&)output cols:(int)cols rows:(int)rows {
+	const NSUInteger w = output.tex.width, h = output.tex.height;
+	_targets.ensure(int(w), int(h));
+	_targets.begin_scene(0.035f, 0.04f, 0.05f, 1.0f);
+	id<MTLRenderCommandEncoder> enc = rm::metal_encoder();
 	std::string labels;
 	const int first = _unit, anim = std::max(_anim, 0);
 	const double time = _timeMs;
@@ -359,9 +360,7 @@ static const int kTeamColorCount = int(sizeof(kTeamColors) / sizeof(kTeamColors[
 		          (_anim >= 0 ? "\t" + u.anims[size_t(_anim)].action : std::string("\t-")) +
 		          (status.empty() ? "" : "\t" + status) + "\n";
 	}
-	[enc endEncoding];
-
-	_post.encode(cb, _targets.hdr(), output, rm::tonemap_params(ron::ToneMapSettings{}), true);
+	_post.encode(_targets.hdr(), int(w), int(h), output, rm::tonemap_params(ron::ToneMapSettings{}), true);
 	return labels;
 }
 
@@ -376,20 +375,18 @@ static const int kTeamColorCount = int(sizeof(kTeamColors) / sizeof(kTeamColors[
 	}
 	id<CAMetalDrawable> drawable = view.currentDrawable;
 	if (!drawable) return;
-	id<MTLCommandBuffer> cb = [_queue commandBuffer];
-	[self renderInto:drawable.texture commandBuffer:cb cols:1 rows:1];
-	[cb presentDrawable:drawable];
-	[cb commit];
+	rm::metal_begin_frame(drawable.texture);
+	[self renderInto:rm::window_output() cols:1 rows:1];
+	rm::metal_end_frame(drawable);
 }
 
 // Offscreen render to a PNG. With cols x rows > 1, consecutive units from the current one fill a grid of cells.
 - (BOOL)snapshotTo:(NSString*)path width:(int)w height:(int)h cols:(int)cols rows:(int)rows {
-	id<MTLTexture> color = rm::make_readback_target(_device, w, h);
-	id<MTLCommandBuffer> cb = [_queue commandBuffer];
-	const std::string labels = [self renderInto:color commandBuffer:cb cols:cols rows:rows];
-	[cb commit];
-	[cb waitUntilCompleted];
-	if (!rm::write_png(color, path.UTF8String)) {
+	rm::RenderTarget target;
+	target.ensure(w, h);
+	const std::string labels = [self renderInto:target.output() cols:cols rows:rows];
+	const std::vector<uint8_t> px = target.read();
+	if (!rm::write_png_rgba(path.UTF8String, w, h, px.data())) {
 		std::fprintf(stderr, "could not write %s\n", path.UTF8String);
 		return NO;
 	}

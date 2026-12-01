@@ -1,0 +1,2 @@
+re/decomp/types_typeindex.txt
+TypeIndex

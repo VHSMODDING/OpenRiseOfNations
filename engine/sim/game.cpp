@@ -557,6 +557,7 @@ void Game::do_frame() {
 			l.flags &= ~leaderflag::kCalcUnitStats;
 			calc_unit_stats(*this, who);
 		}
+		if ((frame + who) % 32 == 0) leader_check_transport(*this, who);  // (the original runs it on dock / tech events)
 		leader_process_elimination(*this, who);  // 4 (capture-spec 6.6)
 		leader_step_timers(*this, who);          // 5
 		// 6 TODO(frame-spec 4): taunts.

@@ -21,6 +21,12 @@ class Game;
 enum class Verb : uint8_t {
 	Group = 0, Stance = 2, Form = 3, Attack = 4, SwarmAround = 6, MoveTo = 7, Halt = 12, Disband = 21, GatherPoint = 22,
 	QueueUp = 24, Build = 25, BuildMask = 33, Unqueue = 48,
+	// garrisons (sim/garrison.hpp)
+	Garrison = 20, EjectAll = 26, ComeOut = 49,
+	// aircraft (sim/air.hpp)
+	LaunchPatrol = 11, Flight = 28,
+	// spells (sim/spells.hpp)
+	Spell = 23, StopSpell = 29,
 	// economy (docs/economy-spec.md section 11)
 	Trade = 17, CityGather = 18, Gather = 19, ClearTributes = 39, Accept = 41, Reject = 42, Tribute = 43,
 	DemandTribute = 44, Buy = 46, Sell = 47, LeaderOptions = 73
@@ -106,11 +112,23 @@ public:
 	bool issue_gather_point(const Game& g, const std::vector<int32_t>& buildings, int32_t x, int32_t y, int32_t action = 0,
 	                        bool add_to_end = false);
 	// DISBAND: units die, unfinished sites are cancelled (refund), finished buildings queue a demolition.
+	// LAUNCH_PATROL (x, y, queued) and FLIGHT (ox, whom: airstrike / rebase / recall when ox < 0): planes or their bases.
+	bool issue_launch_patrol(const Game& g, const std::vector<int32_t>& objs, int32_t x, int32_t y);
+	bool issue_flight(const Game& g, const std::vector<int32_t>& objs, int32_t ox, int32_t whom);
+	// SPELL (21): i32 ox, whom, type, x, y: the group casts spell `type` (Group::action_spell).
+	bool issue_spell(const Game& g, const std::vector<int32_t>& objs, int32_t type, int32_t ox = -1, int32_t whom = -1,
+	                 int32_t x = 0, int32_t y = 0);
 	bool issue_disband(const Game& g, const std::vector<int32_t>& objs, bool all = false);
 	// BUILDMASK: toggles INFINITE (0x40, repeat the queue) or REPEAT_AIR (0x80).
 	bool issue_buildmask(const Game& g, const std::vector<int32_t>& buildings, int32_t mask, bool set = true);
 	// UNQUEUE (no group): building `o` of the local leader drops queue item `index` (-1 the last; -5 five; <= -10 all).
 	bool issue_unqueue(const Game& g, int32_t o, int32_t index = -1);
+
+	// Garrisons. GARRISON: the group's units go inside building ox of leader whom. EJECTALL: the group's buildings
+	// (or, with eject_o >= 0, building eject_o of eject_who) let their units out. COME_OUT: one garrisoned unit leaves.
+	bool issue_garrison(const Game& g, const std::vector<int32_t>& objs, int32_t ox, int32_t whom, QueuePos q = kQueueNew);
+	bool issue_eject_all(const Game& g, const std::vector<int32_t>& buildings, bool back_to_work = false);
+	bool issue_come_out(const Game& g, int32_t o);
 
 	// Economy (docs/economy-spec.md section 11).
 	// GATHER: the group's workers go to work at the gather building `ox` (nearest own gather building to it).

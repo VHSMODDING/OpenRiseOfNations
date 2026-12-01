@@ -12,6 +12,7 @@
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
+#include "sim/heroes.hpp"
 #include "sim/orders.hpp"
 #include "sim/pathfinder.hpp"
 #include "sim/search.hpp"
@@ -131,9 +132,20 @@ int32_t unit_speed(const Game& g, const Unit& u) {
 		}
 	}
 	if (g.leaders[size_t(u.who)].flags & 0x8000) {
-		// TODO(heroes): forced march: a forced-march hero on the unit or HeroesData::find_hero within
-		// (x_size + y_size) * 0x60 -> v = forced_march_speed * unit_move_speed (types 0x166/0x167 on either side:
-		// forced_march_speed * alexander_forced_march_speed * unit_move_speed / 256); s = max(v, myspeed).
+		// Forced march: the unit itself is a marching hero, or a marching hero's radius covers it (heroes-spec 3).
+		int32_t h = -1;
+		if (u.ptype && (u.ptype->unit_flags2 & 0x20) && (u.unit_masks & umask::kMarchRunning)) h = u.o;
+		else h = find_hero(g, u.x, u.y, u.who, umask::kMarchRunning, -1, 0);
+		if (h >= 0) {
+			const Constants& c = g.rules->constants;
+			const Unit* hu = g.unit(u.who, h);
+			const int32_t fm = c.at(uint32_t(constant_offset("forced_march_speed")));
+			const bool alex = (hu && (unit_is(g, *hu, 0x166) || unit_is(g, *hu, 0x167))) || unit_is(g, u, 0x166) ||
+			                  unit_is(g, u, 0x167);  // ALEXANDER / (0x167)
+			int32_t v = fm * c.at(0x4);
+			if (alex) v = (v * c.at(uint32_t(constant_offset("alexander_forced_march_speed")))) / 256;
+			s = std::max<int32_t>(v, u.myspeed);
+		}
 	}
 	// TODO(CTW): Conquer-the-World hero multipliers (Spitamenes, Blucher, Porus, Charles, Napoleon on siege).
 	return s;
@@ -535,7 +547,10 @@ int32_t move_step(Game& g, Unit& u, Order& m, int32_t speed) {
 		if (u.tolerance < iabs(m.dest_y - u.y) + iabs(m.dest_x - u.x)) return 1;
 		m.dest = 0;
 		const PathData p = pop(u);
-		if (!(p.flags & pathflag::kFinal)) return 1;
+		if (!(p.flags & pathflag::kFinal)) {
+			if ((p.flags & pathflag::kTransport) && !u.path.empty()) u.path.back().flags |= pathflag::kTransport;
+			return 1;
+		}
 		if (u.orders.size() == 1) unit_set_angle(g, u, m.angle, false);
 		m.flags &= uint8_t(~orderflag::kPathed);
 		if ((m.flags & orderflag::kDisembark) && (u.ptype->unit_flags & 0x20) && has_passengers(u)) {
@@ -564,7 +579,10 @@ int32_t move_step(Game& g, Unit& u, Order& m, int32_t speed) {
 			pflags = pop(u).flags;
 			unit_set_anim(g, u, kCharDefault);
 		}
-		if (!(pflags & pathflag::kFinal)) return 1;
+		if (!(pflags & pathflag::kFinal)) {
+			if ((pflags & pathflag::kTransport) && !u.path.empty()) u.path.back().flags |= pathflag::kTransport;
+			return 1;
+		}
 		const uint32_t ang = m.angle;
 		m.flags &= uint8_t(~orderflag::kPathed);
 		if ((m.flags & orderflag::kDisembark) && (u.ptype->unit_flags & 0x20) && has_passengers(u)) {
@@ -813,7 +831,12 @@ int32_t do_move(Game& g, Unit& u, Order& m) {
 			// Arrived before moving.
 			m.dest = 0;
 			const PathData p = pop(u);
-			if (!(p.flags & pathflag::kFinal)) return 1;
+			if (!(p.flags & pathflag::kFinal)) {
+				// do_move @5f8...: a transport waypoint hands flag 4 to the next one, so the whole water leg stays
+				// walkable for the transport (UnitData::invalid_loc reads flag 4 of the top entry).
+				if ((p.flags & pathflag::kTransport) && !u.path.empty()) u.path.back().flags |= pathflag::kTransport;
+				return 1;
+			}
 			if (u.orders.size() == 1) unit_set_angle(g, u, m.angle, false);
 			m.flags &= uint8_t(~orderflag::kPathed);
 			kill_current_order(g, u);

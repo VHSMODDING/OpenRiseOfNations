@@ -23,7 +23,7 @@
 namespace ron::net {
 
 constexpr uint16_t kPort = 47624;
-constexpr uint32_t kProtocol = 2;
+constexpr uint32_t kProtocol = 5;
 
 struct Setup {
 	std::string scenario;            // path relative to the install
@@ -38,8 +38,24 @@ struct Setup {
 		int32_t tribe = -1;       // -1 keep the scenario's
 		int32_t team = -1;        // -1 keep the scenario's diplomacy; same team = allied, else at war
 		int32_t difficulty = -1;  // computer players, 0..5; -1 the game's
+		int32_t color = -1;       // team colour slot 0..8; -1 the map's
 	};
 	std::vector<Player> players;
+	// Game options (indexes into the rules.xml lists; -1 keeps the map's own setting).
+	struct Options {
+		int32_t resources = -1;    // startingresources: 0 Low, 1 Standard, 2 x2, 3 x3, 4 x5, 5 x10, 6 x20, 7 Deathmatch
+		int32_t tech_cost = -1;    // techcosts (3 Normal)
+		int32_t reveal = -1;       // revealmaps
+		int32_t pop_limit = -1;    // poplimits (5 = 200)
+		int32_t rush = -1;         // rushrules
+		int32_t start_age = -1;    // startingtechs: 0 Ancient .. 7 Information
+		int32_t end_age = -1;      // endingtechs
+		int32_t elimination = -1;  // eliminations
+		int32_t victory = -1;      // victories
+		int32_t wonderwin = -1;    // wonderwins
+		int32_t popwin = -1;       // popwins (territory goal)
+	} options;
+	std::string mods;  // the host's mod fingerprint (assets/mods.hpp); peers must match it
 };
 
 // Applies the skirmish setup to the scenario players before Game::load (every peer does the same) and returns the

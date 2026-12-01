@@ -11,7 +11,7 @@ if ! xcrun --find clang++ >/dev/null 2>&1; then
 	exit 1
 fi
 
-CXXFLAGS=(-std=c++17 -O2 -Wall -Wextra -I engine -mmacosx-version-min=12.0)
+CXXFLAGS=(-std=c++17 -O2 -Wall -Wextra -ffp-contract=off -I engine -mmacosx-version-min=12.0)
 # UNIVERSAL=1 builds Apple Silicon + Intel binaries (used by package-mac.sh); otherwise only this Mac's architecture.
 if [[ "${UNIVERSAL:-0}" == "1" ]]; then
 	CXXFLAGS+=(-arch arm64 -arch x86_64)
@@ -47,6 +47,9 @@ clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/econ-check/main.cpp -lz -o build/ron-
 echo "Building ron-sim..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/sim/main.cpp -lz -o build/ron-sim
 
+echo "Building ron-lan-sim..."
+clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/lan-sim/main.cpp -lz -o build/ron-lan-sim
+
 echo "Building ron-script..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/script/main.cpp -lz -o build/ron-script
 
@@ -54,13 +57,17 @@ echo "Building ron-ui-check..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/ui-check/main.cpp -lz -o build/ron-ui-check
 
 echo "Building ronviewer..."
-clang++ "${CXXFLAGS[@]}" -fobjc-arc -I platform/metal "${OBJS[@]}" platform/metal/*.mm apps/viewer-mac/main.mm \
+clang++ "${CXXFLAGS[@]}" -fobjc-arc -I platform/metal -I platform/common -I third_party "${OBJS[@]}" platform/metal/*.mm apps/viewer-mac/main.mm \
+	-x objective-c++ platform/common/*.cpp -x none \
 	-framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework CoreText -lz \
 	-o build/ronviewer
 
 echo "Building ronmap..."
-clang++ "${CXXFLAGS[@]}" -fobjc-arc -I platform/metal -I platform/audio "${OBJS[@]}" platform/metal/*.mm platform/audio/*.mm \
-	apps/map-mac/*.mm \
+# The game app: the shell (apps/map-mac) + the code shared with the SDL edition (apps/shared, platform/common), compiled
+# as Objective-C++ against the Metal backend (platform/metal) and AVFoundation audio (platform/audio).
+clang++ "${CXXFLAGS[@]}" -fobjc-arc -I platform/metal -I platform/common -I platform/audio -I apps/shared -I third_party \
+	"${OBJS[@]}" platform/metal/*.mm platform/audio/*.mm apps/map-mac/*.mm \
+	-x objective-c++ apps/shared/*.cpp platform/common/*.cpp -x none \
 	-framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework CoreText -framework AVFoundation -lz \
 	-o build/ronmap
 

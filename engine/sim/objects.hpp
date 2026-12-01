@@ -133,6 +133,9 @@ struct Order {
 	// started +0x1c, loaded +0x20, uid2 +0x24.
 	int32_t started = 0, loaded = 0;
 	uint16_t uid2 = 0xffff;
+
+	// SpellOrder (CAST_SPELL; heroes-spec 2): target ox / whom / uid and x / y above, paid +0x1c, spell type +0x20.
+	int32_t paid = 0, spell = -1;
 };
 
 // UnitOrder virtual predicates (docs/orders-spec.md section 3.3).

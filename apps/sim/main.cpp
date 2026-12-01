@@ -75,7 +75,7 @@ using namespace ron::sim;
 
 struct Script {
 	enum Kind { Move, Halt, Form, Attack, Build, Queue, Rally, Swarm, Disband, Unqueue, Gather, CityGather, Buy, Sell,
-		        Tribute, Respond, Peasants, Select, Option } kind = Move;
+		        Tribute, Respond, Peasants, Select, Option, Spell } kind = Move;
 	int32_t who = 0;
 	std::vector<int32_t> objs;
 	int32_t x = 0, y = 0, frame = 0, form = -1, queue = 2, rotate = 0;
@@ -184,6 +184,7 @@ Script parse_attack(const std::string& a) {
 // --rally WHO:b1,b2@X,Y[@FRAME][/action]       rally point (GATHER_POINT; X < 0 clears)
 // --swarm WHO:o1@TWHO:TO[@FRAME][/order]       SWARM_AROUND: build (6) or repair (13) a building
 // --disband WHO:o1[@FRAME]                     DISBAND (units die, sites are cancelled, buildings demolish)
+// --spell WHO:o1,..[@FRAME]/TYPE               SPELL (the group casts spell TYPE, e.g. 635 ambush, 636 forced march)
 // --unqueue WHO:b@INDEX[@FRAME]                UNQUEUE (index -1 = last)
 std::vector<std::string> split(const std::string& s, char c) {
 	std::vector<std::string> v;
@@ -1256,6 +1257,10 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				cm.issue_swarm_around(*g, s.objs, s.to, s.twho, s.order, QueuePos(s.queue));
 			} else if (s.kind == Script::Disband) {
 				cm.issue_disband(*g, s.objs, s.objs.size() > 1);
+			} else if (s.kind == Script::Spell) {
+				cm.issue_spell(*g, s.objs, s.action);
+				if (print) std::printf("  f%-5d SPELL %s (%d) by %d:%d%s\n", g->frame, type_name(*g, s.action).c_str(),
+				                       s.action, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
 			} else if (s.kind == Script::Unqueue) {
 				for (int32_t o : s.objs) cm.issue_unqueue(*g, o, s.num);
 			} else if (s.kind == Script::Gather) {
@@ -1469,6 +1474,7 @@ int main(int argc, char** argv) {
 			else if (std::strcmp(argv[i], "--rally") == 0) scripts.push_back(parse_prod(Script::Rally, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--swarm") == 0) scripts.push_back(parse_prod(Script::Swarm, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--disband") == 0) scripts.push_back(parse_prod(Script::Disband, argv[i + 1]));
+			else if (std::strcmp(argv[i], "--spell") == 0) scripts.push_back(parse_prod(Script::Spell, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--unqueue") == 0) scripts.push_back(parse_prod(Script::Unqueue, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--gather") == 0) scripts.push_back(parse_prod(Script::Gather, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--city-gather") == 0) scripts.push_back(parse_prod(Script::CityGather, argv[i + 1]));

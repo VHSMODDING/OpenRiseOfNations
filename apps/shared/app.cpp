@@ -1,0 +1,707 @@
+// The application shared by every edition; see app.hpp.
+#include "app.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <random>
+
+#include "assets/mods.hpp"
+#include "launcher.hpp"
+#include "mapgen/mapgen.hpp"
+#include "net/lan.hpp"
+#include "setup_screen.hpp"
+#include "sim/rules.hpp"
+#include "sim/rules_xml.hpp"
+
+// ---------------------------------------------------------------- options
+
+namespace {
+
+// "WHO:o1,o2,...<end>" -> who and the objects before `end` (npos: to the end).
+void parse_objs(const std::string& spec, size_t end, int& who, std::vector<int32_t>& objs) {
+	who = std::atoi(spec.c_str());
+	const size_t colon = spec.find(':');
+	if (end == std::string::npos) end = spec.size();
+	for (size_t q = colon == std::string::npos ? end : colon + 1; q < end;) {
+		objs.push_back(int32_t(std::strtol(spec.c_str() + q, nullptr, 0)));
+		const size_t comma = spec.find(',', q);
+		if (comma == std::string::npos || comma > end) break;
+		q = comma + 1;
+	}
+}
+
+bool is_map_arg(const std::string& a) {
+	if (a.rfind("random:", 0) == 0) return true;
+	if (a.size() < 4) return false;
+	std::string ext = a.substr(a.size() - 4);
+	std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+	return ext == ".scx";
+}
+
+}  // namespace
+
+int parse_app_options(int argc, char** argv, AppOptions& o) {
+	std::vector<std::string> positional;
+	for (int i = 1; i < argc; i++) {
+		const std::string a = argv[i];
+		const bool more = i + 1 < argc;
+		if (a == "--zoom" && more) {
+			o.zoom = std::atoi(argv[++i]);
+		} else if (a == "--at" && more) {
+			std::sscanf(argv[++i], "%f,%f", &o.at_x, &o.at_y);
+		} else if (a == "--snapshot" && more) {
+			o.snapshot = argv[++i];
+		} else if (a == "--size" && more) {
+			std::sscanf(argv[++i], "%dx%d", &o.w, &o.h);
+		} else if ((a == "--build" || a == "--unit") && more) {
+			// NAME@X,Y[@TEAM] / NAME@X,Y[@ANGLE]
+			const std::string spec = argv[++i];
+			const size_t at = spec.find('@');
+			AppOptions::Extra e{spec.substr(0, at), 0, 0, a == "--build" ? 1 : 0};
+			if (at != std::string::npos) std::sscanf(spec.c_str() + at + 1, "%f,%f@%d", &e.x, &e.y, &e.team);
+			(a == "--build" ? o.builds : o.units).push_back(e);
+		} else if (a == "--farm-time" && more) {
+			o.farm_time = float(std::atof(argv[++i]));
+		} else if (a == "--select-all") {
+			o.select_all = true;
+		} else if (a == "--no-sim") {
+			o.simulate = false;
+		} else if (a == "--seed" && more) {
+			o.seed = uint32_t(std::strtoul(argv[++i], nullptr, 0));
+		} else if (a == "--frames" && more) {
+			o.frames = std::atoi(argv[++i]);
+		} else if (a == "--move" && more) {
+			// WHO:o1,o2,...@X,Y[@FRAME]
+			const std::string spec = argv[++i];
+			const size_t colon = spec.find(':'), at = spec.find('@');
+			if (colon == std::string::npos || at == std::string::npos || at < colon) {
+				std::fprintf(stderr, "bad --move %s (WHO:o1,o2@X,Y[@FRAME])\n", spec.c_str());
+				return 2;
+			}
+			AppOptions::Move m;
+			parse_objs(spec, at, m.who, m.objs);
+			std::sscanf(spec.c_str() + at + 1, "%d,%d@%d", &m.x, &m.y, &m.frame);
+			o.moves.push_back(m);
+		} else if (a == "--attack" && more) {
+			// WHO:o1,o2,...@TWHO:TO[@FRAME]
+			const std::string spec = argv[++i];
+			const size_t colon = spec.find(':'), at = spec.find('@');
+			if (colon == std::string::npos || at == std::string::npos || at < colon) {
+				std::fprintf(stderr, "bad --attack %s (WHO:o1,o2@TWHO:TO[@FRAME])\n", spec.c_str());
+				return 2;
+			}
+			AppOptions::Attack k;
+			parse_objs(spec, at, k.who, k.objs);
+			std::sscanf(spec.c_str() + at + 1, "%d:%d@%d", &k.twho, &k.to, &k.frame);
+			o.attacks.push_back(k);
+		} else if (a == "--no-hud") {
+			o.hud = false;
+		} else if (a == "--ui-scale" && more) {
+			o.ui_scale = float(std::atof(argv[++i]));
+		} else if ((a == "--select" || a == "--select-build") && more) {
+			// WHO:o1,o2,...[@FRAME]: with a frame, a selection made then (the scripts see it from then on)
+			const std::string spec = argv[++i];
+			AppOptions::Select t;
+			t.builds = a == "--select-build";
+			const size_t at = spec.find('@');
+			parse_objs(spec, at, t.who, t.objs);
+			if (at != std::string::npos) t.frame = std::atoi(spec.c_str() + at + 1);
+			o.selects.push_back(t);
+		} else if (a == "--option" && more) {
+			// N[:MENU[:TYPE]]@FRAME
+			const std::string spec = argv[++i];
+			AppOptions::Option t;
+			const size_t at = spec.find('@');
+			std::sscanf(spec.c_str(), "%d:%d:%d", &t.option, &t.menu, &t.type);
+			if (at != std::string::npos) t.frame = std::atoi(spec.c_str() + at + 1);
+			o.options.push_back(t);
+		} else if ((a == "--cursor" || a == "--look") && more) {
+			AppOptions::At t;
+			std::sscanf(argv[++i], "%f,%f@%d", &t.x, &t.y, &t.frame);
+			(a == "--cursor" ? o.cursors : o.looks).push_back(t);
+		} else if (a == "--zoom-at" && more) {
+			AppOptions::Zoom t;
+			std::sscanf(argv[++i], "%d@%d", &t.level, &t.frame);
+			o.zooms.push_back(t);
+		} else if (a == "--script-log") {
+			o.script_log = true;
+		} else if (a == "--place-click") {
+			o.place_click = true;
+		} else if (a == "--queue" && more) {
+			// WHO:O@TYPE[*N]
+			AppOptions::Queue q;
+			std::sscanf(argv[++i], "%d:%d@%d*%d", &q.who, &q.o, &q.type, &q.n);
+			o.queues.push_back(q);
+		} else if (a == "--play" && more) {
+			o.play = std::atoi(argv[++i]);
+		} else if (a == "--build-page" && more) {
+			o.build_page = std::atoi(argv[++i]);
+		} else if (a == "--place" && more) {
+			std::sscanf(argv[++i], "%d@%f,%f", &o.place_type, &o.place_x, &o.place_y);
+		} else if (a == "--difficulty" && more) {
+			o.difficulty = std::atoi(argv[++i]);
+		} else if (a == "--no-fog") {
+			o.fog = false;
+		} else if (a == "--no-bloom") {
+			o.bloom = false;
+		} else if (a == "--menu") {
+			o.menu = true;
+			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup"};
+			for (const char* s : screens) {
+				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
+			}
+		} else if (a.rfind("-psn_", 0) == 0) {
+			continue;  // Finder's process serial number
+		} else if (a.rfind("--", 0) == 0) {
+			std::printf("usage: %s [game-dir] [--menu [main|tutorials|skirmish|scenarios|quit-popup|mods]] [--snapshot out.png [--size WxH]]\n"
+			            "       %s [game-dir] <scenario.scx | random:...> [options]   (see apps/shared/app.hpp)\n",
+			            argv[0], argv[0]);
+			return a == "--help" ? 0 : 2;
+		} else {
+			positional.push_back(a);
+		}
+	}
+	for (const std::string& p : positional) {
+		if (is_map_arg(p)) o.scenario = p;
+		else if (o.dir.empty()) o.dir = p;
+		else o.scenario = p;  // a second argument is the scenario whatever its name
+	}
+	if (o.scenario.empty()) o.menu = true;
+	return -1;
+}
+
+// ---------------------------------------------------------------- start-up
+
+bool App::resolve_game_dir(const AppOptions& o) {
+	dir_ = launcher::looks_like_install(o.dir) ? o.dir : launcher::saved_or_guessed_install();
+	while (!launcher::looks_like_install(dir_)) {
+		const int r = ask(shell_ ? shell_->native_window() : nullptr, "Where is Rise of Nations?",
+		                  "OpenRiseOfNations plays with the art and data of your own copy of Rise of Nations: Extended Edition. "
+		                  "Choose the game's folder (the one with Data and scenario in it).",
+		                  {"Choose Folder…", "Quit"});
+		if (r != 0) return false;
+		const std::string d = pick_folder(shell_ ? shell_->native_window() : nullptr, "Choose the Rise of Nations folder", "");
+		if (d.empty()) {
+			alert(shell_ ? shell_->native_window() : nullptr, "Game folder",
+			      "Start OpenRiseOfNations with the game folder as its first argument.");
+			return false;
+		}
+		if (launcher::looks_like_install(d)) dir_ = d;
+		else alert(shell_ ? shell_->native_window() : nullptr, "Not a Rise of Nations folder",
+		           "The folder must contain the game's Data and scenario folders.");
+	}
+	launcher::remember_install(dir_);
+	apply_mods();
+	g_pump_frame = [this]() {
+		nested_ = true;
+		const bool ok = shell_ && shell_->pump_events();
+		if (ok) frame();
+		nested_ = false;
+		return ok && !quit_;
+	};
+	return true;
+}
+
+// The scenario with every option applied: static extras, the selection / card / placement state, then the scripted
+// inputs frame by frame for `frames` simulation frames (headless checks; the window opens after them).
+std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o, bool headless, std::string* err) {
+	g_difficulty = o.difficulty;
+	auto r = std::make_unique<MapRenderer>();
+	r->host = headless ? nullptr : shell_;
+	if (!r->init(dir_, o.scenario, o.simulate, o.seed, err)) return nullptr;
+	if (o.zoom >= 0) r->_zoom = o.zoom;
+	if (o.at_x >= 0) r->lookAtX_y(o.at_x, o.at_y);
+	r->_bloom = o.bloom;
+	r->_fogOn = o.fog;
+	if (o.farm_time > 0) r->advanceFarmsTo(uint32_t(o.farm_time * 15.0f));
+	for (const AppOptions::Extra& b : o.builds) r->placeBuilding_x_y_team(b.name, b.x, b.y, b.team);
+	for (const AppOptions::Extra& u : o.units) r->placeUnit_x_y_angle_team(u.name, u.x, u.y, float(u.team), 1);
+	r->_hudOn = r->_hudOn && o.hud;
+	if (headless) {
+		r->setUiWidth_height_scale(o.w, o.h, o.ui_scale);  // the UI the scripts query before any frame is drawn
+	} else {
+		const Sz d = shell_->drawable_size();
+		r->setUiWidth_height_scale(int(d.width), int(d.height), uiScale());
+	}
+	r->setScriptLog(o.script_log);
+	if (const char* t = std::getenv("RON_POPUP_TEST")) r->testPopup(t);
+	if (const char* t = std::getenv("RON_GAME_MENU")) r->openGameMenu(std::atoi(t));  // 1 the game menu, 2 game over
+	if (o.play >= 0) r->setLocalPlayer(o.play);
+	for (const AppOptions::Select& s : o.selects) {
+		if (s.frame < 0) r->selectWho_objects_buildings(s.who, s.objs, s.builds);
+	}
+	if (o.build_page >= 0) r->setBuildPage(o.build_page);
+	if (o.place_type >= 0) {
+		r->startPlacement(o.place_type);
+		r->previewPlacementAtWorldX_y(o.place_x, o.place_y);
+		if (o.place_click) r->placeAtWorldX_y_modifiers(o.place_x, o.place_y, 0);
+	}
+	for (const AppOptions::Queue& q : o.queues) r->queueWho_building_type_count(q.who, q.o, q.type, q.n);
+	for (int f = 0; f <= o.frames && r->simulating(); f++) {
+		for (const AppOptions::Move& m : o.moves) {
+			if (m.frame == f && !r->issueMoveWho_objects_x_y(m.who, m.objs, m.x, m.y))
+				std::fprintf(stderr, "--move for leader %d issued nothing\n", m.who);
+		}
+		for (const AppOptions::Attack& k : o.attacks) {
+			if (k.frame == f && !r->issueAttackWho_objects_targetWho_target(k.who, k.objs, k.twho, k.to))
+				std::fprintf(stderr, "--attack for leader %d issued nothing\n", k.who);
+		}
+		for (const AppOptions::Select& s : o.selects) {
+			if (s.frame == f) r->selectWho_objects_buildings(s.who, s.objs, s.builds);
+		}
+		for (const AppOptions::Option& t : o.options) {
+			if (t.frame != f) continue;
+			// As the card runs it: the option's button, then the page and the building button.
+			r->runCardOption_object(t.option < 0 ? hud::kOptCancel : t.option, -1);
+			if (t.menu >= 0) r->setBuildPage(t.menu);
+			if (t.type >= 0) r->runCardOption_object(1000, t.type);
+		}
+		for (const AppOptions::At& t : o.cursors) {
+			if (t.frame == f) r->setCursorWorldX_y(t.x, t.y);
+		}
+		for (const AppOptions::At& t : o.looks) {
+			if (t.frame == f) r->lookAtX_y(t.x, t.y);
+		}
+		for (const AppOptions::Zoom& t : o.zooms) {
+			if (t.frame == f) r->_zoom = t.level;
+		}
+		if (f < o.frames) r->stepSimulation(1);
+	}
+	if (o.select_all) r->selectAll();
+	r->onExit = [this](bool q) {
+		if (q) quit_ = true;
+		else returnToMenu_ = true;  // swapped after the event that asked for it
+	};
+	return r;
+}
+
+int App::snapshot(const AppOptions& o) {
+	if (o.menu) {
+		auto fe = std::make_unique<FrontEnd>();
+		std::string err;
+		if (!fe->init(dir_, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+		fe->host = this;
+		menu_ = std::move(fe);
+		menu_->showScreen(o.menu_screen.empty() || o.menu_screen == "setup" ? (o.menu_screen == "setup" ? "skirmish" : "main")
+		                                                                      : o.menu_screen);
+		if (o.menu_screen == "mods") menu_->showMods();
+		if (o.menu_screen == "setup")
+			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx", 2, 2,
+			          [](const auto&, const auto&, const auto&) {});  // look check
+		return menu_->snapshotTo(o.snapshot, o.w, o.h, o.ui_scale) ? 0 : 1;
+	}
+	std::string err;
+	auto r = makeGame(o, true, &err);
+	if (!r) {
+		std::fprintf(stderr, "%s\n", err.c_str());
+		return 1;
+	}
+	return r->snapshotTo_width_height_scale(o.snapshot, o.w, o.h, o.ui_scale) ? 0 : 1;
+}
+
+int App::start(const AppOptions& o) {
+	if (!o.snapshot.empty()) return snapshot(o);
+	if (o.menu) {
+		const std::string s = o.menu_screen == "setup" ? "skirmish" : o.menu_screen;
+		if (!showMenu(s)) return 1;
+		if (o.menu_screen == "mods") menu_->showMods();
+		if (o.menu_screen == "setup")
+			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx", 2, 2,
+			          [](const auto&, const auto&, const auto&) {});
+		return -1;
+	}
+	std::string err;
+	game_ = makeGame(o, false, &err);
+	if (!game_) {
+		std::fprintf(stderr, "%s\n", err.c_str());
+		alert(shell_->native_window(), "Could not load the scenario", err);
+		return 1;
+	}
+	game_->updateTitle();
+	game_->startInteractive();
+	return -1;
+}
+
+void App::shutdown() {
+	game_.reset();
+	menu_.reset();
+	g_lan.reset();
+}
+
+// ---------------------------------------------------------------- menu <-> game
+
+bool App::showMenu(const std::string& screen) {
+	g_lan.reset();
+	lanState_ = Lan::None;
+	game_.reset();
+	auto m = std::make_unique<FrontEnd>();
+	std::string err;
+	if (!m->init(dir_, &err)) {
+		alert(shell_->native_window(), "Could not open the menu", err);
+		return false;
+	}
+	m->host = this;
+	m->win = shell_;
+	m->showScreen(screen.empty() ? prefs::get(launcher::kDefScreen, "main") : screen);
+	m->startInteractive();
+	menu_ = std::move(m);
+	shell_->set_title("OpenRiseOfNations");
+	return true;
+}
+
+float App::uiScale() {
+	const Sz w = shell_->window_size(), d = shell_->drawable_size();
+	return w.width > 0 ? float(d.width / w.width) : 1.0f;
+}
+
+void App::startGame(const std::string& scenario, int difficulty, uint32_t seed) {
+	if (menu_) {
+		menu_->setBusy("Loading…");
+		drawFrame();
+	}
+	AppOptions o;
+	o.scenario = scenario;
+	o.difficulty = difficulty;
+	o.seed = seed;
+	std::string err;
+	auto r = makeGame(o, false, &err);
+	if (!r) {
+		g_lan.reset();
+		if (menu_) {
+			menu_->setBusy(nullptr);
+			menu_->showError("Could not load the scenario: " + err);
+		}
+		return;
+	}
+	if (menu_) menu_->stopAudio();
+	menu_.reset();
+	game_ = std::move(r);
+	game_->updateTitle();
+	game_->startInteractive();
+}
+
+void App::apply_mods() {
+	std::string mdir = prefs::get("ModsDir");
+	if (mdir.empty()) mdir = ron::mods::default_workshop_dir(dir_);
+	std::vector<std::string> ids;
+	const std::string on = prefs::get("ModsEnabled");
+	for (size_t a = 0; a < on.size();) {
+		const size_t b = on.find('|', a);
+		ids.push_back(on.substr(a, b == std::string::npos ? std::string::npos : b - a));
+		if (b == std::string::npos) break;
+		a = b + 1;
+	}
+	ron::mods::set_active(ids.empty() ? std::vector<std::string>{} : ron::mods::roots_for(ron::mods::scan(mdir), ids));
+}
+
+// ---------------------------------------------------------------- FrontEndHost
+
+void App::frontEndChangeFolder() {
+	const std::string d = pick_folder(shell_->native_window(), "Choose the Rise of Nations folder", dir_);
+	if (d.empty()) {
+		menu_->openDialog("Folder of Rise of Nations (with Data and scenario in it):", {"OK", "Cancel"},
+		                  [this](int b, const std::string& value) {
+			                  shell_->text_input(false);
+			                  if (b != 0 || value.empty()) return;
+			                  if (!launcher::looks_like_install(value)) {
+				                  menu_->showError("The folder must contain the game's Data and scenario folders.");
+				                  return;
+			                  }
+			                  launcher::remember_install(value);
+			                  dir_ = value;
+			                  showMenu("main");
+		                  },
+		                  true, dir_);
+		return;
+	}
+	if (!launcher::looks_like_install(d)) {
+		alert(shell_->native_window(), "Not a Rise of Nations folder", "The folder must contain the game's Data and scenario folders.");
+		return;
+	}
+	launcher::remember_install(d);
+	dir_ = d;
+	showMenu("main");
+}
+
+void App::frontEndModsChanged() {
+	apply_mods();
+	showMenu("main");
+	menu_->openDialog(ron::mods::active().empty() ? "No mod is active."
+	                                               : "Mods active: " + ron::mods::fingerprint().substr(0, ron::mods::fingerprint().find('#')) + ".",
+	                  {"OK"}, nullptr);
+}
+
+void App::frontEndChooseModsFolder() {
+	const std::string d = pick_folder(shell_->native_window(), "Choose the folder that holds your mods", prefs::get("ModsDir"));
+	if (!d.empty()) {
+		menu_->setModsDir(d);
+		return;
+	}
+	menu_->openDialog("Folder that holds your mods (one sub-folder per mod):", {"OK", "Cancel"},
+	                  [this](int b, const std::string& value) {
+		                  shell_->text_input(false);
+		                  if (b == 0 && !value.empty()) menu_->setModsDir(value);
+	                  },
+	                  true, prefs::get("ModsDir", ron::mods::default_workshop_dir(dir_)));
+}
+
+void App::frontEndMultiplayer() {
+	g_lan.reset();
+	const int r = ask(shell_->native_window(), "LAN multiplayer",
+	                  "Host a game on this computer, or join a game hosted on your network. Every player needs the same "
+	                  "version of OpenRiseOfNations (Windows or Mac) and the same game files.",
+	                  {"Host", "Join", "Cancel"});
+	if (r == 0) {
+		auto lan = std::make_unique<ron::net::Lan>();
+		std::string err;
+		if (!lan->host(ron::net::kPort, &err)) {
+			menu_->showError("Could not host: " + err);
+			return;
+		}
+		g_lan = std::move(lan);
+		menu_->showScreen("skirmish");
+		menu_->openDialog("Hosting: pick a skirmish map and press Play. The game starts once the other players have joined.", {"OK"},
+		                  nullptr);
+	} else if (r == 1) {
+		menu_->openDialog("Join a LAN game. The host's address (shown on the host's screen):", {"Join", "Cancel"},
+		                  [this](int b, const std::string& value) {
+			                  shell_->text_input(false);
+			                  if (b != 0) return;
+			                  std::string addr = value;
+			                  addr.erase(0, addr.find_first_not_of(" \t"));
+			                  addr.erase(addr.find_last_not_of(" \t") + 1);
+			                  prefs::set("LanLastHost", addr);
+			                  auto lan = std::make_unique<ron::net::Lan>();
+			                  std::string err;
+			                  if (!lan->join(addr, ron::net::kPort, &err)) {
+				                  menu_->showError("Could not join: " + err);
+				                  return;
+			                  }
+			                  g_lan = std::move(lan);
+			                  lanState_ = Lan::Joined;
+			                  menu_->openDialog("Connected. Waiting for the host to start the game…", {"Leave"},
+			                                    [this](int, const std::string&) {
+				                                    g_lan.reset();
+				                                    lanState_ = Lan::None;
+			                                    });
+		                  },
+		                  true, prefs::get("LanLastHost", "192.168.1."));
+	}
+}
+
+void App::frontEndPlay(const std::string& scenario, int difficulty) {
+	g_setup = ron::net::Setup();
+	if (g_lan && g_lan->is_host() && !g_lan->setup_received()) {
+		lobbyScenario_ = scenario;
+		lobbyDifficulty_ = difficulty;
+		lanState_ = Lan::Lobby;
+		menu_->openDialog(lobbyText(), {"Start", "Cancel"}, [this](int b, const std::string&) { lobbyChoice(b); });
+		return;
+	}
+	if (difficulty < 0) {  // tutorials: as authored
+		startGame(scenario, difficulty, 12345);
+		return;
+	}
+	openSetup(scenario, 1, difficulty,
+	          [this, difficulty](const std::string& path, const std::vector<ron::net::Setup::Player>& players,
+	                             const ron::net::Setup::Options& o) {
+		          g_setup.players = players;
+		          g_setup.scenario = path;
+		          g_setup.options = o;
+		          startGame(path, difficulty, 12345);
+	          });
+}
+
+// ---------------------------------------------------------------- LAN lobby
+
+std::string App::lobbyText() const {
+	std::string ips;
+	for (const std::string& ip : ron::net::Lan::local_addresses()) ips += (ips.empty() ? "" : ", ") + ip;
+	return strf("Hosting a LAN game. Players join with this address: %s\n\nPlayers connected: %d (plus you). Press Start "
+	            "when everyone is in.",
+	            ips.empty() ? "?" : ips.c_str(), g_lan ? g_lan->clients() : 0);
+}
+
+void App::lobbyChoice(int b) {
+	lanState_ = Lan::None;
+	if (b != 0 || !g_lan) {
+		g_lan.reset();
+		return;
+	}
+	const std::string scenario = lobbyScenario_;
+	const int difficulty = lobbyDifficulty_;
+	const int peers = g_lan->clients() + 1;
+	if (peers == 1) {
+		g_lan.reset();
+		frontEndPlay(scenario, difficulty);  // nobody joined: a normal game
+		return;
+	}
+	openSetup(scenario, peers, difficulty,
+	          [this, difficulty, peers](const std::string& path, const std::vector<ron::net::Setup::Player>& players,
+	                                    const ron::net::Setup::Options& o) {
+		          if (!g_lan) return;
+		          ron::net::Setup s;
+		          s.scenario = path;
+		          s.seed = std::random_device{}();
+		          s.difficulty = difficulty;
+		          s.seats.assign(size_t(peers), -1);
+		          s.players = players;
+		          s.options = o;
+		          g_lan->start(s);
+		          startGame(path, difficulty, s.seed);
+	          });
+}
+
+// The game setup screen (apps/shared/setup_screen.hpp): players, nations, colours, difficulty, teams, options; for
+// "random:" also the map style, size and start. `done` gets the map path (a generated map's random:... path).
+void App::openSetup(const std::string& scenario, int peers, int difficulty,
+                    std::function<void(const std::string&, const std::vector<ron::net::Setup::Player>&,
+                                       const ron::net::Setup::Options&)> done) {
+	const bool random = scenario == setup_screen::kRandomPath;
+	ron::Scenario sc;
+	std::vector<std::string> tribes;
+	auto files = std::make_shared<ron::GameFiles>(dir_);
+	try {
+		if (!random) sc = ron::mapgen::load_scenario(*files, scenario);
+		tribes = setup_screen::nation_names(ron::sim::load_rules(*files));
+	} catch (const std::exception& e) {
+		menu_->showError(std::string("Could not read the map: ") + e.what());
+		return;
+	}
+	auto whos = std::make_shared<std::vector<int32_t>>();
+	std::vector<SetupRow> rows = random ? setup_screen::build_random(*files, tribes, peers, difficulty, *whos)
+	                                    : setup_screen::build(sc, setup_screen::map_title(scenario), tribes, peers, difficulty, *whos);
+	menu_->openSetup(peers > 1 ? "LAN Game" : "Options", setup_screen::headers(), rows,
+	                 [this, whos, peers, done, random, scenario, files](bool start) {
+		                 if (!start) {
+			                 g_lan.reset();
+			                 return;
+		                 }
+		                 std::vector<ron::net::Setup::Player> players;
+		                 ron::net::Setup::Options o;
+		                 std::string path = scenario;
+		                 const std::string err =
+		                     random ? setup_screen::read_random(*files, menu_->setupRows(), peers, std::random_device{}(), path, players, o)
+		                            : setup_screen::read(menu_->setupRows(), *whos, peers, players, o);
+		                 if (!err.empty()) {
+			                 menu_->showError(err);
+			                 return;
+		                 }
+		                 done(path, players, o);
+	                 });
+}
+
+void App::lanTick() {
+	if (!menu_ || !g_lan) return;
+	if (lanState_ == Lan::Lobby) {
+		g_lan->poll();
+		menu_->setDialogText(lobbyText());
+	} else if (lanState_ == Lan::Joined) {
+		g_lan->poll();
+		if (g_lan->setup_received()) {
+			lanState_ = Lan::None;
+			menu_->closeDialog();
+			const ron::net::Setup s = g_lan->setup();
+			startGame(s.scenario, s.difficulty, s.seed);
+		} else if (g_lan->failed()) {
+			menu_->setDialogText(g_lan->error());
+		}
+	}
+}
+
+// ---------------------------------------------------------------- frames and input
+
+void App::drawFrame() {
+	if (!shell_->begin_frame()) return;
+	const Sz w = shell_->window_size(), d = shell_->drawable_size();
+	if (game_) {
+		game_->_uiScale = uiScale();
+		game_->drawFrame(int(d.width), int(d.height));
+	} else if (menu_) {
+		menu_->drawFrame(int(d.width), int(d.height), w);
+	}
+	shell_->end_frame();
+}
+
+void App::frame() {
+	if (returnToMenu_ && !nested_) {
+		returnToMenu_ = false;
+		showMenu("main");
+	}
+	lanTick();
+	drawFrame();
+}
+
+void* App::cursor_at(Pt p) { return game_ ? game_->cursorAt(p) : menu_ ? menu_->cursor() : nullptr; }
+
+void App::key(const KeyEvent& k) {
+	if (menu_) {
+		if (k.down) menu_->keyDown(k);
+	} else if (game_) {
+		game_->scriptFlags(k.modifierFlags);
+		game_->scriptKey_down(k, k.down);
+		if (k.down) game_->handleKey(k);
+	}
+}
+
+void App::text(const std::string& utf8) {
+	if (menu_) menu_->textInput(utf8.c_str());
+}
+
+void App::mouse_moved(Pt p, bool left, bool right, Pt delta) {
+	if (menu_) {
+		if (left) menu_->mouseDragged(p);
+		else menu_->mouseMoved(p);
+	} else if (game_) {
+		if (left || right) game_->uiMouseDragged_right_delta(p, !left && right, delta);
+		else game_->uiMouseMoved(p);
+	}
+	shell_->set_cursor(cursor_at(p));
+}
+
+void App::mouse_down(Pt p, bool right, uint32_t mods, int clicks) {
+	if (menu_) {
+		if (!right) menu_->mouseDown_clicks(p, clicks);
+		else menu_->mouseDownRight(p);
+	} else if (game_) {
+		game_->uiMouseDown_right_modifiers_clicks(p, right, mods, clicks);
+	}
+}
+
+void App::mouse_up(Pt p, bool right, uint32_t mods) {
+	if (menu_) {
+		if (!right) menu_->mouseUp(p);
+	} else if (game_) {
+		game_->uiMouseUp_right_modifiers(p, right, mods);
+	}
+	shell_->set_cursor(cursor_at(p));
+}
+
+void App::scroll(Pt p, double dx, double dy, bool precise) {
+	if (menu_) {
+		menu_->scrollWheel_at(float(precise ? dy / 24.0 : dy), p);  // trackpad pixels -> wheel notches
+	} else if (game_) {
+		ScrollEvent s;
+		s.dx = dx, s.dy = dy;
+		s.precise = precise;
+		game_->uiScrollWheel_at(s, p);
+	}
+}
+
+void App::magnify(Pt p, float amount) {
+	if (game_) game_->uiMagnify_at(amount, p);
+}
+
+void App::modifiers(uint32_t mods) {
+	if (game_) game_->scriptFlags(mods);
+}
+
+void App::mouse_inside(bool inside) {
+	if (game_) game_->setMouseInside(inside);
+}

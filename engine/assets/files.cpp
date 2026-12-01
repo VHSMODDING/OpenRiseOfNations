@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "assets/chunk.hpp"
+#include "assets/mods.hpp"
 
 namespace fs = std::filesystem;
 
@@ -31,6 +32,14 @@ GameFiles::GameFiles(std::string root) : root_(std::move(root)) {
 		if (!it->is_regular_file(ec)) continue;
 		const std::string rel = fs::relative(it->path(), root_, ec).generic_string();
 		by_lower_[to_lower(rel)] = it->path().string();
+	}
+	// Enabled mods (assets/mods.hpp): their files replace the install's, later mods winning.
+	for (const std::string& mod : mods::active()) {
+		for (auto it = fs::recursive_directory_iterator(mod, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+			if (!it->is_regular_file(ec)) continue;
+			by_lower_[to_lower(fs::relative(it->path(), mod, ec).generic_string())] = it->path().string();
+		}
+		ec.clear();
 	}
 }
 

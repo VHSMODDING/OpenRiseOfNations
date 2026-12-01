@@ -1,0 +1,6 @@
+re/decomp/garrison
+UnitTypeData::can_garrison
+BuildData::get_garrison_limit
+BuildTypeData::get_garrison_limit
+ObjectData::num_inside
+.*::get_garrison_limit

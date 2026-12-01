@@ -3,9 +3,12 @@
 // remove_from_world, Objects::process_all / inc_time, Unit::process).
 #include <algorithm>
 
+#include "sim/attrition.hpp"
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
 #include "sim/game.hpp"
+#include "sim/heroes.hpp"
+#include "sim/spells.hpp"
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
@@ -13,6 +16,7 @@
 #include "sim/passability.hpp"
 #include "sim/placement.hpp"
 #include "sim/production.hpp"
+#include "sim/fog.hpp"
 
 namespace ron::sim {
 
@@ -59,6 +63,79 @@ bool unit_can_transport(const Unit& u) {
 }
 
 bool unit_is_air(const Unit& u) { return u.ptype && u.ptype->domain == 2; }
+
+// UnitData::transport_type @46f790 (re/decomp/transport): scouts, civilians (citizens, scholars, caravans, merchants)
+// or the military.
+int32_t unit_transport_type(const Unit& u) {
+	if (type_is(*u.ptype, ptype::kScout, false)) return kTransportScout;
+	const int32_t t = u.type;
+	if ((t >= 50 && t <= 53) || type_is(*u.ptype, ptype::kCara, false) || t == ptype::kMerchant || t == ptype::kMerchantDutch ||
+	    t == ptype::kFurTrapper)
+		return kTransportCivilian;
+	return kTransportMilitary;
+}
+
+// UnitData::can_ever_transport @46f290: ground units, and ships that carry (not carriers).
+bool unit_can_ever_transport(const Game& g, const Unit& u) {
+	if (u.ptype->domain == 0) return true;
+	(void)g;
+	return u.o_up < 0 && u.ptype->carry != 0 && !type_is(*u.ptype, ptype::kCarrier, false);
+}
+
+// The leader's transport level from LEADER_CAN_TRANSPORT_* (LeaderData::can_transport @6e0c60, as Unit::init reads it).
+int32_t leader_transport_level(const Leader& l) {
+	if (l.flags & leaderflag::kCanTransportCiv) return kTransportCivilian;
+	if (l.flags & leaderflag::kCanTransportMil) return kTransportMilitary;
+	return (l.flags & leaderflag::kCanTransportSct) ? kTransportScout : 0;
+}
+
+// Unit::init's transport part: the unit may board the moment it reaches water when its leader allows its kind.
+// Off until the water leg of a transport path is walked (movement keeps the flag-4 path state across the crossing):
+// with the ability on, land units planned across water stop at the shore. TODO(transports).
+constexpr bool kTransportsEnabled = true;
+
+void unit_init_transport(const Game& g, Unit& u) {
+	if (!kTransportsEnabled) return;
+	const Leader& l = g.leaders[size_t(u.who)];
+	if (unit_transport_type(u) > leader_transport_level(l) || !unit_can_ever_transport(g, u)) return;
+	if (type_is(*u.ptype, ptype::kScout, false) && !(l.options_flags & 2)) return;
+	u.unit_masks |= umask::kCanTransport;
+}
+
+// Leader::check_transport @6bc5f0: TRANSPORT_BONUS and a dock give every unit kind the ability (and all LEADER_CAN_
+// TRANSPORT_* flags); losing it clears them. Leaders with locked transport (scenario flag) keep their file settings.
+void leader_check_transport(Game& g, int32_t who) {
+	if (!kTransportsEnabled) return;
+	Leader& l = g.leaders[size_t(who)];
+	if (l.flags2 & 0x20) return;
+	constexpr int32_t kTransportBonus = 686, kDock = 432;
+	bool on = has_preq(g, who, kTransportBonus);
+	if (on) {
+		int32_t docks = 0;
+		for (int32_t o = kBuildBase; o < g.objects[size_t(who)].build_mark && docks == 0; o++) {
+			const Build* b = g.build(who, o);
+			if (b && b->alive() && (b->flags & objflag::kActive) && type_is(*b->ptype, kDock, false)) docks++;
+		}
+		on = docks != 0;
+	}
+	const uint32_t all = leaderflag::kCanTransportCiv | leaderflag::kCanTransportMil | leaderflag::kCanTransportSct;
+	if (on) {
+		if (leader_transport_level(l) == kTransportCivilian) return;  // already granted
+		l.flags |= all;
+		for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
+			Unit* u = g.unit(who, o);
+			if (!u || !u->alive() || !unit_can_ever_transport(g, *u)) continue;
+			if (!(l.options_flags & 2) && type_is(*u->ptype, ptype::kScout, false)) continue;
+			u->unit_masks |= umask::kCanTransport;
+		}
+	} else if (l.flags & all) {
+		l.flags &= ~all;
+		for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
+			Unit* u = g.unit(who, o);
+			if (u && u->alive()) u->unit_masks &= ~umask::kCanTransport;
+		}
+	}
+}
 bool unit_is_helicopter(const Unit& u) { return u.ptype && (u.ptype->unit_flags & 0x20); }
 
 // Modern infantry: the types the original tests with is(MODERN_INFANTRY) (TODO: confirm the type index; the movement
@@ -359,8 +436,12 @@ void unit_init(Game& g, Unit& u, int32_t who, int32_t type, int32_t o, int32_t x
 		g.leaders[size_t(who)].active++;
 	}
 	if (u.ptype->unit_flags2 & 8) g.leaders[size_t(who)].caras++;
-	// Caravans::init_caravan for non-hero land caravans (economy-spec 6.1); TODO(heroes / supplies / specials).
-	if (who < 8 && !(u.ptype->unit_flags2 & 0x20) && (u.ptype->unit_flags2 & 8) && u.ptype->domain == 0)
+	// Heroes::init_hero for heroes (unit_flags2 0x20; a government hero stamps gov_hero_frame), else
+	// Caravans::init_caravan for land caravans (economy-spec 6.1). TODO(supplies / specials).
+	if (who < 8 && (u.ptype->unit_flags2 & 0x20)) {
+		u.hero = int16_t(heroes_init(g, who, o));
+		if (u.ptype->unit_flags & 0x4000000) g.leaders[size_t(who)].gov_hero_frame = g.frame;
+	} else if (who < 8 && (u.ptype->unit_flags2 & 8) && u.ptype->domain == 0)
 		u.cara = int16_t(caravans_init(g, who, o));
 	u.myhits = u.ptype->hits;
 	u.myarmor = int16_t(u.ptype->armor);  // Unit::update_armor @6054c0 (leader bonuses: TODO, combat-spec 5.1)
@@ -369,6 +450,7 @@ void unit_init(Game& g, Unit& u, int32_t who, int32_t type, int32_t o, int32_t x
 	update_speed(g, u);
 	object_update_seen(g, u, false);
 	if ((g.leaders[size_t(who)].flags & 0xc) != leaderflag::kHuman) u.unit_masks |= umask::kAiControl;
+	unit_init_transport(g, u);
 	g.leaders[size_t(who)].units_built++;
 }
 
@@ -449,7 +531,9 @@ void unit_process(Game& g, Unit& u) {
 	if (u.full) u.full--;
 	if (u.waiting) u.waiting--;
 	if (u.healing) u.healing--;
-	// 2./3./4. TODO(frame-spec 9): decoys, spell casters and mana, aircraft fuel, carried production, process_healing.
+	// 2./3. spell casters: running spells and mana (sim/spells.cpp). TODO(frame-spec 9): decoys, carried production.
+	unit_process_caster(g, u);
+	if (!u.alive()) return;
 	// 4.
 	process_healing(g, u);
 	if (u.on_map()) {
@@ -458,9 +542,14 @@ void unit_process(Game& g, Unit& u) {
 		// 5.
 		if ((g.frame + u.o) % 16 == 0) {
 			u.targeted = int8_t(u.targeted / 4);
-			// TODO(frame-spec 9): process_cloak, attrition every 32 frames, detected marks.
+			// TODO(frame-spec 9): process_cloak, detected marks.
 		}
-		// TODO(frame-spec 9): attrition / supply when u.attrition != 0.
+		// Unit::process: attrition every 32 frames, then a tick of it every `attrition` frames unless supplied.
+		if ((g.frame + u.o) % 32 == 0) unit_process_attrition(g, u);
+		if (u.attrition != 0 && (g.frame + u.o) % u.attrition == 0 && !unit_process_supply(g, u)) {
+			unit_suffer_attrition(g, u);
+			if (!u.alive()) return;
+		}
 		work(g, u);
 		if (!u.alive()) return;
 		const int32_t squad = u.ptype->squad_size;

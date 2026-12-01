@@ -1,0 +1,6 @@
+re/decomp/heal
+Leader::calc_anti_attrition
+Leader::calc_attrition
+LeaderData::get_anti_attrition
+LeaderData::get_attrition
+ScenarioFuncSet::disable_give_attrition

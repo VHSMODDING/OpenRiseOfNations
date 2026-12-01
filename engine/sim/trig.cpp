@@ -11,6 +11,9 @@ struct SineTable {
 	int32_t t[256];
 	SineTable() {
 		for (int i = 0; i < 256; i++) t[i] = int32_t(std::sin(double(i) * 1.570796327 / 255.0) * 65535.0);
+		// sin(1.570796327) is 1 - 2e-20: exactly 1.0 when correctly rounded, but a libm 1 ulp low would truncate to 65534
+		// and desynchronise LAN games between platforms. The other entries sit at least 0.0038 from an integer.
+		t[255] = 65535;
 	}
 };
 const SineTable& sine() {
