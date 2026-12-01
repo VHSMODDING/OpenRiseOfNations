@@ -1295,6 +1295,24 @@ void install_mutation_funcs(ScriptHost& h) {
 		g.leaders[size_t(w)].take_att_disabled = 1;
 		return make_int(1);
 	});
+	def("enable_take_attrition", [&g](NativeCall& c) {  // LeaderData +0x7fc = 0
+		const int32_t w = c.arg_int(0) - 1;
+		if (!live_leader(g, w)) return make_int(-1);
+		g.leaders[size_t(w)].take_att_disabled = 0;
+		return make_int(1);
+	});
+	def("disable_give_attrition", [&g](NativeCall& c) {  // @a02940: LeaderData +0x7f8 = 1
+		const int32_t w = c.arg_int(0) - 1;
+		if (!live_leader(g, w)) return make_int(-1);
+		g.leaders[size_t(w)].give_att_disabled = 1;
+		return make_int(1);
+	});
+	def("enable_give_attrition", [&g](NativeCall& c) {  // LeaderData +0x7f8 = 0
+		const int32_t w = c.arg_int(0) - 1;
+		if (!live_leader(g, w)) return make_int(-1);
+		g.leaders[size_t(w)].give_att_disabled = 0;
+		return make_int(1);
+	});
 	def("set_age_diff_penalty", [&g](NativeCall& c) {  // @a01520: Constants one_age_down .. five_ages_down
 		// The balance table was built from these at load (Balance::type_damage), so like the original this only changes
 		// the constant.

@@ -45,10 +45,12 @@ int32_t worker_stance(const Unit& u) { return unit_stance_type(*u.ptype) == kSta
 
 // UnitData::is_busy @60a370: the current order is a PACK / UNPACK cast, or the unit is entering / leaving a building.
 // TODO(spells, garrison): neither state is simulated, so no unit is busy.
+}  // namespace
 bool unit_is_busy(const Unit& u) {
 	(void)u;
 	return false;
 }
+namespace {
 
 bool is_peasant_type(int32_t t) { return t == ptype::kPeasants || t == ptype::kPeasantsKorean; }
 

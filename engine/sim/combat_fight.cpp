@@ -8,6 +8,10 @@
 #include <cstdlib>
 
 #include "sim/combat_internal.hpp"
+#include "sim/placement.hpp"
+#include "sim/compass.hpp"
+#include "sim/production.hpp"
+#include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
@@ -1183,11 +1187,119 @@ int32_t build_do_attack(Game& g, Build& b) {
 
 // ---------------------------------------------------------------- healing
 
+namespace {
+
+constexpr int32_t kHealFaster1 = 751, kHealFaster3 = 753, kCitrus = 26, kAircraftCarrier = 351, kFishermen = 317;
+
+// LeaderData::get_heal_level @6e12e0: the HEAL_FASTER_1..3 techs owned (0..3).
+int32_t heal_level(const Game& g, int32_t who) {
+	int32_t n = 0;
+	for (int32_t t = kHealFaster1; t <= kHealFaster3; t++) n += has_preq(g, who, t) ? 1 : 0;
+	return n;
+}
+
+// UnitData::has_damage(1): a member of the chain (from the captain down) is damaged.
+bool chain_damaged(const Game& g, const Unit& u) {
+	const Unit* m = &u;
+	for (int guard = 0; m && guard < kUnitLimit; guard++) {
+		if (m->damage != 0) return true;
+		m = m->o_down >= 0 ? g.unit(u.who, m->o_down) : nullptr;
+	}
+	return false;
+}
+
+// Unit::repair_damage(hp, show, conquest) @60de10, the damage part: heals `hp` down the chain (the overflow of one
+// member goes to the next). TODO(combat-spec 7.3): regenerating dead members (find_free + Unit::init with the guys'
+// RNG draws) is not ported.
+void repair_chain(Game& g, Unit& u, int32_t hp) {
+	Unit* m = &u;
+	for (int guard = 0; m && hp > 0 && guard < kUnitLimit; guard++) {
+		const int32_t left = hp - m->damage;
+		if (m->damage != 0) {
+			m->damage = std::min(m->damage, obj_hits(g, *m));
+			m->damage = m->damage > hp ? m->damage - hp : 0;
+			m->damage_frac = 0;
+		}
+		hp = left;
+		m = m->o_down >= 0 ? g.unit(u.who, m->o_down) : nullptr;
+		if (m && !m->alive()) break;
+	}
+}
+
+// The territory owner of the unit's wcoord (WData.who), -1 for none.
+int32_t territory_at(const Game& g, const Unit& u) {
+	const int32_t wx = wcoord_of(u.x), wy = wcoord_of(u.y);
+	if (wx < 0 || wy < 0 || wx >= g.world.xs || wy >= g.world.ys) return -1;
+	return g.world.w(wx, wy).who;
+}
+
+void heal_tick(Game& g, Unit& u, int32_t rate, bool clear_aztec) {
+	repair_chain(g, u, 1);
+	if (clear_aztec && u.o_up < 0) u.unit_masks &= ~umask::kAztecDamage;
+	u.healing = int16_t(std::max<int32_t>(rate, u.healing));
+}
+
+}  // namespace
+
 void process_healing(Game& g, Unit& u) {
-	// Unit::process_healing @5e0670. TODO(combat-spec 7.2): garrison healing (garrisons are not built yet), citrus
-	// ships, carriers, generals, Iroquois, supply wagons and civilian healing all need leader / territory state;
-	// nothing heals yet.
-	(void)g, (void)u;
+	// Unit::process_healing @5e0670 (re/decomp/heal). Captains only, never aircraft, only when damaged.
+	if (u.o_up >= 0 || !u.ptype || u.ptype->domain == 2 || !chain_damaged(g, u)) return;
+	const int32_t who = u.who, phase = int32_t(u.o) + g.frame;
+	auto every = [&](int32_t rate) { return rate != 0 && phase % rate == 0; };
+	if (!u.on_map()) {
+		// Garrisoned in a building: unit_heal_rate[heal level], faster in a Red Fort (or with its wonder), ships in docks.
+		int32_t cw = -1, co = u.inside_up, cwho = u.inside_up_who;
+		for (int guard = 0; guard < 64 && co >= 0; guard++) {  // ObjectData::get_inside: the outermost container
+			const Object* ob = g.object(cwho, co);
+			if (!ob || !ob->is_unit) break;
+			const Unit& cu = static_cast<const Unit&>(*ob);
+			if (cu.inside_up < 0) break;
+			co = cu.inside_up, cwho = cu.inside_up_who;
+		}
+		(void)cw;
+		const Object* cont = co >= 0 ? g.object(cwho, co) : nullptr;
+		if (!cont || cont->is_unit) return;
+		const Build& b = static_cast<const Build&>(*cont);
+		static const int off = constant_offset("unit_heal_rate");
+		int32_t rate = off >= 0 ? g.rules->constants.at(uint32_t(off) + 4 * uint32_t(heal_level(g, who))) : 0;
+		if (b.type == 534 || has_wonder(g, who, 534)) rate = rate * 100 / (RON_K(g, "red_fort_heal") + 100);  // RED_FORT
+		if (u.ptype->domain == 1 && type_is(*b.ptype, 432, false)) rate = (2 * rate + 2) / 3;               // DOCK
+		rate = std::max(rate, 1);
+		if (phase % rate != 0) return;
+		const bool trains_it = u.ptype->where >= 0 && type_is(*b.ptype, u.ptype->where, false);
+		if (!trains_it && !(b.flags & objflag::kCity) && !type_is(*b.ptype, 443, false) && !type_is(*b.ptype, 439, false)) return;
+		heal_tick(g, u, rate, true);
+		return;
+	}
+	if (u.ptype->domain == 1) {
+		// Ships: Citrus heals the fleet, aircraft carriers heal themselves, both at unit_heal_rate[0].
+		const int32_t rate = RON_K(g, "unit_heal_rate");
+		if ((u.ptype->unit_flags & 0x10) == 0 && has_rare(g, who, kCitrus) && every(rate)) heal_tick(g, u, rate, false);  // UnitTypeData +0x2b4
+		if (u.type == kAircraftCarrier && every(rate)) heal_tick(g, u, rate, false);
+		return;
+	}
+	if (u.ptype->unit_flags2 & 0x40) return;  // UnitData::is_supply (UnitTypeData +0x2b8): supply wagons heal others
+	// TODO(combat-spec 7.2): supply wagons (Supplies::find_supply), Antipater / Wellington, the CTW hero and the
+	// government patriots (has_general) once supplies and generals exist.
+	if (has_tribe_bonus(g, who, 0x12) && (u.unit_masks & umask::kBlowCover) == 0 && !unit_is_moving(u) && u.ptype->domain == 0) {
+		// Iroquois: idle ground units in allied territory.
+		static const int off = constant_offset("iroquois_heal_rate");
+		const int32_t rate = off >= 0 ? g.rules->constants.at(uint32_t(off) + 4 * uint32_t(heal_level(g, who))) : 0;
+		const int32_t t = territory_at(g, u);
+		if (every(rate) && t >= 0 && is_ally(g, who, t)) heal_tick(g, u, rate, true);
+	}
+	// Civilians (workers, caravans, merchants, fishermen) in allied territory or at sea.
+	const int32_t civ = RON_K(g, "civilian_heal_rate");
+	if (every(civ) && (u.unit_masks2 & umask2::kUnderAttack) == 0) {
+		const int32_t ty = u.type;
+		const bool civilian = combat_detail::is_worker_type(ty) || ty == ptype::kCara || unit_is_merchant(u) || ty == kFishermen;
+		if (!civilian) return;
+		const int32_t t = territory_at(g, u);
+		if (u.ptype->domain == 1 || (t >= 0 && is_ally(g, who, t))) {
+			repair_chain(g, u, 1);
+			u.healing = int16_t(std::max<int32_t>(civ, u.healing));
+		}
+	}
 }
 
 }  // namespace ron::sim

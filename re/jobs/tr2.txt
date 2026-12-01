@@ -1,0 +1,6 @@
+re/decomp/transport
+Leader::check_transport
+LeaderData::can_transport
+LeaderData::locked_transport
+GroupData::can_transport
+CommandPackage::process_set_transport

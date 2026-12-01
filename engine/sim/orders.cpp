@@ -2,6 +2,10 @@
 // The original's OrderList is a circular list whose execution order is head_node->prev first; here it is a deque in
 // execution order (front() = current order). QUEUE_FIRST is push_front, every other add is push_back.
 #include "sim/orders.hpp"
+#include "sim/patrol.hpp"
+#include "sim/spells.hpp"
+#include "sim/air.hpp"
+#include "sim/garrison.hpp"
 #include "sim/production.hpp"
 
 #include "sim/combat.hpp"
@@ -417,6 +421,14 @@ int32_t do_job(Game& g, Unit& u, OrderType t, Order* o) {
 		return do_build(g, u, *o);  // Unit::do_build @5eebf0 (production-spec 4.1)
 	case kRepair:
 		return do_repair(g, u, *o);  // Unit::do_repair @5ee420 (4.8)
+	case kGarrison:
+		return do_garrison(g, u, *o);  // Unit::do_garrison @5e6b80 (sim/garrison.cpp)
+	case kCastSpell:
+		return do_cast(g, u, *o);  // Unit::do_cast @5ebfe0 (sim/spells.cpp)
+	case kGroupPatrol:
+		return do_patrol(g, u, *o);  // Unit::do_patrol @5f1910 (sim/patrol.cpp)
+	case kAirPatrol: case kStrafe:
+		return do_air_order(g, u, *o);  // sim/air.cpp
 	case kSpecialAnim:
 		// Unit::do_spec_anim: the walk-out order of Unit::come_out is killed in the call that adds it; any other
 		// (none created yet) ends at once too. TODO(anims): timed special animations.
@@ -435,6 +447,10 @@ int32_t do_job(Game& g, Unit& u, OrderType t, Order* o) {
 
 void do_idle(Game& g, Unit& u) {
 	// @60dcd0
+	if (unit_is_plane(u) && u.ptype->mana > 0 && u.who != kGaiaWho) {
+		air_idle(g, u);  // airborne planes without orders head home (sim/air.cpp)
+		return;
+	}
 	const bool march = (u.unit_masks2 & 0x8000) != 0;
 	if (march) u.unit_masks2 &= ~0x8000u;
 	// TODO: heroes keep an ATTACK2 pose (UnitAnimCat of guy 0's animation).

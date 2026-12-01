@@ -71,7 +71,7 @@ constexpr int32_t kAll = 0, kFriendly = 1, kPeace = 2, kEnemy = 3, kAllied = 4, 
 }
 namespace filter {  // FilterIndex
 constexpr int32_t kAll = 0, kType = 1, kBaseType = 2, kNotMe = 3, kNotUnderAttack = 8, kCombat = 9, kTarget = 11,
-                  kNotBusy = 12, kDomain = 13, kNotDomain = 14;
+                  kNotBusy = 12, kDomain = 13, kNotDomain = 14, kCanGarrison = 21;
 }
 bool ai_has_market(const Game& g, int32_t who);  // LeaderData::has_market @6d5410
 // ObjectsData::find_city @65ba90 (any leader passing the search relation; 0x200 = same region).

@@ -12,9 +12,11 @@
 #include <algorithm>
 
 #include "sim/game.hpp"
+#include "sim/heroes.hpp"
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
+#include "sim/patrol.hpp"
 #include "sim/search.hpp"
 #include "sim/trig.hpp"
 
@@ -174,11 +176,6 @@ int32_t get_form_mod_option(Game& g, const Group& gr) {
 
 // ---- systems the group code calls that are not simulated yet
 
-// ObjectData::has_general @646b00: a hero (general) in range giving `mask`. TODO(heroes): no heroes yet.
-int32_t has_general(Game& g, const Unit& u, int32_t mask, int32_t p) {
-	(void)g, (void)u, (void)mask, (void)p;
-	return -1;
-}
 // Objects::add_flock @65c0e0 (a flock of animals near a forest wcoord). TODO(gaia, movement-spec 15.8): it is rate
 // limited per leader (frame >= leader+0x7b8 + 225), then draws game_random (2 + per animal) and creates gaia units;
 // not ported, so a group move that ends on a forest edge consumes only do_group_move's own draw.
@@ -829,9 +826,12 @@ void group_finish_insert(Game& g, Group& gr, std::vector<Order>& saved) {
 			// 🟡 re-issued as a QUEUE_LAST group attack on the same target (mandatory as saved).
 			group_action_attack(g, gr, o.ox, o.whom, o.mandatory, kQueueLast, 0);
 			break;
+		case kGroupPatrol:
+			group_redo_patrol_order(g, gr, o);  // sim/patrol.cpp
+			break;
 		default:
 			// TODO(orders-spec 2.1): BUILD_AT/REPAIR (action_swarm_around), GATHER, BOARD_SHIP, FOLLOW, GUARD,
-			// CAST_SPELL, TRADE_ROUTE, GROUP_PATROL (redo_patrol_order), ATTACK_GROUND, GARRISON: those group actions
+			// CAST_SPELL, TRADE_ROUTE, ATTACK_GROUND, GARRISON: those group actions
 			// are not ported (and their orders are not created yet).
 			break;
 		}

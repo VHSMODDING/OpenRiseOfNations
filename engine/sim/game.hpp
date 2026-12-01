@@ -127,7 +127,8 @@ struct Leader {
 	        forts_built = 0, defense = 0;
 	std::array<int32_t, 6> gather_slots{}, gather_slots_high{};  // +0x8a4 / +0x8d4
 	int32_t attrition_stamp3 = 0, disable_building_attrition = 0, repair_stamp = 0;
-	int32_t take_att_disabled = 0;  // +0x7fc (disable_take_attrition; read by unit attrition, TODO(frame-spec 9))
+	int32_t give_att_disabled = 0;  // +0x7f8 (disable_give_attrition: this leader's territory causes no attrition)
+	int32_t take_att_disabled = 0;  // +0x7fc (disable_take_attrition: this leader's units take no attrition)
 	int32_t neutral_attrition = 0;  // +0x800 (set_neutral_attrition; attrition in neutral territory)
 	int32_t nukes_used = 0, nukes_launched = 0, missiles_used = 0;
 	int32_t handicap = 0, difficulty = 0;  // +0x4c / +0x50 (scenario file values; difficulty = multi_diff)
@@ -176,6 +177,7 @@ struct Leader {
 	// Records of this leader (OilWells / Caravans lists, economy-spec 6.1, 7.4): slot -> object o (-1 free).
 	std::vector<int16_t> oil_wells;  // OilWell.o per slot; the mark is the vector size
 	int32_t caravan_mark = 0;
+	int32_t hero_mark = 0;  // +0x420: Heroes list high-water mark (sim/heroes.hpp)
 
 	// ---- the computer opponent (docs/ai-spec.md; sim/ai.hpp). Census fields shared with production / economy
 	// (active, control, pop, peasants, scholars, scouts, caras, defense, reg_cities, gather_slots ...) are above.
@@ -378,6 +380,19 @@ struct CaravanRec {
 	int8_t who = -1;
 };
 
+// An active spell on a caster (ActiveSpell, 12 bytes; Caster's Array<ActiveSpell>): type, start frame, end frame.
+struct ActiveSpell {
+	int32_t type = -1, start = 0, frame = 0;
+};
+// A hero's record (Hero = Caster + HeroData, 0x30; heroes-spec 1): the unit o, its leader, the in-use flag (+0x28 bit 1)
+// and the spells running on it.
+struct HeroRec {
+	int16_t hero = -1, o = -1;  // +0x24 slot, +0x26 unit
+	uint8_t flags = 0;          // +0x28: 1 in use
+	int8_t who = -1;            // +0x29
+	std::vector<ActiveSpell> spells;
+};
+
 // Terrain heights for z (TerrainOut height grid, (4xs+1) x (4ys+1) floats).
 struct Heights {
 	int32_t vxs = 0, vys = 0;
@@ -492,6 +507,7 @@ public:
 	// ScenarioFuncSet::init sets it).
 	bool buildings_gather = true;
 	std::array<std::vector<CaravanRec>, 8> caravans{};  // caravans.lists[who]
+	std::array<std::vector<HeroRec>, 8> heroes{};       // heroes.lists[who] (sim/heroes.hpp)
 	int32_t queue_fail = 0;             // BuildData::queue_fail (static, walked)
 	int32_t check_borders_budget = 0;   // GameDaemon.borders (per-frame territory budget counter)
 	int32_t armageddon = 0;             // Game.armageddon (nukes left before Armageddon; ARMAGEDDON_BONUS -2)
@@ -574,6 +590,13 @@ void objects_inc_time(Game& g);
 void unit_process(Game& g, Unit& u);
 // Types: ObjectTypeData::is (non-strict / strict) on a unit.
 bool unit_is(const Game& g, const Unit& u, int32_t t, bool strict = false);
+// Transports (objects.cpp): TransportType, the leader level, and Leader::check_transport.
+constexpr int32_t kTransportScout = 1, kTransportMilitary = 2, kTransportCivilian = 3;
+int32_t unit_transport_type(const Unit& u);
+bool unit_can_ever_transport(const Game& g, const Unit& u);
+int32_t leader_transport_level(const Leader& l);
+void unit_init_transport(const Game& g, Unit& u);
+void leader_check_transport(Game& g, int32_t who);
 // UnitData::can_transport @0046f960
 bool unit_can_transport(const Unit& u);
 // UnitData::invalid_loc @607c30 for this unit (builds the passability Mover: top path flag 4 forces transp).
