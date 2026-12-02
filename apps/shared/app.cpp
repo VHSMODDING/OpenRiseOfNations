@@ -118,6 +118,16 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			std::sscanf(spec.c_str(), "%d:%d:%d", &t.option, &t.menu, &t.type);
 			if (at != std::string::npos) t.frame = std::atoi(spec.c_str() + at + 1);
 			o.options.push_back(t);
+		} else if (a == "--load" && more) {
+			o.load = argv[++i];
+		} else if (a == "--save" && more) {
+			// PATH@FRAME: write a save after the frame's inputs (frame 0 by default)
+			const std::string spec = argv[++i];
+			AppOptions::Save t;
+			const size_t at = spec.rfind('@');
+			t.path = spec.substr(0, at);
+			if (at != std::string::npos) t.frame = std::atoi(spec.c_str() + at + 1);
+			o.saves.push_back(t);
 		} else if (a == "--stock" && more) {
 			o.stock = std::atoi(argv[++i]);
 		} else if (a == "--tech" && more) {
@@ -161,7 +171,7 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			o.bloom = false;
 		} else if (a == "--menu") {
 			o.menu = true;
-			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup"};
+			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load"};
 			for (const char* s : screens) {
 				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
 			}
@@ -219,11 +229,25 @@ bool App::resolve_game_dir(const AppOptions& o) {
 
 // The scenario with every option applied: static extras, the selection / card / placement state, then the scripted
 // inputs frame by frame for `frames` simulation frames (headless checks; the window opens after them).
-std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o, bool headless, std::string* err) {
+std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless, std::string* err) {
+	AppOptions o = o_in;
+	savegame::Save save;
+	const bool resume = !o.load.empty();
+	if (resume) {  // --load FILE: the save's game, then its commands
+		if (!savegame::read(o.load, save, err)) return nullptr;
+		g_setup = save.setup;
+		o.scenario = save.setup.scenario, o.seed = save.setup.seed, o.difficulty = save.setup.difficulty;
+	}
 	g_difficulty = o.difficulty;
 	auto r = std::make_unique<MapRenderer>();
 	r->host = headless ? nullptr : shell_;
 	if (!r->init(dir_, o.scenario, o.simulate, o.seed, err)) return nullptr;
+	if (resume) {
+		std::string w;
+		r->resumeFrom(save, &w);
+		if (!w.empty()) std::fprintf(stderr, "load: %s\n", w.c_str());
+		std::printf("load: resumed %s at frame %d\n", save.title.c_str(), save.frame);
+	}
 	if (o.zoom >= 0) r->_zoom = o.zoom;
 	if (o.at_x >= 0) r->lookAtX_y(o.at_x, o.at_y);
 	r->_bloom = o.bloom;
@@ -291,8 +315,15 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o, bool headless, s
 		for (const AppOptions::Zoom& t : o.zooms) {
 			if (t.frame == f) r->_zoom = t.level;
 		}
+		for (const AppOptions::Save& sv : o.saves) {
+			if (sv.frame != f) continue;
+			std::string e;
+			if (r->saveGame(sv.path, &e)) std::printf("save: wrote %s at frame %d\n", sv.path.c_str(), r->simFrame());
+			else std::fprintf(stderr, "save: %s\n", e.c_str());
+		}
 		if (f < o.frames) r->stepSimulation(1);
 	}
+	if (resume || !o.saves.empty()) std::printf("state checksum at frame %d: %08x\n", r->simFrame(), r->stateChecksum());
 	if (o.hover_x >= 0) r->hoverNow(o.hover_x, o.hover_y);
 	if (o.select_all) r->selectAll();
 	r->onExit = [this](bool q) {
@@ -384,7 +415,12 @@ float App::uiScale() {
 	return w.width > 0 ? float(d.width / w.width) : 1.0f;
 }
 
-void App::startGame(const std::string& scenario, int difficulty, uint32_t seed) {
+void App::frontEndLoad(const std::string& path) {
+	g_lan.reset();
+	startGame({}, -1, 0, path);  // makeGame takes the scenario, seed, difficulty and setup from the save
+}
+
+void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load) {
 	if (menu_) {
 		menu_->setBusy("Loading…");
 		drawFrame();
@@ -393,13 +429,14 @@ void App::startGame(const std::string& scenario, int difficulty, uint32_t seed) 
 	o.scenario = scenario;
 	o.difficulty = difficulty;
 	o.seed = seed;
+	o.load = load;
 	std::string err;
 	auto r = makeGame(o, false, &err);
 	if (!r) {
 		g_lan.reset();
 		if (menu_) {
 			menu_->setBusy(nullptr);
-			menu_->showError("Could not load the scenario: " + err);
+			menu_->showError((load.empty() ? "Could not load the scenario: " : "Could not load the saved game: ") + err);
 		}
 		return;
 	}

@@ -1,6 +1,8 @@
 #define _USE_MATH_DEFINES
 // The in-game view of the SDL2 / OpenGL front end: the port of apps/map-mac/main.mm's MapRenderer.
 #include "game.hpp"
+
+#include <ctime>
 #include "assets/strings.hpp"
 #include "sim/economy.hpp"
 #include "../shared/command_card.hpp"
@@ -419,6 +421,7 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 	_hud.set_mini_lib_open(prefs::get_int("MiniLibraryOpen", 1) != 0);
 	_gmHover = _gmPress = -1, _overMs = -1;
 	_simSeed = seed;
+	_scenarioArg = scenarioPath;
 	_zoom = 5;
 	_bloom = true;
 	_landState = land_state();
@@ -2542,7 +2545,8 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 
 std::vector<std::string> MapRenderer::gameMenuItems() {
 	if (_gameMenu == 2) return {"Return to Main Menu", "Keep Watching", "Quit"};
-	return {"Resume Game", "Return to Main Menu", "Quit"};
+	if (g_lan) return {"Resume Game", "Return to Main Menu", "Quit"};
+	return {"Resume Game", "Save Game", "Return to Main Menu", "Quit"};
 }
 
 void MapRenderer::openGameMenu(int kind) {
@@ -2615,7 +2619,20 @@ void MapRenderer::gameMenuChoose(int i) {
 	const std::string& it = items[size_t(i)];
 	_gameMenu = 0;
 	_lastFrame = 0;  // no catch-up after the pause
-	if (it == "Return to Main Menu" && onExit) onExit(false);
+	if (it == "Save Game") {
+		// The saves folder, named after the scenario and the wall-clock time.
+		std::time_t now = std::time(nullptr);
+		char stamp[32];
+		std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H.%M.%S", std::localtime(&now));
+		std::string name = _scenarioArg;
+		if (const size_t k = name.find_last_of("/\\:"); k != std::string::npos) name = name.substr(k + 1);
+		if (const size_t k = name.rfind('.'); k != std::string::npos) name = name.substr(0, k);
+		const std::string path = savegame::folder() + "/" + name + " " + stamp + ".ronsave";
+		std::string e;
+		const bool ok = saveGame(path, &e);
+		if (_sviewOn) _sview.game_message(ok ? "Game saved." : "The game could not be saved: " + e, ok ? 0xFFFFFFFF : 0xFFFF0000, scriptEnv());
+		std::printf("save: %s\n", ok ? path.c_str() : e.c_str());
+	} else if (it == "Return to Main Menu" && onExit) onExit(false);
 	else if (it == "Quit") {
 		if (onExit) onExit(true);
 		else std::exit(0);
@@ -3713,6 +3730,64 @@ void MapRenderer::messageExtras(uint32_t color, const scriptview::Env& env, cons
 	if (_headless && !_msgSound.empty()) std::printf("frame %d: sound %s\n", _game->frame, _msgSound.c_str());
 }
 
+bool MapRenderer::saveGame(const std::string& path, std::string* error) {
+	if (!_game || g_lan) {
+		if (error) *error = g_lan ? "LAN games cannot be saved" : "no game";
+		return false;
+	}
+	savegame::Save s;
+	s.setup = g_setup;
+	s.setup.scenario = _scenarioArg;
+	s.setup.seed = _simSeed;
+	s.setup.difficulty = g_difficulty;
+	s.local_play = localPlayer();
+	s.frame = _game->frame;
+	s.commands = _cm.recorded;
+	s.popups = _popupLog;
+	std::string name = _scenarioArg;
+	if (const size_t k = name.find_last_of("/\\"); k != std::string::npos) name = name.substr(k + 1);
+	if (const size_t k = name.rfind('.'); k != std::string::npos && name.rfind("random:", 0) != 0) name = name.substr(0, k);
+	const int secs = s.frame / 15;
+	char t[64];
+	std::snprintf(t, sizeof t, " (%d:%02d:%02d)", secs / 3600, secs / 60 % 60, secs % 60);
+	s.title = name + t;
+	return savegame::write(path, s, error);
+}
+
+// Executes the save's commands and popup answers frame by frame as stepSimulation would (commands of frame f, then
+// Game::do_frame), without presentation, then drops the messages and script events of the replayed frames.
+// TODO(saves): scripts that read the interface (ScriptInput: selection, cursor, panels; tutorials) see the idle
+// interface while resuming, so such games may resume differently.
+bool MapRenderer::resumeFrom(const savegame::Save& s, std::string* error) {
+	if (!_game) {
+		if (error) *error = "no game";
+		return false;
+	}
+	_game->local_play = s.local_play;
+	_replayPopups = s.popups, _replayPopupNext = 0;
+	_replaying = true;
+	size_t k = 0;
+	const size_t n = s.commands.size();
+	auto run_cmds = [&]() {
+		while (k < n && s.commands[k].frame <= _game->frame) _cm.replay(*_game, s.commands[k++]);
+	};
+	while (_game->frame < s.frame) {
+		run_cmds();
+		fillScriptInput();
+		_game->do_frame();
+	}
+	run_cmds();
+	_replaying = false;
+	_gameEventsSeen = _game->events.size();
+	if (const ron::sim::ScriptPresentation* p = pres()) _sview.skip_events(*p);
+	_curView = ron::sim::make_view(*_game);
+	_prevView = _curView;
+	indexPrevView();
+	syncSimBuildings();
+	if (k != n && error) *error = "some commands were after the saved frame";
+	return true;
+}
+
 // After each Game::do_frame: the presentation queue, the local game-over, and --script-log output.
 void MapRenderer::consumeScript() {
 	if (!_game) return;
@@ -3835,6 +3910,17 @@ void MapRenderer::cameraStep(double dtMs) {
 // popup_dialog / popup_choice: in a window, a nested event loop draws the popup and waits for a button (the script is
 // suspended inside Game::do_frame, as in BasePop::exec); headless runs answer button 0.
 int MapRenderer::runPopup(const ron::sim::ScriptEvent& e) {
+	if (_replaying) {  // resuming a save: the recorded answer, in order
+		const int b = _replayPopupNext < _replayPopups.size() ? _replayPopups[_replayPopupNext++].button : 0;
+		_popupLog.push_back({_game ? _game->frame : 0, b});
+		return b;
+	}
+	const int b = runPopupLive(e);
+	_popupLog.push_back({_game ? _game->frame : 0, b});
+	return b;
+}
+
+int MapRenderer::runPopupLive(const ron::sim::ScriptEvent& e) {
 	std::printf("script popup: \"%s\"\n", e.text.c_str());
 	if (_headless && _sviewOn && getenv("RON_POPUP_KEEP")) _sview.open_popup(e);  // snapshot check of the popup's look
 	if (!_sviewOn || _headless || !host || !g_pump_frame) return 0;

@@ -60,6 +60,12 @@ struct AppOptions {
 		int frame = 0;
 	};
 	std::vector<At> cursors, looks;
+	std::string load;  // --load FILE: resume a saved game (its scenario, seed, difficulty and setup replace the others)
+	struct Save {
+		std::string path;
+		int frame = 0;
+	};
+	std::vector<Save> saves;  // --save PATH@F
 	int32_t stock = -1;          // --stock N: the local player's goods set to N before the first frame
 	std::vector<int32_t> techs;  // --tech T: the local player gains tech T before the first frame
 	std::vector<At> clicks;  // --click X,Y@F: a left click at UI pixels (x, y) before frame F
@@ -135,7 +141,8 @@ public:
 
 private:
 	bool showMenu(const std::string& screen);
-	void startGame(const std::string& scenario, int difficulty, uint32_t seed);
+	void startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load = {});
+	void frontEndLoad(const std::string& path) override;
 	void apply_mods();
 	float uiScale();
 	void drawFrame();

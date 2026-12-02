@@ -576,7 +576,7 @@ bool CommandManager::issue_leader_options(int32_t peasants, int32_t peasants_wai
 
 void CommandManager::execute(Game& g, int32_t seat, const std::vector<Command>& cmds) {
 	for (const Command& c : cmds) {
-		recorded.push_back({g.frame, c});
+		recorded.push_back({g.frame, c, seat, seat});
 		package_.process(g, c, seat, seat);
 	}
 }
@@ -588,10 +588,15 @@ void CommandManager::process_turn(Game& g) {
 		return;
 	}
 	for (const Command& c : local_) {
-		recorded.push_back({g.frame, c});
+		recorded.push_back({g.frame, c, play, play_who});
 		package_.process(g, c, play, play_who);
 	}
 	local_.clear();
+}
+
+void CommandManager::replay(Game& g, const Record& r) {
+	recorded.push_back({g.frame, r.cmd, r.play, r.play_who});
+	package_.process(g, r.cmd, r.play, r.play_who);
 }
 
 }  // namespace ron::sim
