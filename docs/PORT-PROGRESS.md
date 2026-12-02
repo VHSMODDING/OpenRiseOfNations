@@ -164,7 +164,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Mode HUD réduit (streamlined).
    - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
    - Infobulles sur les objets de la carte, les panneaux et la minicarte ; raccourcis clavier, texte help.xml.
-   - Diplomatie : fenêtre principale faite (diplo.cpp) ; restent la négociation (IFaceDiploNeg), le chat et le popup de confirmation de guerre. Statistiques, chat.
+   - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp) ; restent le chat, le popup de confirmation
+     de guerre, le résumé détaillé (draw_summary) et les ressources réellement échangeables. Statistiques, chat.
 2. **Carte de commandes** : ADVANCE, GUARD, ATTACK_GROUND, TRANSPORT, DISEMBARK ; ajout de points de patrouille
    (QUEUE_LAST) ; curseur de patrouille.
 3. **Héros** : leurres, sorts ciblés (espions), STOP_SPELL, auras d'armure / attaque / soins, apparition et
@@ -339,3 +340,11 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   puis relance le lockstep (`Lan::begin`). `savegame::parse / read_file`. `ron-lan-sim` : `--save FILE`,
   `--load FILE`, ordres de test dérivés de l'image (reprenables). Test : 1200 images d'affilée et 600 + sauvegarde +
   reprise + 600 donnent le même état (`1ef3529e`), hôte et client synchronisés. Exe Windows compilé.
+- 2026-12-02 : fenêtre de négociation IFaceDiploNeg (DIPLOWIN/NEGOTIATE, `drawDiploNeg`), ouverte par le bouton
+  contact d'un leader rencontré : Demand / Offer par ressource (100, Maj 500, Alt tout le stock ou 1000 :
+  on_button_clicked @00804320), stock et montants en jeu, cases Peace / Ally (proposer ou retirer le traité :
+  on_check_clicked @00803bd0), attaques communes (nouveau verbe PROPOSE_ATTACK 45 -> `leader_action_attack`), bouton
+  statut (déclarer), résumé simplifié, boutons accept / clear avec les libellés d'update_visibility @00804890
+  (PROPOSE, SEND GIFT, DEMAND TRIBUTE, ACCEPT / REJECT, PAY TRIBUTE / REFUSE, CANCEL PROPOSAL / DEMAND), Back, Close.
+  Correctif : le bit 2 des leaders signifie « en vie » (va), pas « éliminé ». Bornes sur `whom` dans les traitements
+  TREATY / DECLARE / CLEAR_ALL. Test : `RON_DIPLO_WHOM=n ... --diplo`. Capture vérifiée, exe Windows compilé.

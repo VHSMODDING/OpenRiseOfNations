@@ -3164,7 +3164,7 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 		int who = -1;
 		const int i = diploAt(p, &who), pressed = _diploPress;
 		_diploPress = -1;
-		if (!right && i >= 0 && i == pressed) diploClick(i, who);
+		if (!right && i >= 0 && i == pressed) diploClick(i, who, m);
 		return;
 	}
 	if (_sviewOn && (_sview.modal()) && modalMouse_up(p, true)) return;
