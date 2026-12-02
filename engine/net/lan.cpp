@@ -314,6 +314,59 @@ void Lan::poll() {
 	}
 }
 
+void encode_setup(const Setup& s, std::vector<uint8_t>& b) {
+	W w{b};
+	w.str(s.scenario);
+	w.u32(s.seed);
+	w.i32(s.difficulty);
+	w.i32(s.delay);
+	w.u32(uint32_t(s.seats.size()));
+	for (int32_t seat : s.seats) w.i32(seat);
+	{
+		const Setup::Options& o = s.options;
+		for (int32_t v : {o.resources, o.tech_cost, o.reveal, o.pop_limit, o.rush, o.start_age, o.end_age, o.elimination, o.victory, o.wonderwin, o.popwin}) w.i32(v);
+	}
+	w.str(s.mods);
+	w.u32(uint32_t(s.players.size()));
+	for (const Setup::Player& pl : s.players) {
+		for (int32_t v : {pl.who, pl.peer, pl.tribe, pl.team, pl.difficulty, pl.color}) w.i32(v);
+	}
+	w.u32(uint32_t(s.resume.size()));
+	b.insert(b.end(), s.resume.begin(), s.resume.end());
+}
+
+size_t decode_setup(const uint8_t* p, size_t n, Setup& out) {
+	R r{p, n};
+	Setup s;
+	s.scenario = r.str();
+	s.seed = r.u32();
+	s.difficulty = r.i32();
+	s.delay = r.i32();
+	const uint32_t k = r.u32();
+	for (uint32_t i = 0; i < k && r.ok && i < 8; i++) s.seats.push_back(r.i32());
+	{
+		Setup::Options& o = s.options;
+		for (int32_t* v : {&o.resources, &o.tech_cost, &o.reveal, &o.pop_limit, &o.rush, &o.start_age, &o.end_age, &o.elimination, &o.victory, &o.wonderwin, &o.popwin}) *v = r.i32();
+	}
+	s.mods = r.str();
+	const uint32_t np = r.u32();
+	for (uint32_t i = 0; i < np && r.ok && i < 16; i++) {
+		Setup::Player pl;
+		for (int32_t* v : {&pl.who, &pl.peer, &pl.tribe, &pl.team, &pl.difficulty, &pl.color}) *v = r.i32();
+		s.players.push_back(pl);
+	}
+	if (!r.ok) return 0;
+	// The resume blob (older save files end before it).
+	if (r.i + 4 <= n) {
+		const uint32_t len = r.u32();
+		if (r.i + len > n) return 0;
+		s.resume.assign(p + r.i, p + r.i + len);
+		r.i += len;
+	}
+	out = std::move(s);
+	return r.i;
+}
+
 void Lan::start(const Setup& s) {
 	setup_ = s;
 	setup_.mods = mods::fingerprint();
@@ -327,21 +380,7 @@ void Lan::start(const Setup& s) {
 		W w{b};
 		w.u32(kProtocol);
 		w.i32(c.index);
-		w.str(s.scenario);
-		w.u32(s.seed);
-		w.i32(s.difficulty);
-		w.i32(s.delay);
-		w.u32(uint32_t(s.seats.size()));
-		for (int32_t seat : s.seats) w.i32(seat);
-		{
-			const Setup::Options& o = s.options;
-			for (int32_t v : {o.resources, o.tech_cost, o.reveal, o.pop_limit, o.rush, o.start_age, o.end_age, o.elimination, o.victory, o.wonderwin, o.popwin}) w.i32(v);
-		}
-		w.str(setup_.mods);
-		w.u32(uint32_t(s.players.size()));
-		for (const Setup::Player& pl : s.players) {
-			for (int32_t v : {pl.who, pl.peer, pl.tribe, pl.team, pl.difficulty, pl.color}) w.i32(v);
-		}
+		encode_setup(setup_, b);
 		send_msg(c, kWelcome, b);
 		flush(c);
 	}
@@ -359,30 +398,17 @@ void Lan::handle(Conn& c, uint8_t type, const uint8_t* p, size_t n) {
 				return;
 			}
 			index_ = r.i32();
-			setup_.scenario = r.str();
-			setup_.seed = r.u32();
-			setup_.difficulty = r.i32();
-			setup_.delay = r.i32();
-			const uint32_t k = r.u32();
-			setup_.seats.clear();
-			for (uint32_t i = 0; i < k && r.ok && i < 8; i++) setup_.seats.push_back(r.i32());
-			{
-				Setup::Options& o = setup_.options;
-				for (int32_t* v : {&o.resources, &o.tech_cost, &o.reveal, &o.pop_limit, &o.rush, &o.start_age, &o.end_age, &o.elimination, &o.victory, &o.wonderwin, &o.popwin}) *v = r.i32();
+			const size_t used = decode_setup(r.p + r.i, r.n - r.i, setup_);
+			if (!used) {
+				fail("bad game setup from the host");
+				return;
 			}
-			setup_.mods = r.str();
-			if (r.ok && setup_.mods != mods::fingerprint()) {
+			if (setup_.mods != mods::fingerprint()) {
 				fail("the host plays with other mods (" + setup_.mods.substr(0, setup_.mods.find('#')) + "); enable the same mods");
 				return;
 			}
-			const uint32_t np = r.u32();
-			setup_.players.clear();
-			for (uint32_t i = 0; i < np && r.ok && i < 16; i++) {
-				Setup::Player pl;
-				for (int32_t* v : {&pl.who, &pl.peer, &pl.tribe, &pl.team, &pl.difficulty, &pl.color}) *v = r.i32();
-				setup_.players.push_back(pl);
-			}
-			have_setup_ = r.ok;
+			r.i += used;
+			have_setup_ = true;
 			break;
 		}
 		case kCmds: {  // host: a client's packet

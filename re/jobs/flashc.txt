@@ -1,0 +1,2 @@
+re/decomp/ui-infra/flash_callers.txt
+Console::flash_resource

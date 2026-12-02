@@ -1,4 +1,5 @@
 #include "sim/commands.hpp"
+#include "sim/ai.hpp"
 #include "sim/alarm.hpp"
 #include "sim/patrol.hpp"
 
@@ -179,6 +180,18 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		return;
 	case Verb::DemandTribute:
 		action_offer(g, c.who, c.whom, c.good, -c.amount);  // process_demand_tribute @946c50
+		return;
+	case Verb::Treaty:
+		if (c.who >= 0 && c.who < 8 && c.whom >= 0 && c.whom < 8) leader_action_treaty(g, c.who, c.whom, c.good);  // process_treaty @9473c0
+		return;
+	case Verb::Declare:
+		if (c.who >= 0 && c.who < 8 && c.whom >= 0 && c.whom < 8) leader_action_declare(g, c.who, c.whom, c.good, 0, 0);  // process_declare @9472b0
+		return;
+	case Verb::ProposeAttack:  // process_propose_attack -> Leader::action_attack
+		if (c.who >= 0 && c.who < 8 && c.whom >= 0 && c.whom < 8 && c.good >= -1 && c.good < 8) leader_action_attack(g, c.who, c.whom, c.good, c.amount);
+		return;
+	case Verb::ClearAll:
+		if (c.who >= 0 && c.who < 8 && c.whom >= 0 && c.whom < 8) leader_action_clear_all(g, c.who, c.whom);  // process_clear_all @9470b0
 		return;
 	case Verb::ClearTributes:
 		action_clear_tributes(g, c.who, c.whom);  // @9471b0
@@ -553,6 +566,36 @@ bool CommandManager::issue_clear_tributes(int32_t whom) {
 	return true;
 }
 
+bool CommandManager::issue_treaty(int32_t whom, int32_t treaty, bool declare) {
+	Command c;
+	c.verb = declare ? Verb::Declare : Verb::Treaty;
+	c.who = play_who;
+	c.whom = whom;
+	c.good = treaty;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_propose_attack(int32_t whom, int32_t whose, int32_t onoff) {
+	Command c;
+	c.verb = Verb::ProposeAttack;
+	c.who = play_who;
+	c.whom = whom;
+	c.good = whose;
+	c.amount = onoff;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_clear_all(int32_t whom) {
+	Command c;
+	c.verb = Verb::ClearAll;
+	c.who = play_who;
+	c.whom = whom;
+	local_.push_back(c);
+	return true;
+}
+
 bool CommandManager::issue_respond(int32_t whom, bool accept) {
 	Command c;
 	c.verb = accept ? Verb::Accept : Verb::Reject;
@@ -576,7 +619,7 @@ bool CommandManager::issue_leader_options(int32_t peasants, int32_t peasants_wai
 
 void CommandManager::execute(Game& g, int32_t seat, const std::vector<Command>& cmds) {
 	for (const Command& c : cmds) {
-		recorded.push_back({g.frame, c});
+		recorded.push_back({g.frame, c, seat, seat});
 		package_.process(g, c, seat, seat);
 	}
 }
@@ -588,10 +631,15 @@ void CommandManager::process_turn(Game& g) {
 		return;
 	}
 	for (const Command& c : local_) {
-		recorded.push_back({g.frame, c});
+		recorded.push_back({g.frame, c, play, play_who});
 		package_.process(g, c, play, play_who);
 	}
 	local_.clear();
+}
+
+void CommandManager::replay(Game& g, const Record& r) {
+	recorded.push_back({g.frame, r.cmd, r.play, r.play_who});
+	package_.process(g, r.cmd, r.play, r.play_who);
 }
 
 }  // namespace ron::sim

@@ -1,0 +1,4 @@
+re/decomp/diploneg
+IFaceDiploNeg::.*
+Options::do_diplo_negotiate.*
+Diplomacy::.*

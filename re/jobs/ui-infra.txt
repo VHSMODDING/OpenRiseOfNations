@@ -1,0 +1,6 @@
+re/decomp/ui-infra
+IFaceResources::draw_infra.*
+IFaceResources::update_visibility.*
+IFaceResources::on_spot_move.*
+IFaceResources::on_button_move.*
+LeaderData::get_caravan_limit.*

@@ -55,8 +55,18 @@ public:
 
 	// Consumes the events posted since the last call (ScriptEvent::seq cursor).
 	void consume(const ron::sim::ScriptPresentation& p, const Env& env, const Callbacks& cb);
+	// Marks every event posted so far as seen (a resumed save: the replayed frames' events are not shown).
+	void skip_events(const ron::sim::ScriptPresentation& p) { last_seq_ = p.next_seq - 1; }
 	// Game over from the simulation's event log (victory / defeat of the local leader): the AnimNotice, YOU_WIN /
 	// YOU_LOSE and the game-over line.
+	// A game message (MessageWin::add_message, duration -1 = message_length * 45) from the simulation's event log.
+	void game_message(const std::string& text, uint32_t color, const Env& env, int ticks = -1, bool blink = false);
+	// MessageWin::add_event @007e9b70 for a located message: a minimap ping in its colour (ping_times: the
+	// profile default, 180 ticks taken as for script pings) and the ANNOUNCE_CIRCLE; the older pings stay.
+	void add_event(float x, float y, uint32_t color, const Env& env);
+	// SoundGlobal::play(key) through cb.play_effect.
+	void play_global(const std::string& key, const Callbacks& cb);
+	uint32_t leader_neon(const Env& env, int who) const { return neon(env, who); }
 	void game_over(bool won, const std::string& message, const Env& env, const Callbacks& cb);
 
 	// Screen layers drawn after the HUD (MessageWin::on_redraw, AnimNotice::process_all, ScreenArrowSpline::draw_arrows,
@@ -94,6 +104,7 @@ private:
 		std::string text, prefix;  // prefix: chat "Name (Nation): " in the sender's text colour
 		uint32_t color = 0xFFB4B4B4, prefix_color = 0xFFFFFFFF;
 		int start = 0, end = 0;
+		bool blink = false;  // ping -5 (Leader::defeat): shown while graphic_tick & 8
 	};
 	struct Bubble {
 		std::string text;

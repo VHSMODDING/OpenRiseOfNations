@@ -128,6 +128,7 @@ struct LeaderView {
 	// buy/sell right (Nubians or the tech).
 	int32_t gather_rate[6] = {}, income[6] = {}, cap[6] = {}, over_cap[6] = {}, buy[6] = {}, sell[6] = {};
 	bool can_trade = false;
+	int32_t workers[6] = {}, worker_limit[6] = {};  // infrastructure panel, by good TypeIndex
 };
 LeaderView leader_view(const Game& g, int32_t who);
 

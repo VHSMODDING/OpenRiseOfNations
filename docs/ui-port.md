@@ -117,7 +117,7 @@ wheel and pinch zoom one level toward the cursor (in to 6, out to 4); trackpad s
 
 ## 6. Not yet
 
-Streamlined (collapsed) HUD mode; infrastructure section contents (worker counts); market tooltips; mini library and library panel; tooltips
+Streamlined (collapsed) HUD mode; market tooltips; library final-techs view; tooltips
 (help.xml, costs); game messages and notices other than the scripts' (MessageWin is fed by the scripts only), timers;
 the territory layer of the minimap, rivers / mountains in its background; formation drag; the full key map (keymap.mjs); localised UI strings beyond the rules' names; HOTKEY command
 for control groups (seat-local now).

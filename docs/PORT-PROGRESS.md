@@ -135,6 +135,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Simplifications connues (TODO)
 - Transports : au débarquement, les autres passagers ne sont pas éjectés automatiquement.
 - Garnisons : placement à la sortie, retour au travail, avions sur aérodromes / porte-avions, ville (assimilation).
+- Alertes d'attaque : branche héros CtW (2683) et `Armies::emergency` (local_30) de `do_damage` absentes ; éclaireur
+  = type 69 (pas le type de remplacement de la civilisation).
 - Alarme : citoyens dans les bâtiments d'une ville (branche vfunc +0x90) non rappelés, sort civil des héros 0x42 à la
   fin d'alerte non lancé, sons d'alarme absents.
 - Carte de commandes : ADVANCE, GUARD, ATTACK_GROUND,
@@ -142,28 +144,36 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   patrouille non identifié (curseur Move To).
 - Infobulles : seulement sur la carte de commandes (pas sur les objets de la carte, les panneaux, la minicarte) ; pas
   de raccourcis clavier ni de texte help.xml ; verbosité fixe (2).
-- Marché : activation des boutons déduite (marché + droit d'achat, richesse >= prix / stock >= 100) car
-  `update_visibility` @0081ba60 n'est pas relu ; pas d'infobulle sur les boutons ; pas de clignotement rouge quand
-  une transaction échoue. Volet infrastructure : s'ouvre mais reste vide (compteurs d'ouvriers non dessinés).
-- Interface : panneau bibliothèque, messages de jeu hors scripts ; minicarte : couleurs de relation (pref 0x100) et filtre d'alpha par onglet absents.
+- Marché : infobulles d'achat / vente sans les variantes Maj (500) et Alt (tout).
+- Alerte de ressources (`warn_resources`) : seul le flash rouge est fait ; message MessageWin et son S_NOFF_* absents ;
+  appelée seulement depuis la carte (construire, former / rechercher), pas depuis les sorts ni la déclaration de guerre.
+- Volet infrastructure : le test « à l'intérieur » (vslot 0x60 du type) est pris comme université / puits de pétrole, et
+  le test ptype +0x218 des caravanes n'est pas modélisé.
+- Bibliothèque : les pièces `misc` de la carte (séparateurs) que `IFaceLibrary::on_redraw` dessine aussi sont omises
+  (ordre de profondeur non résolu) ; GameInfo.flags bit 31 (autres techs finales) pris à 0.
+- Interface : messages de jeu hors scripts ; minicarte : couleurs de relation (pref 0x100) et filtre d'alpha par onglet absents.
 
 ## Reste à faire (par priorité)
 
 1. **Interface**
-   - Volet infrastructure : compteurs d'ouvriers par bien (fermiers, bûcherons, caravanes, savants, mineurs, pétrole).
-   - Marché : infobulles des boutons, clignotement rouge si la transaction échoue, relire `update_visibility` @0081ba60.
-   - Panneau bibliothèque et mini-bibliothèque (âges, recherches).
-   - Messages et alertes du jeu hors scripts (MessageWin), minuteries.
+   - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7),
+     messages de bibliothèque désactivée (`options_disabled`).
+   - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
+     joueur, gouvernement), les captures de villes, les défaites et les alertes d'attaque (2684..2691) ; restent les ~80 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
+     formées, captures, défaites, sorts, attrition, carburant...), les sons et `do_notice` ; minuteries.
    - Mode HUD réduit (streamlined).
    - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
    - Infobulles sur les objets de la carte, les panneaux et la minicarte ; raccourcis clavier, texte help.xml.
-   - Fenêtres diplomatie, statistiques, chat.
+   - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp) ; restent le chat, le popup de confirmation
+     de guerre, le résumé détaillé (draw_summary) et les ressources réellement échangeables. Statistiques, chat.
 2. **Carte de commandes** : ADVANCE, GUARD, ATTACK_GROUND, TRANSPORT, DISEMBARK ; ajout de points de patrouille
    (QUEUE_LAST) ; curseur de patrouille.
 3. **Héros** : leurres, sorts ciblés (espions), STOP_SPELL, auras d'armure / attaque / soins, apparition et
    réapparition des héros de gouvernement, IA qui lance des sorts.
 4. **Aviation** : projectiles visibles, missiles et nucléaire, IA aérienne, roulis / tangage.
-5. **Sauvegardes / chargement** de parties (pas commencé), y compris l'état des scripts.
+5. **Sauvegardes / chargement** : faits en format « rejeu » (`apps/shared/savegame.*`). Restent : les scripts qui
+   lisent l'interface (tutoriels : sélection, curseur) ne sont pas rejoués à l'identique ; réponses aux popups de
+   script non rejouées en LAN ; temps de chargement proportionnel à la durée de la partie ; format natif `.rsv` non lu.
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : routes des caravanes (packers), CTW, terraformation, bonus de leader (techs, raretés, merveilles),
    règles CBP.
@@ -182,6 +192,84 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Journal
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
+
+- 2026-12-02 : sauvegardes : format « rejeu » (`apps/shared/savegame.{hpp,cpp}`, `.ronsave` : Setup, siège local,
+  image, commandes avec image et siège, réponses aux popups de script) rangé dans Application Support /
+  %APPDATA% / ~/.local/share `OpenRiseOfNations/Saves`. `CommandManager::Record` garde le siège, `replay()` ;
+  `net::encode_setup / decode_setup` factorisés (WELCOME du LAN inchangé) ; `MapRenderer::saveGame / resumeFrom`
+  (rejeu image par image sans présentation, puis messages et événements de script ignorés) ; menu en jeu « Save
+  Game » (hors LAN), menu principal « Load Game » (écran de liste `load`), `App::frontEndLoad`, options `--save
+  PATH@F` / `--load FILE`, somme de contrôle affichée. Test : cemicrowars avec 3 déplacements, sauvé à f600 :
+  partie continue et partie rechargée identiques à f1200 (`83315c30`) ; captures du menu principal (7 boutons) et de
+  l'écran Load Game vérifiées. Exe Windows compilé.
+
+- 2026-12-02 : interface, pings et sons des messages du jeu : `View::add_event` (ping minicarte dans la couleur du
+  message, 180 ticks supposés, ANNOUNCE_CIRCLE ; jusqu'à 200, sans effacer les autres) et `View::play_global`
+  (SoundGlobal) ; `MapRenderer::messageExtras`. Sons : RESEARCH_COMPLETE / AGE_ADVANCE_* / GOVERNMENT_CHANGE_*,
+  YOU_CAPTURED_CITY / YOUR_CITY_CAPTURED, YOUR_CAPITAL_ATTACKED / ALLY_UNDER_ATTACK / CITY_BEING_ATTACKED /
+  RAID_ATTACKED / SCOUT_ATTACKED / BEING_ATTACKED. Localisés : recherche (bâtiment), capture (ville), attaques
+  (cible) ; `GameEvent` kind 8 porte x / y. Tests : cemicrowars `--play 1` f919 son + ping visible (capture),
+  ceaging1 f201 RESEARCH_COMPLETE ; cemicrowars 2000 frames self-check OK ; exe Windows compilé. Écarts : AIR_RAID (attaquant avion) et les
+  variantes de son de recherche (slots 0x34 / 0xc du type) non distingués ; durée du ping (ping_times) supposée.
+
+- 2026-12-02 : simulation + interface, alertes d'attaque : estampilles de `Object::do_damage` @64a480 portées
+  (`attack_stamps` dans `combat_damage.cpp` : seuil hits/4 ou /10 pour forts / tours / centres-villes, ville normale /
+  capitale / raid, citoyen au travail sur un bâtiment de ville, propriétaire du territoire, unités / raids ; nouveaux
+  `Leader.capital_stamp / ally_stamp`, `City.attack_stamp / raid_stamp` écrits) ; `GameEvent` kind 9 (+ x / y / city),
+  affiché par `ron-sim` et traduit dans `eventMessage` (2684..2691, blanc, filtrage par joueur / allié). Tests :
+  cemicrowars f918 « We are under ATTACK by Player! » (capture vérifiée en `--play 1`), tut2 / cemicrowars /
+  cegeneral3 self-check OK. Notes : estampilles du leader à 0 au départ (mise à zéro supposée de LeaderData), donc
+  pas d'alerte avant l'image 300 ; type d'éclaireur = 69 ; non faits : branche héros CtW (2683), `Armies::emergency`,
+  ping / cercle, sons, `do_notice`. Exe Windows compilé.
+
+- 2026-12-02 : interface, messages de capture et de défaite : `MapRenderer::eventMessage` (GameEvent 1 / 2, d'après
+  `Cities::capture_city` @00733380 et `Leader::defeat` @006ecb00) : 275 / 274 / 270 (captureur : sans butin, un bien,
+  capitale pillée), 277 / 272 (victime), 2306 « defeated » (gris, durée -2, clignotant : `Message.blink`, rythme
+  `graphic_tick & 8` supposé). Tests tut2 : « City of Ethandun lost. » (f284, capture vérifiée), en `--play 1`
+  « City of Ethandun captured. Plunder: +125 Metal » (f266) ; tut2 1000 frames self-check OK ; exe Windows compilé.
+  Non faits : bulles, événements des alliés, `do_notice` ; défaite non vue à l'écran (ping et son ajoutés depuis).
+
+- 2026-12-02 : interface, messages du jeu (1re tranche) : `gain_tech` notifié consigne un `GameEvent` kind 8 (journal
+  outil, hors simulation) ; `MapRenderer::techMessage` (d'après `Leader::gain_tech` @006dcb60) : 2295 « research
+  complete » (néon du joueur), 2298 âge d'un autre (rouge), 2299 / 2300 gouvernement ; `View::game_message` (durée
+  standard), `MapRenderer::locStrings` partagé. Appelants de MessageWin listés par Ghidra (`re/jobs/callers_msgwin.txt`).
+  Test : ceaging1, Written Word fini à f201, ligne affichée (capture vérifiée) ; cemicrowars 3000 frames self-check OK ; exe Windows compilé.
+  Non faits : nom complet / « Computer », sons, `do_notice`.
+
+- 2026-12-02 : interface, bibliothèque, vue des techs finales (exe Windows compilé) (« jeopardy ») : `Library.finals / fin[4]` (cellules
+  40..43, types 579..582) dans `hud_library` (condition de `update_visibility` @008081e0 : `has_preq(579)`, pas de
+  game_rules 11 ni de flags bit 31), `Hud::draw_final_techs` (d'après `on_redraw` @008071d0 / `on_button_redraw`
+  @00807b00 : jep_back0, bouton allumé, étoile + overlay_complete, barre teintée par ligne, bouton éteint au survol
+  si désactivé). Outils : `--tech T` et `--stock N` (appli, tests seulement). Captures ceaging1 vérifiées (580
+  acquise, 579 lancée par clic avec barre, 581 / 582 disponibles). Écart : la condition `semaphore[1] & 8` d'`on_redraw`
+  n'est pas modélisée.
+- 2026-12-02 : commit `0e66529` (mini-bibliothèque, panneau bibliothèque, marché, alertes, infrastructure).
+
+- 2026-12-02 : interface, bibliothèque. Mini-bibliothèque (`hud_mini_library` dans `game.cpp`, d'après
+  `IFaceMiniLibrary::update_visibility` @008145a0 ; `Hud::draw_mini_library`, `on_redraw` @00814210 / `toggle`
+  @00813860) : prochain âge et prochaine tech de chaque ligne, crans `epoch[cat]`, progression teintée (ORANGE âge,
+  HOT_RED / CYAN / GREEN / YELLOW par ligne), clic = QUEUE_UP à la première bibliothèque, réduction persistée
+  (`MiniLibraryOpen`), infobulle RESEARCH ; la ligne de messages des scripts descend à 100 px quand elle est ouverte.
+  Panneau bibliothèque (`hud_library`, d'après `IFaceLibrary::update_visibility` @008081e0 ; `Hud::draw_library`) à la
+  place de la carte pour une bibliothèque terminée : grille âges × lignes (colonne = TechTypeData age), boutons non
+  dessinés quand le fond `_library_full` les montre déjà, acquis / en cours teintés (`get_tech_color` @72bd80),
+  colonne de catégories = raccourci vers la tech disponible ; clic = OPTION_RESEARCH. Outil : `--click X,Y@F`
+  (`MapRenderer::testClick`). Tests ceaging1 : mini-bibliothèque (Written Word mis en recherche, ressources débitées,
+  barre de progression), réduction / réouverture, panneau (Code of Laws lancé depuis le panneau, infobulle Coinage).
+
+- 2026-12-02 : interface, marché et ressources : `update_visibility` @0081ba60 relu (activation = `can_buy_sell`,
+  achat si prix <= richesse, vente si stock >= 100 : déjà conforme ; sans échange, prix -1 donc pas de chiffres,
+  corrigé). Infobulles des boutons du volet (`Hud::draw_tooltip` via `on_button_move` @0081b720 ; achat / vente :
+  chaînes traduites 2719 / 2722 et 2715 / 2717 d'`Options::describe` @724460, lues par `StringTables`). Flash rouge
+  (`MapRenderer::warnResources`, d'après `LeaderOut::warn_resources` @6d3650 / `Console::flash_resource` @7cb8e0)
+  et jaune clignotant au-dessus du plafond (`draw_resource`). Correctif : `--hover` n'était pas gardé si le premier
+  dessin ne trouvait rien sous la souris. Tests : captures caribbean (« Click to Buy 100 Food for 113 »), ceaging1
+  (boutons sans prix ; Colosse trop cher → richesse en rouge, texte noir) ; exe Windows compilé.
+
+- 2026-12-02 : interface, volet infrastructure : `infra_workers` (`econ_gather.cpp`, d'après `draw_infra_area`
+  @00818270), `workers / worker_limit` dans `LeaderEconView`, `LeaderView` et `hud::Resources` (limite =
+  `gather_slots`, caravanes = `get_caravan_limit(who, 1)`), lignes dessinées dans `Hud::draw_resources` (`draw_infra`
+  @00817f30). Capture ceaging1 vérifiée (fermiers 3/3, bûcherons 2/3, autres 0/0). Moteur sim inchangé hors vue.
 
 - 2026-12-01 : section « Reste à faire » réécrite (remplace « Prochaines étapes ») ; état des commits corrigé
   (`b5c476d` poussé sur la PR #1).
@@ -237,3 +325,26 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   `build-mac.sh` OK ; tests sim non lancés : l'install du jeu (`~/Games/RiseOfNations`) est absente de ce Mac.
 - 2026-12-01 : `docs/STATUS.md` fusionné dans ce fichier, devenu le suivi unique (CLAUDE.md et README mis à jour).
 - 2026-12-01 : aviation (bases, patrouille, frappes, carburant), correctif des rivages du générateur de cartes.
+- 2026-12-02 : diplomatie : verbes TREATY (37), DECLARE (38), CLEAR_ALL (40) (`issue_treaty`, `issue_clear_all`,
+  traitements `process_treaty` @9473c0 / `process_declare` @9472b0 / `process_clear_all` @9470b0 vers
+  `leader_action_*`) ; fenêtre IFaceDiplo (`apps/shared/diplo.cpp`, DIPLOWIN d'interface.xml) : titres, une ligne par
+  leader (statut allié / paix / guerre, contact avec drapeau en couleur d'équipe, « Computer » / « Not Encountered »
+  tant que non rencontré, bouton déclarer, nation, icône d'âge), Fermer ; ouverte par le bouton diplo de la barre
+  (OPTION_DIPLO 163), Échap ferme ; option de test `--diplo`. Statut / déclarer envoient DECLARE directement (le
+  popup de coût de `Options::do_declare_war` reste à faire), ainsi que la négociation, le chat et les clous décoratifs.
+  Capture vérifiée, exe Windows compilé.
+- 2026-12-02 : sauvegardes en LAN : « Save Game » disponible en LAN (setup de l'hôte : sièges et joueurs, commandes
+  de tous les sièges) ; reprise : l'hôte en lobby choisit « Load Game », le nombre de joueurs doit être celui de la
+  sauvegarde ; `Setup.resume` transporte le fichier `.ronsave` entier dans WELCOME (protocole 6, absent des anciens
+  fichiers), les clients le gardent sous `Saves/LAN game.ronsave` et chaque pair rejoue jusqu'à l'image sauvegardée
+  puis relance le lockstep (`Lan::begin`). `savegame::parse / read_file`. `ron-lan-sim` : `--save FILE`,
+  `--load FILE`, ordres de test dérivés de l'image (reprenables). Test : 1200 images d'affilée et 600 + sauvegarde +
+  reprise + 600 donnent le même état (`1ef3529e`), hôte et client synchronisés. Exe Windows compilé.
+- 2026-12-02 : fenêtre de négociation IFaceDiploNeg (DIPLOWIN/NEGOTIATE, `drawDiploNeg`), ouverte par le bouton
+  contact d'un leader rencontré : Demand / Offer par ressource (100, Maj 500, Alt tout le stock ou 1000 :
+  on_button_clicked @00804320), stock et montants en jeu, cases Peace / Ally (proposer ou retirer le traité :
+  on_check_clicked @00803bd0), attaques communes (nouveau verbe PROPOSE_ATTACK 45 -> `leader_action_attack`), bouton
+  statut (déclarer), résumé simplifié, boutons accept / clear avec les libellés d'update_visibility @00804890
+  (PROPOSE, SEND GIFT, DEMAND TRIBUTE, ACCEPT / REJECT, PAY TRIBUTE / REFUSE, CANCEL PROPOSAL / DEMAND), Back, Close.
+  Correctif : le bit 2 des leaders signifie « en vie » (va), pas « éliminé ». Bornes sur `whom` dans les traitements
+  TREATY / DECLARE / CLEAR_ALL. Test : `RON_DIPLO_WHOM=n ... --diplo`. Capture vérifiée, exe Windows compilé.
