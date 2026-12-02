@@ -212,6 +212,13 @@ public:
 	void encodeScaffoldOf_type_at_half_progress_encoder(const PlacedBuilding& b, int32_t type, simd_float3 L, float h, float p, rg::Encoder& enc);
 	void lookAtX_y(float x, float y);
 	void hoverNow(int x, int y) { _hud.hover_now(x, y); }  // --hover (snapshots)
+	// --click (headless tests): a left click at UI pixels with the HUD state of a drawn frame.
+	void testClick(int x, int y) {
+		_hudState = makeHudState();
+		_hud.layout(_uiW, _uiH);
+		uiMouseDown_right_modifiers_clicks(Pt(x, y), false, 0, 1);
+		uiMouseUp_right_modifiers(Pt(x, y), false, 0);
+	}
 	simd_float2 screenOf(simd_float3 p);
 	void selectAll();
 	void selectInRect_add(UiRect r, bool add);
@@ -482,6 +489,10 @@ private:
 	double _camAccumMs;
 	int _hiliteOverride;  // highlight_option(name) resolved through option_info, -1 none
 	std::array<uint8_t, 256> _keys;  // Game::keystate by virtual key (bit 7 down)
+	// Console::flash_resource_stamp / flash_resource_flags (LeaderOut::warn_resources): graphic tick and goods.
+	int _flashStamp = 0;
+	uint32_t _flashFlags = 0;
+	void warnResources(int32_t type, int32_t bo);
 	uint32_t _pendingWarnings;       // ScenarioData::user_warnings bits raised by the card since the last frame
 	bool _mouseInside;
 	bool _inPopup;

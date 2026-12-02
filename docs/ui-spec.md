@@ -769,7 +769,13 @@ is (50,50,50). Caps (§6.1) and infra cells use it too.
 
 Port notes:
 - Pure data plus three draw rules: HIGHLIGHT plates, digit strings, dividers.
-- The red flash needs `flash_resource_stamp` from the command layer, set when an order fails for lack of resources.
+- The red flash: `LeaderOut::warn_resources` @6d3650 (console player only; called from Options::exec,
+  GroupOut::issue_queue_up, GroupData::validate_build, Group::action_build / action_spell, declare war) clears the
+  stamp, then `Console::flash_resource` @7cb8e0 sets stamp = graphic_tick and bit 1 << good for each good short.
+  It also posts a MessageWin feedback line (RED) and plays S_NOFF_<good>.
+- Tooltips (`Options::describe` @724460, BUY / SELL): translated strings 2710..2723 (Alt: max / all; Shift or no
+  trade: "{Buy $NUMBER0 $GOODTYPE0}" with 500 / 100; else "Click to {Buy $NUMBER0 $GOODTYPE0} for $NUMBER1 #ICON3",
+  by verbosity). The toggles fall to the default case (option NAME / DESC).
 
 ### 6.3 Selection panel (IFaceSelected, @0081bd70..00827b00)
 
@@ -1389,6 +1395,23 @@ Port notes:
 
 Port notes: both are grids of standard IFaceButtons (§6.4) over fixed backgrounds. The per-skin `TEX_LIBRARY_BACK(2)`
 swap is in §1.1.
+
+Details found while porting (2026-12-02):
+- Columns come from TechTypeData `age` (0..6) and rows from `cat` (0 military, 1 civic, 2 commerce, 3 science); ages
+  544..550 sit in the age row at column age − 544. All use TEX_LIBRARY_3 icons.
+- With a 7-age span (`_library_full.tga`) the art already shows every item, so a button sets IFaceButton flag 8
+  (no_draw) unless it is available (age: `type_avail`; tech: every preq held), queued or researched.
+- Researched: percent_done 1, disabled. Queued (first library's queue, else the selection): job_counter /
+  train_time, disabled. percent_color: ORANGE for ages, `get_tech_color` @72bd80 for techs (HOT_RED 255,100,100 /
+  CYAN / GREEN / YELLOW by cat; WHITE while 0). The category column (`cat_age`, `cat` 0..3) takes the available or
+  queued type of its line and researches it.
+- The progress sweep (both panels): x = (button w + bar w) · p; the done part is filled with percent_color at alpha
+  0xBA, the `age_progress` / `tech_progress` piece rides its right edge at full alpha; p = 1 fills the whole button.
+- Mini library: no library → the reached age / next epoch of each line, all disabled. Toggle tab: `min_button_tex`
+  at `max_button_rect` (top 40) while open, `max_button_tex` at `min_button_rect` (top 0) when minimised. Ticks advance
+  by tick width + `tick_offset_rect` width (5 px).
+- `IFaceLibrary::on_redraw` also draws IFACEOPTIONS' misc_tile / misc / blank_button pieces at +3,+3; their depth
+  order relative to the back is unresolved (drawn over, they would cut the grid with the card's dividers).
 
 ### 6.9 Open questions
 

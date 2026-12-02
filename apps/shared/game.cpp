@@ -1,6 +1,8 @@
 #define _USE_MATH_DEFINES
 // The in-game view of the SDL2 / OpenGL front end: the port of apps/map-mac/main.mm's MapRenderer.
 #include "game.hpp"
+#include "assets/strings.hpp"
+#include "sim/economy.hpp"
 #include "../shared/command_card.hpp"
 #include "sim/air.hpp"
 #include "sim/combat.hpp"
@@ -208,6 +210,154 @@ static bool debug_skip(const char* pass) {
 	static const std::string skip = getenv("RON_SKIP") ? std::string(",") + getenv("RON_SKIP") + "," : std::string();
 	return !skip.empty() && skip.find(std::string(",") + pass + ",") != std::string::npos;
 }
+// IFaceMiniLibrary::update_visibility @008145a0 for the console player. Epoch lines: military 572, civic 565,
+// commerce 558, science 551 (+ LeaderDataEncrypt.epoch[cat]); finals 579..582. TODO(spec): GameInfo.flags bit 31 (the
+// alternate final-tech mapping) is taken as clear.
+static hud::MiniLib hud_mini_library(const ron::sim::Game* g, int who) {
+	namespace sim = ron::sim;
+	hud::MiniLib m;
+	if (!g || who < 0 || who >= 8) return m;
+	const sim::Leader& L = g->leaders[size_t(who)];
+	if (!(L.flags & sim::leaderflag::kValid)) return m;
+	m.valid = true;
+	static const int kBase[4] = {572, 565, 558, 551};    // first epoch tech per line
+	static const int kFinal[4] = {579, 580, 581, 582};   // MISSILE_SHIELD, GLOBAL_GOVERNMENT, VIRTUAL_REALITY, NANOTECH
+	for (int c = 0; c < 4; c++) m.ticks[c] = L.epoch[size_t(c)];
+	const int end_age = 543 + int(g->info.ending_technology);
+	auto clamp_age = [&]() {
+		const int t = 544 + L.age;
+		return end_age < 544 ? 544 : std::min(t, end_age);
+	};
+	const int32_t lib = sim::get_first_library(*g, who);
+	int age = -1;
+	bool age_on = false, on[4] = {};
+	int cat[4];
+	if (lib < 0) {
+		// No library: what the player has reached, all disabled.
+		age = clamp_age();
+		for (int c = 0; c < 4; c++) cat[c] = std::min(kBase[c] + L.epoch[size_t(c)], kFinal[c]);
+	} else {
+		for (int t = 544; t < 551; t++) {
+			if (sim::type_avail(*g, who, t, 1) && !sim::has_tech(*g, who, t)) {
+				age = t, age_on = true;
+				break;
+			}
+		}
+		if (age < 0) age = clamp_age();
+		if (!sim::has_preq(*g, who, 579)) {
+			for (int c = 0; c < 4; c++) cat[c] = -1;
+			for (int t = 551; t < 579; t++) {
+				if (!sim::type_avail(*g, who, t, 1) || sim::has_tech(*g, who, t)) continue;
+				const int k = g->type(t).cat;  // TechTypeData +0x14: 0 military, 1 civic, 2 commerce, 3 science
+				if (k >= 0 && k < 4) cat[k] = t;
+			}
+			for (int c = 0; c < 4; c++) {
+				on[c] = cat[c] >= 0;
+				if (!on[c]) cat[c] = kBase[c] - 1 + L.epoch[size_t(c)];
+			}
+		} else {
+			for (int c = 0; c < 4; c++) cat[c] = kFinal[c], on[c] = !sim::has_tech(*g, who, kFinal[c]);
+		}
+		// Progress: items of the first library's queue.
+		if (const sim::Build* b = g->build(who, lib)) {
+			for (int i = 0; i < b->queued && i < b->build_queue.queue_size; i++) {
+				const sim::QueueItem& q = b->build_queue.queue[size_t(i)];
+				const int32_t tt = sim::train_time(*g, lib, who, q.type);
+				float p = tt > 0 ? float(q.job_counter) / float(tt) : 0.f;
+				if (p == 0) p = 0.001f;
+				if (q.type == age) m.progress[4] = p;
+				for (int c = 0; c < 4; c++) {
+					if (q.type == cat[c]) m.progress[c] = p;
+				}
+			}
+		}
+	}
+	for (int c = 0; c < 4; c++) m.type[c] = cat[c], m.enabled[c] = on[c] && m.progress[c] == 0;
+	m.type[4] = age, m.enabled[4] = age_on && m.progress[4] == 0;
+	for (int i = 0; i < 5; i++) {
+		if (m.type[i] >= 0 && m.type[i] < sim::kNumTypes && g->type(m.type[i]).loaded) cmdcard::type_icon(g->type(m.type[i]), m.icon[i]);
+		else m.type[i] = -1;
+	}
+	return m;
+}
+
+// IFaceLibrary::update_visibility @008081e0 for the console player `who` with the Library `sel` selected. Progress comes
+// from the player's first library (else the selection), as in the original.
+static hud::Library hud_library(const ron::sim::Game* g, int who, int32_t sel) {
+	namespace sim = ron::sim;
+	hud::Library L;
+	if (!g || who < 0 || who >= 8) return L;
+	L.shown = true;
+	const int start = std::min<int>(g->info.starting_technology, 7), end = int(g->info.ending_technology);
+	const bool full = end - start >= 7;  // the panel art shows every item: unavailable ones are not drawn
+	int32_t lib = sim::get_first_library(*g, who);
+	if (lib < 0) lib = sel;
+	const sim::Build* b = g->build(who, lib);
+	// The queue progress of type t, < 0 when not queued (get_queue / get_job_counter / train_time).
+	auto queued = [&](int t) -> float {
+		if (!b) return -1;
+		for (int i = 0; i < b->queued && i < b->build_queue.queue_size; i++) {
+			const sim::QueueItem& q = b->build_queue.queue[size_t(i)];
+			if (q.type != t) continue;
+			const int32_t tt = sim::train_time(*g, lib, who, t);
+			return tt > 0 ? float(q.job_counter) / float(tt) : 0.f;
+		}
+		return -1;
+	};
+	static const uint32_t kOrange = 0xFFFFA000;
+	static const uint32_t kTechColor[4] = {0xFFFF6464, 0xFF00FFFF, 0xFF00FF00, 0xFFFFFF00};  // get_tech_color
+	auto icon = [&](hud::LibCell& c, int t) {
+		c.type = t;
+		cmdcard::type_icon(g->type(t), c.icon);
+	};
+	for (int i = 0; i < 7; i++) {
+		const int t = 544 + i;
+		if (t < 544 + start || t >= 544 + end || !g->type(t).loaded) continue;
+		hud::LibCell& c = L.age[i];
+		icon(c, t);
+		c.tint = kOrange;
+		if (sim::has_tech(*g, who, t)) {
+			c.draw = true, c.progress = 1;
+			continue;
+		}
+		const float q = queued(t);
+		if (q >= 0) {
+			c.draw = true, c.progress = q;
+			L.cat[0].type = t;
+			continue;
+		}
+		c.enabled = sim::type_avail(*g, who, t, 1) != 0;
+		c.draw = !full || c.enabled;
+		if (c.enabled) L.cat[0].type = t, L.cat[0].enabled = true;
+	}
+	for (int t = 551; t < 579; t++) {
+		const sim::Type& T = g->type(t);
+		if (!T.loaded || T.where != 435 || T.cat < 0 || T.cat > 3 || T.age < 0 || T.age > 6) continue;
+		hud::LibCell& c = L.tech[T.cat][T.age];
+		hud::LibCell& k = L.cat[1 + T.cat];
+		icon(c, t);
+		if (sim::has_tech(*g, who, t)) {
+			c.draw = true, c.progress = 1, c.tint = kTechColor[T.cat];
+			continue;
+		}
+		const float q = queued(t);
+		if (q >= 0) {
+			c.draw = true, c.progress = q, c.tint = q > 0 ? kTechColor[T.cat] : 0xFFFFFFFF;
+			k.type = t, k.enabled = false;
+			continue;
+		}
+		bool preqs = true;
+		for (int i = 0; i < sim::num_preq(t); i++) {
+			const int32_t p = sim::get_preq(*g, t, i, -1);
+			if (p >= 0 && !sim::has_tech(*g, who, p)) preqs = false;
+		}
+		c.enabled = preqs;
+		c.draw = !full || preqs;
+		if (preqs) k.type = t, k.enabled = true;
+	}
+	return L;
+}
+
 static hud::Resources hud_resources(const ron::sim::Game* g, int who) {
 	hud::Resources r;
 	if (!g) return r;
@@ -217,6 +367,8 @@ static hud::Resources hud_resources(const ron::sim::Game* g, int who) {
 		r.stock[k] = v.stockpile[k];  // indexed by good TypeIndex (food 0 ... oil 5)
 		r.rate[k] = (v.income[k] + 8) / 16;  // draw_resource: (income + 8) / 16 (ui-spec, resource panel)
 		r.buy[k] = v.buy[k], r.sell[k] = v.sell[k];
+		r.workers[k] = v.workers[k], r.worker_limit[k] = v.worker_limit[k];
+		if (v.over_cap[k]) r.over_cap |= 1u << k;
 	}
 	r.can_trade = v.can_trade;
 	// draw_cap: the smallest commerce cap of the goods (resource_cap / 16; economy-spec 2.3).
@@ -239,6 +391,7 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 	_targeting = -1, _buildPage = -1, _placeType = -1, _lastGroupKey = -1;
 	_advancedMenu = prefs::get_int("AdvancedMenu", 0) != 0;
 	_hud.set_res_flags(prefs::get_int("ResourcePanel", 2));
+	_hud.set_mini_lib_open(prefs::get_int("MiniLibraryOpen", 1) != 0);
 	_gmHover = _gmPress = -1, _overMs = -1;
 	_simSeed = seed;
 	_zoom = 5;
@@ -2232,10 +2385,44 @@ hud::State MapRenderer::makeHudState() {
 		s.selection.push_back(ob);
 	}
 	s.options = hudOptions();
+	if (_game && _selectedBuilds.size() == 1 && _selectedBuilds.front().first == me) {
+		// IFaceMain: a finished own Library replaces the command card with IFaceLibrary.
+		const ron::sim::BuildView* v = buildView_o(me, _selectedBuilds.front().second);
+		if (v && v->type == 435 && v->active) s.library = hud_library(_game.get(), me, _selectedBuilds.front().second);
+	}
 	s.describe = [this](const hud::Option& o, hud::Tip& tip) {
 		// Options::describe @724460: a type's name and its cost (Scene::set_good_required: {*1#ICONn amount} when
 		// affordable, {*2...} when not, ", " between goods, in " (Cost: ...)").
 		if (!_game || o.object < 0 || o.object >= ron::sim::kNumTypes) return;
+		if (o.option == hud::kOptBuy || o.option == hud::kOptSell) {
+			// Options::describe @724460, BUY / SELL: translated string 2719 / 2722 ("Click to {Buy $NUMBER0 $GOODTYPE0}
+			// for $NUMBER1 #ICON3", verbosity 2) with 100 and the price when the player can trade, else 2715 / 2717
+			// ("{Buy $NUMBER0 $GOODTYPE0}") with 100. TODO(ui): Shift (500, 2714 / 2716) and Alt (2710 / 2712).
+			static std::unique_ptr<ron::StringTables> loc;
+			if (!loc) {
+				try {
+					loc = std::make_unique<ron::StringTables>(*_files, ron::Language::English);
+				} catch (const std::exception&) {
+					loc = std::make_unique<ron::StringTables>();
+				}
+			}
+			const int me = localPlayer();
+			const bool buy = o.option == hud::kOptBuy;
+			const bool trade = ron::sim::can_buy_sell(*_game, me);
+			std::string t = loc->translated_at_offset(trade ? (buy ? 0xd46c : 0xd4a8) : (buy ? 0xd41c : 0xd444));
+			int32_t pb = 0, ps = 0;
+			if (trade) ron::sim::calc_market_prices(*_game, me, o.object, &pb, &ps);
+			auto subst = [&](const std::string& key, const std::string& v) {
+				const size_t i = t.find(key);
+				if (i != std::string::npos) t.replace(i, key.size(), v);
+			};
+			subst("$NUMBER0", "100");
+			subst("$NUMBER1", std::to_string(buy ? pb : ps));
+			subst("$GOODTYPE0", ron::sim::to_utf8(_game->type(o.object).display_name));
+			tip.title = t;
+			tip.lines.clear();
+			return;
+		}
 		const ron::sim::Type& T = _game->type(o.object);
 		if (!T.loaded) return;
 		const std::string name = ron::sim::to_utf8(T.display_name);
@@ -2256,6 +2443,8 @@ hud::State MapRenderer::makeHudState() {
 		// TODO(ui): hotkeys (KeyMap::get_hotkey_string) and the help.xml body (Scene::load_help_key).
 	};
 	s.res = hud_resources(_game.get(), me);
+	s.minilib = hud_mini_library(_game.get(), me);
+	if (_flashStamp != 0 && int(_timeMs / 66.0) - _flashStamp <= 7) s.res.flash = _flashFlags;
 	if (_game && me >= 0 && me < int(_game->leaders.size())) {
 		const ron::sim::Leader& L = _game->leaders[size_t(me)];
 		std::string nation;
@@ -2612,7 +2801,7 @@ void MapRenderer::runOption_object_modifiers(int option, int object, uint32_t m)
 		case hud::kOptBuild: case hud::kOptBuildMilitary: case hud::kOptBuildWonder: _buildPage = option; break;
 		case 1000:
 			// validate_build: a building the player cannot pay for raises ScenarioData::user_warnings bit 0.
-			if (ron::sim::can_pay_cost(*_game, object, me, -1, -1, 1) <= 0) _pendingWarnings |= 1;
+			if (ron::sim::can_pay_cost(*_game, object, me, -1, -1, 1) <= 0) _pendingWarnings |= 1, warnResources(object, -1);
 			startPlacement(object);
 			break;
 		case 65: _buildPage = (_buildPage + 1) % 3; break;  // NEXT
@@ -2623,12 +2812,29 @@ void MapRenderer::runOption_object_modifiers(int option, int object, uint32_t m)
 			const std::vector<int32_t> objs = ownSelectedBuilds();
 			const int n = option == hud::kOptTrain && (m & NSEventModifierFlagShift) ? 5 : 1;
 			// GroupOut::issue_queue_up: an unaffordable item raises ScenarioData::user_warnings bit 0 (resource_warning).
-			if (!objs.empty() && ron::sim::can_pay_cost(*_game, object, me, -1, objs.front(), 1) <= 0) _pendingWarnings |= 1;
+			if (!objs.empty() && ron::sim::can_pay_cost(*_game, object, me, -1, objs.front(), 1) <= 0) {
+				_pendingWarnings |= 1;
+				warnResources(object, objs.front());
+			}
 			issueAs_block(me, [&]() -> bool { return _cm.issue_queue(*_game, objs, object, n); });
 			break;
 		}
 		default: break;
 	}
+}
+
+// LeaderOut::warn_resources @6d3650 (console player only): clears the flash, then Console::flash_resource for every
+// good the type costs more of than the stockpile. TODO(ui): the MessageWin feedback line and the S_NOFF_* sound.
+void MapRenderer::warnResources(int32_t type, int32_t bo) {
+	const int me = localPlayer();
+	if (!_game || me < 0 || me >= 8) return;
+	const ron::sim::Leader& L = _game->leaders[size_t(me)];
+	_flashFlags = 0;
+	for (int k = 0; k < 6; k++) {
+		const int32_t c = ron::sim::get_cost(*_game, type, k, me, bo, -1, 0, 1, -1);
+		if (c > 0 && L.bucket[size_t(k)] < c) _flashFlags |= 1u << k;
+	}
+	_flashStamp = std::max(1, int(_timeMs / 66.0));
 }
 
 void MapRenderer::handleHudAction_modifiers(const hud::Action& a, uint32_t m) {
@@ -2644,6 +2850,25 @@ void MapRenderer::handleHudAction_modifiers(const hud::Action& a, uint32_t m) {
 				_selected.clear(), _selectedBuilds.clear();
 				(o.building ? _selectedBuilds : _selected).push_back({o.who, o.o});
 				selectionChanged();
+			}
+			break;
+		}
+		case hud::ActionKind::MiniLibToggle:
+			// IFaceMiniLibrary::toggle (player_profile.mini_lib_open), S_COLLAPSE_INTERFACE.
+			_hud.set_mini_lib_open(!_hud.mini_lib_open());
+			prefs::set_int("MiniLibraryOpen", _hud.mini_lib_open() ? 1 : 0);
+			break;
+		case hud::ActionKind::MiniLibResearch: {
+			// on_button_clicked @00813d10: QUEUE_UP the type at the player's first library.
+			const int me = localPlayer();
+			const int32_t lib = _game ? ron::sim::get_first_library(*_game, me) : -1;
+			if (lib >= 0) {
+				const std::vector<int32_t> objs{lib};
+				if (ron::sim::can_pay_cost(*_game, a.object, me, -1, lib, 1) <= 0) {
+					_pendingWarnings |= 1;
+					warnResources(a.object, lib);
+				}
+				issueAs_block(me, [&]() -> bool { return _cm.issue_queue(*_game, objs, a.object, 1); });
 			}
 			break;
 		}

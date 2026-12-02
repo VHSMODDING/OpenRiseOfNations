@@ -60,6 +60,7 @@ struct AppOptions {
 		int frame = 0;
 	};
 	std::vector<At> cursors, looks;
+	std::vector<At> clicks;  // --click X,Y@F: a left click at UI pixels (x, y) before frame F
 	int hover_x = -1, hover_y = -1;  // --hover X,Y: the HUD mouse position (UI pixels) for snapshots
 	struct Zoom {
 		int level = 5, frame = 0;

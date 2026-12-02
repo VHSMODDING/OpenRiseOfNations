@@ -142,17 +142,20 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   patrouille non identifié (curseur Move To).
 - Infobulles : seulement sur la carte de commandes (pas sur les objets de la carte, les panneaux, la minicarte) ; pas
   de raccourcis clavier ni de texte help.xml ; verbosité fixe (2).
-- Marché : activation des boutons déduite (marché + droit d'achat, richesse >= prix / stock >= 100) car
-  `update_visibility` @0081ba60 n'est pas relu ; pas d'infobulle sur les boutons ; pas de clignotement rouge quand
-  une transaction échoue. Volet infrastructure : s'ouvre mais reste vide (compteurs d'ouvriers non dessinés).
-- Interface : panneau bibliothèque, messages de jeu hors scripts ; minicarte : couleurs de relation (pref 0x100) et filtre d'alpha par onglet absents.
+- Marché : infobulles d'achat / vente sans les variantes Maj (500) et Alt (tout).
+- Alerte de ressources (`warn_resources`) : seul le flash rouge est fait ; message MessageWin et son S_NOFF_* absents ;
+  appelée seulement depuis la carte (construire, former / rechercher), pas depuis les sorts ni la déclaration de guerre.
+- Volet infrastructure : le test « à l'intérieur » (vslot 0x60 du type) est pris comme université / puits de pétrole, et
+  le test ptype +0x218 des caravanes n'est pas modélisé.
+- Bibliothèque : les pièces `misc` de la carte (séparateurs) que `IFaceLibrary::on_redraw` dessine aussi sont omises
+  (ordre de profondeur non résolu) ; GameInfo.flags bit 31 (autres techs finales) pris à 0.
+- Interface : messages de jeu hors scripts ; minicarte : couleurs de relation (pref 0x100) et filtre d'alpha par onglet absents.
 
 ## Reste à faire (par priorité)
 
 1. **Interface**
-   - Volet infrastructure : compteurs d'ouvriers par bien (fermiers, bûcherons, caravanes, savants, mineurs, pétrole).
-   - Marché : infobulles des boutons, clignotement rouge si la transaction échoue, relire `update_visibility` @0081ba60.
-   - Panneau bibliothèque et mini-bibliothèque (âges, recherches).
+   - Bibliothèque : vue des techs finales (« jeopardy »), sous-couches d'âges (parties qui ne vont pas de 0 à 7),
+     messages de bibliothèque désactivée (`options_disabled`).
    - Messages et alertes du jeu hors scripts (MessageWin), minuteries.
    - Mode HUD réduit (streamlined).
    - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
@@ -182,6 +185,32 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Journal
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
+
+- 2026-12-02 : interface, bibliothèque. Mini-bibliothèque (`hud_mini_library` dans `game.cpp`, d'après
+  `IFaceMiniLibrary::update_visibility` @008145a0 ; `Hud::draw_mini_library`, `on_redraw` @00814210 / `toggle`
+  @00813860) : prochain âge et prochaine tech de chaque ligne, crans `epoch[cat]`, progression teintée (ORANGE âge,
+  HOT_RED / CYAN / GREEN / YELLOW par ligne), clic = QUEUE_UP à la première bibliothèque, réduction persistée
+  (`MiniLibraryOpen`), infobulle RESEARCH ; la ligne de messages des scripts descend à 100 px quand elle est ouverte.
+  Panneau bibliothèque (`hud_library`, d'après `IFaceLibrary::update_visibility` @008081e0 ; `Hud::draw_library`) à la
+  place de la carte pour une bibliothèque terminée : grille âges × lignes (colonne = TechTypeData age), boutons non
+  dessinés quand le fond `_library_full` les montre déjà, acquis / en cours teintés (`get_tech_color` @72bd80),
+  colonne de catégories = raccourci vers la tech disponible ; clic = OPTION_RESEARCH. Outil : `--click X,Y@F`
+  (`MapRenderer::testClick`). Tests ceaging1 : mini-bibliothèque (Written Word mis en recherche, ressources débitées,
+  barre de progression), réduction / réouverture, panneau (Code of Laws lancé depuis le panneau, infobulle Coinage).
+
+- 2026-12-02 : interface, marché et ressources : `update_visibility` @0081ba60 relu (activation = `can_buy_sell`,
+  achat si prix <= richesse, vente si stock >= 100 : déjà conforme ; sans échange, prix -1 donc pas de chiffres,
+  corrigé). Infobulles des boutons du volet (`Hud::draw_tooltip` via `on_button_move` @0081b720 ; achat / vente :
+  chaînes traduites 2719 / 2722 et 2715 / 2717 d'`Options::describe` @724460, lues par `StringTables`). Flash rouge
+  (`MapRenderer::warnResources`, d'après `LeaderOut::warn_resources` @6d3650 / `Console::flash_resource` @7cb8e0)
+  et jaune clignotant au-dessus du plafond (`draw_resource`). Correctif : `--hover` n'était pas gardé si le premier
+  dessin ne trouvait rien sous la souris. Tests : captures caribbean (« Click to Buy 100 Food for 113 »), ceaging1
+  (boutons sans prix ; Colosse trop cher → richesse en rouge, texte noir) ; exe Windows compilé.
+
+- 2026-12-02 : interface, volet infrastructure : `infra_workers` (`econ_gather.cpp`, d'après `draw_infra_area`
+  @00818270), `workers / worker_limit` dans `LeaderEconView`, `LeaderView` et `hud::Resources` (limite =
+  `gather_slots`, caravanes = `get_caravan_limit(who, 1)`), lignes dessinées dans `Hud::draw_resources` (`draw_infra`
+  @00817f30). Capture ceaging1 vérifiée (fermiers 3/3, bûcherons 2/3, autres 0/0). Moteur sim inchangé hors vue.
 
 - 2026-12-01 : section « Reste à faire » réécrite (remplace « Prochaines étapes ») ; état des commits corrigé
   (`b5c476d` poussé sur la PR #1).

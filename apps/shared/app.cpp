@@ -118,6 +118,10 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			std::sscanf(spec.c_str(), "%d:%d:%d", &t.option, &t.menu, &t.type);
 			if (at != std::string::npos) t.frame = std::atoi(spec.c_str() + at + 1);
 			o.options.push_back(t);
+		} else if (a == "--click" && more) {
+			AppOptions::At t;
+			std::sscanf(argv[++i], "%f,%f@%d", &t.x, &t.y, &t.frame);
+			o.clicks.push_back(t);
 		} else if ((a == "--cursor" || a == "--look") && more) {
 			AppOptions::At t;
 			std::sscanf(argv[++i], "%f,%f@%d", &t.x, &t.y, &t.frame);
@@ -267,6 +271,10 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o, bool headless, s
 			r->runCardOption_object(t.option < 0 ? hud::kOptCancel : t.option, -1);
 			if (t.menu >= 0) r->setBuildPage(t.menu);
 			if (t.type >= 0) r->runCardOption_object(1000, t.type);
+		}
+		for (const AppOptions::At& t : o.clicks) {
+			if (t.frame != f) continue;
+			r->testClick(int(t.x), int(t.y));
 		}
 		for (const AppOptions::At& t : o.cursors) {
 			if (t.frame == f) r->setCursorWorldX_y(t.x, t.y);
