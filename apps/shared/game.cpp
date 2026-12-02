@@ -2423,14 +2423,7 @@ hud::State MapRenderer::makeHudState() {
 			// Options::describe @724460, BUY / SELL: translated string 2719 / 2722 ("Click to {Buy $NUMBER0 $GOODTYPE0}
 			// for $NUMBER1 #ICON3", verbosity 2) with 100 and the price when the player can trade, else 2715 / 2717
 			// ("{Buy $NUMBER0 $GOODTYPE0}") with 100. TODO(ui): Shift (500, 2714 / 2716) and Alt (2710 / 2712).
-			static std::unique_ptr<ron::StringTables> loc;
-			if (!loc) {
-				try {
-					loc = std::make_unique<ron::StringTables>(*_files, ron::Language::English);
-				} catch (const std::exception&) {
-					loc = std::make_unique<ron::StringTables>();
-				}
-			}
+			const ron::StringTables* loc = &locStrings();
 			const int me = localPlayer();
 			const bool buy = o.option == hud::kOptBuy;
 			const bool trade = ron::sim::can_buy_sell(*_game, me);
@@ -3569,6 +3562,48 @@ scriptview::Callbacks MapRenderer::scriptCallbacks() {
 	return cb;
 }
 
+const ron::StringTables& MapRenderer::locStrings() {
+	if (!_loc) {
+		try {
+			_loc = std::make_unique<ron::StringTables>(*_files, ron::Language::English);
+		} catch (const std::exception&) {
+			_loc = std::make_unique<ron::StringTables>();
+		}
+	}
+	return *_loc;
+}
+
+// Leader::gain_tech @006dcb60 messages for a notified tech (GameEvent kind 8), as the console leader sees them:
+// - own tech, not a government: 2295 "$TECHNOLOGY0 research complete." in the leader's neon colour;
+// - another leader's age (or final tech): 2298 "$BOZOTHECLOWN0 has researched $TECHNAME1" in RED;
+// - government: own 2299 "Government changed to $DEMOCRACY0." (neon), another's 2300 "$LENIN0 has changed government
+//   to $SOCIALISM1." (RED).
+// TODO(ui): the leader name is get_name (say_full_name with a treaty, "Computer" for hidden teams not modelled), the
+// sounds (S_RESEARCH_COMPLETE, S_AGE_ADVANCE_*, S_GOVERNMENT_CHANGE_*, nukes) and do_notice are not played.
+std::string MapRenderer::techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env) {
+	namespace sim = ron::sim;
+	const int me = localPlayer(), t = ev.value;
+	if (t < 0 || t >= sim::kNumTypes) return {};
+	const ron::StringTables& loc = locStrings();
+	const std::string name = sim::to_utf8(_game->type(t).display_name);
+	const bool gov = sim::is_gov_type(t), age = (t >= 544 && t <= 550) || (t >= 579 && t <= 582);
+	auto subst = [](std::string s, const std::string& key, const std::string& v) {
+		const size_t i = s.find(key);
+		if (i != std::string::npos) s.replace(i, key.size(), v);
+		return s;
+	};
+	const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
+	static constexpr uint32_t kRed = 0xFFFF0000;
+	if (ev.who == me) {
+		color = _sview.leader_neon(env, me);
+		return gov ? subst(loc.translated_at_offset(0xb39c), "$DEMOCRACY0", name) : subst(loc.translated_at_offset(0xb34c), "$TECHNOLOGY0", name);
+	}
+	color = kRed;
+	if (gov) return subst(subst(loc.translated_at_offset(0xb3b0), "$LENIN0", who), "$SOCIALISM1", name);
+	if (age) return subst(subst(loc.translated_at_offset(0xb388), "$BOZOTHECLOWN0", who), "$TECHNAME1", name);
+	return {};
+}
+
 // After each Game::do_frame: the presentation queue, the local game-over, and --script-log output.
 void MapRenderer::consumeScript() {
 	if (!_game) return;
@@ -3581,6 +3616,13 @@ void MapRenderer::consumeScript() {
 	for (; _gameEventsSeen < _game->events.size(); _gameEventsSeen++) {
 		const ron::sim::GameEvent& ev = _game->events[_gameEventsSeen];
 		const int me = localPlayer();
+		if (ev.kind == 8) {
+			uint32_t color = 0;
+			const std::string text = techMessage(ev, color, env);
+			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env);
+			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
+			continue;
+		}
 		const bool won = ev.kind == 3 && ev.who == me, lost = ev.kind == 2 && ev.who == me;
 		if (!won && !lost) continue;
 		const std::string msg = p ? (won ? p->victory_message : p->defeat_message) : std::string();

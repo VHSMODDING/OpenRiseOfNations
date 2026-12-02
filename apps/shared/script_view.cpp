@@ -218,6 +218,8 @@ void View::consume(const ScriptPresentation& p, const Env& env, const Callbacks&
 	marks_ = std::move(marks);
 }
 
+void View::game_message(const std::string& text, uint32_t color, const Env& env) { add_message(text, color, kStdTicks, env); }
+
 void View::game_over(bool won, const std::string& message, const Env& env, const Callbacks& cb) {
 	if (over_) return;
 	over_ = true;

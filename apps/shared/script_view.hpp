@@ -57,6 +57,9 @@ public:
 	void consume(const ron::sim::ScriptPresentation& p, const Env& env, const Callbacks& cb);
 	// Game over from the simulation's event log (victory / defeat of the local leader): the AnimNotice, YOU_WIN /
 	// YOU_LOSE and the game-over line.
+	// A game message (MessageWin::add_message, duration -1 = message_length * 45) from the simulation's event log.
+	void game_message(const std::string& text, uint32_t color, const Env& env);
+	uint32_t leader_neon(const Env& env, int who) const { return neon(env, who); }
 	void game_over(bool won, const std::string& message, const Env& env, const Callbacks& cb);
 
 	// Screen layers drawn after the HUD (MessageWin::on_redraw, AnimNotice::process_all, ScreenArrowSpline::draw_arrows,

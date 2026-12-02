@@ -3,6 +3,7 @@
 // window through Host (host.hpp). Method names keep the original Objective-C selectors spelled name_part(...).
 #pragma once
 
+#include "assets/strings.hpp"
 #include <functional>
 #include <algorithm>
 #include <array>
@@ -502,6 +503,9 @@ private:
 	bool _inPopup;
 	int _popupResult;
 	size_t _gameEventsSeen;
+	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
+	const ron::StringTables& locStrings();
+	std::string techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env);
 	// The game menu (MainMenuBase in interface.xml MAINMENU look): 0 closed, 1 Esc menu, 2 game over.
 	int _gameMenu;
 	std::vector<ron::IfaceRect> _gmRects;
