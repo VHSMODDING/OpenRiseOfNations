@@ -670,13 +670,14 @@ IfaceRect Hud::library_cell_rect(int id) const {
 	if (id < 7) r = rect_in(e, "BUTTON", "age", w, h, id);
 	else if (id < 35) r = rect_in(e, "BUTTON", "tech" + std::to_string((id - 7) / 7), w, h, (id - 7) % 7);
 	else if (id == 35) r = rect_in(e, "BUTTON", "cat_age", w, h);
-	else r = rect_in(e, "BUTTON", "cat", w, h, id - 36);
+	else if (id < 40) r = rect_in(e, "BUTTON", "cat", w, h, id - 36);
+	else r = rect_in(e, "BUTTON", "final_jep", w, h, id - 40);
 	return r.offset(left_.l, left_.t);
 }
 
 int Hud::library_cell_at(int x, int y, const State& s) const {
 	if (!lib_el_ || !s.library.shown || !left_.contains(x, y)) return -1;
-	for (int id = 0; id < 40; id++) {
+	for (int id = 0; id < Library::kCells; id++) {
 		const LibCell& c = s.library.cell(id);
 		if (c.type >= 0 && library_cell_rect(id).contains(x, y)) return id;
 	}
@@ -685,9 +686,13 @@ int Hud::library_cell_at(int x, int y, const State& s) const {
 
 // IFaceLibrary::on_redraw @008071d0 (back) and on_button_redraw
 // @00807b00 (the button, unless no_draw; age_overlay / cat_overlay; then the progress sweep in percent_color).
-// TODO(ui): the final-techs ("jeopardy") view, draw_button_underlays (spans other than 0..7) and options_disabled.
+// TODO(ui): draw_button_underlays (spans other than 0..7) and options_disabled.
 void Hud::draw_library(UiRenderer& ui, const State& s) {
 	const ron::XmlElement& e = *lib_el_;
+	if (s.library.finals) {
+		draw_final_techs(ui, s);
+		return;
+	}
 	// TODO(spec): on_redraw also draws IFACEOPTIONS' misc_tile / misc / blank_button pieces (+3, +3); drawn over the
 	// back they would cut the age grid with the card's 5-column dividers, so their depth order is unresolved: skipped.
 	ui.add(ron::iface_find_piece(e, "back"), float(left_.l), float(left_.t));
@@ -725,6 +730,57 @@ void Hud::draw_library(UiRenderer& ui, const State& s) {
 			ui.next_layer();
 			draw_progress(ui, r, ron::iface_find_piece(e, id < 7 ? "age_progress" : "tech_progress"), c.progress, c.tint);
 		}
+	}
+	ui.next_layer();
+}
+
+// The final techs view: IFaceLibrary::on_redraw @008071d0 draws only jep_back0; on_button_redraw @00807b00 per
+// "final_jep" button i (type 579 + i), rects relative to the button:
+// - researched: jep_tech_button i lit (the row under it: top + height + 1), jep_star, jep_overlay i at
+//   jep_overlay_complete;
+// - being researched: lit button, jep_overlay i at jep_overlay, jep_bar i, jep_bar_fill cut to the progress and
+//   tinted HOT_RED / CYAN / GREEN / YELLOW by i;
+// - available: lit button and jep_overlay i at jep_overlay;
+// - disabled: the unlit button only under the mouse (passover), else nothing (the back shows it).
+void Hud::draw_final_techs(UiRenderer& ui, const State& s) {
+	const ron::XmlElement& e = *lib_el_;
+	const int w = left_.w(), h = left_.h();
+	ui.add(ron::iface_find_piece(e, "jep_back0"), float(left_.l), float(left_.t));
+	static const uint32_t kTint[4] = {0xFFFF6464, 0xFF00FFFF, 0xFF00FF00, 0xFFFFFF00};
+	auto at = [&](const char* name, const IfaceRect& b) {
+		const IfaceRect r = rect_in(e, "IFACERECT", name, w, h);
+		return IfaceRect{b.l + r.l, b.l + r.r, b.t + r.t, b.t + r.b};
+	};
+	for (int i = 0; i < 4; i++) {
+		const LibCell& c = s.library.fin[i];
+		if (c.type < 0) continue;
+		const IfaceRect b = library_cell_rect(40 + i);
+		IfacePiece btn = ron::iface_find_piece(e, "jep_tech_button", i);
+		const IfacePiece overlay = ron::iface_find_piece(e, "jep_overlay", i);
+		const bool researching = c.progress > 0 && c.progress < 1;
+		ui.next_layer();
+		if (c.progress < 1 && !researching && !c.enabled) {
+			if (b.contains(hover_x_, hover_y_)) ui.add(btn, float(b.l), float(b.t));
+			continue;
+		}
+		btn.top += btn.height + 1;
+		ui.add(btn, float(b.l), float(b.t));
+		ui.next_layer();
+		if (c.progress >= 1) {
+			const IfaceRect st = at("jep_star", b), oc = at("jep_overlay_complete", b);
+			ui.add(ron::iface_find_piece(e, "jep_star"), float(st.l), float(st.t), float(st.w()), float(st.h()));  // NORMAL in the exe; its black is cut there by the alpha test
+			ui.add(overlay, float(oc.l), float(oc.t), float(oc.w()), float(oc.h()));
+			continue;
+		}
+		const IfaceRect o = at("jep_overlay", b);
+		ui.add(overlay, float(o.l), float(o.t), float(o.w()), float(o.h()));
+		if (!researching) continue;
+		const IfaceRect br = at("jep_bar", b), fr = at("jep_bar_fill", b);
+		ui.add(ron::iface_find_piece(e, "jep_bar", i), float(br.l), float(br.t), float(br.w()), float(br.h()));
+		ui.next_layer();
+		const IfacePiece fill = ron::iface_find_piece(e, "jep_bar_fill");
+		const float fw = float(fr.w()) * c.progress, sw = float(fill.width) * c.progress;
+		ui.add_sub(fill, 0, 0, sw, float(fill.height), float(fr.l), float(fr.t), fw, float(fr.h()), kTint[i], UiType::Alpha);
 	}
 	ui.next_layer();
 }

@@ -219,6 +219,10 @@ public:
 		uiMouseDown_right_modifiers_clicks(Pt(x, y), false, 0, 1);
 		uiMouseUp_right_modifiers(Pt(x, y), false, 0);
 	}
+	// --tech T (headless tests): the local player gains tech T (gain_tech, no notification).
+	void testGrantTech(int32_t t);
+	// --stock N (headless tests): the local player's six goods set to N.
+	void testSetStock(int32_t n);
 	simd_float2 screenOf(simd_float3 p);
 	void selectAll();
 	void selectInRect_add(UiRect r, bool add);

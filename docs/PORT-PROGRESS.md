@@ -154,7 +154,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Reste à faire (par priorité)
 
 1. **Interface**
-   - Bibliothèque : vue des techs finales (« jeopardy »), sous-couches d'âges (parties qui ne vont pas de 0 à 7),
+   - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7),
      messages de bibliothèque désactivée (`options_disabled`).
    - Messages et alertes du jeu hors scripts (MessageWin), minuteries.
    - Mode HUD réduit (streamlined).
@@ -185,6 +185,15 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Journal
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
+
+- 2026-12-02 : interface, bibliothèque, vue des techs finales (exe Windows compilé) (« jeopardy ») : `Library.finals / fin[4]` (cellules
+  40..43, types 579..582) dans `hud_library` (condition de `update_visibility` @008081e0 : `has_preq(579)`, pas de
+  game_rules 11 ni de flags bit 31), `Hud::draw_final_techs` (d'après `on_redraw` @008071d0 / `on_button_redraw`
+  @00807b00 : jep_back0, bouton allumé, étoile + overlay_complete, barre teintée par ligne, bouton éteint au survol
+  si désactivé). Outils : `--tech T` et `--stock N` (appli, tests seulement). Captures ceaging1 vérifiées (580
+  acquise, 579 lancée par clic avec barre, 581 / 582 disponibles). Écart : la condition `semaphore[1] & 8` d'`on_redraw`
+  n'est pas modélisée.
+- 2026-12-02 : commit `0e66529` (mini-bibliothèque, panneau bibliothèque, marché, alertes, infrastructure).
 
 - 2026-12-02 : interface, bibliothèque. Mini-bibliothèque (`hud_mini_library` dans `game.cpp`, d'après
   `IFaceMiniLibrary::update_visibility` @008145a0 ; `Hud::draw_mini_library`, `on_redraw` @00814210 / `toggle`
