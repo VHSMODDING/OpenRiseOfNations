@@ -3632,6 +3632,30 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		ticks = 3 * std_ticks / 2, blink = true;
 		return subst(loc.translated_at_offset(0xb428), "$PLAYERNAME0", who);
 	}
+	if (ev.kind == 9) {
+		// Object::do_damage warnings (2684..2691, WHITE, standard duration): own city / capital / raid lines for the
+		// victim; allied lines (2685, 2687) when the victim is another leader allied with the console; the unit lines
+		// (2689 raided, 2690 scout, 2691 attacked) only when the attacker is not allied with the victim.
+		// TODO(ui): the ping (-10) / ANNOUNCE_CIRCLE, do_notice and the S_* sounds.
+		const int m = ev.value;
+		const bool ally_line = m == 2685 || m == 2687, unit_line = m >= 2689;
+		if (ally_line ? (ev.who == me || !sim::is_ally(*_game, ev.who, me)) : ev.who != me) return {};
+		if (unit_line && sim::is_ally(*_game, ev.other, ev.who)) return {};
+		std::string text = loc.translated_at_offset(uint32_t(m) * 0x14);
+		std::string city;
+		if (ev.city >= 0 && size_t(ev.city) < _game->cities[size_t(ev.who)].size()) city = _game->cities[size_t(ev.who)][size_t(ev.city)].name;
+		const std::string att = ev.other >= 0 && size_t(ev.other) < _game->leaders.size() ? _game->leaders[size_t(ev.other)].name : std::string();
+		// $UPPERCASE<digit> tokens: CITYNAME0 the city, any other the attacker's name.
+		for (size_t i = text.find('$'); i != std::string::npos; i = text.find('$', i)) {
+			size_t j = i + 1;
+			while (j < text.size() && (std::isupper(uint8_t(text[j])) || std::isdigit(uint8_t(text[j])))) j++;
+			const std::string key = text.substr(i, j - i), v = key == "$CITYNAME0" ? city : att;
+			text.replace(i, j - i, v);
+			i += v.size();
+		}
+		color = 0xFFFFFFFF;
+		return text;
+	}
 	if (ev.kind != 1 || (ev.who != me && ev.other != me)) return {};
 	std::string city;
 	if (ev.who >= 0 && ev.who < 8 && ev.value >= 0 && size_t(ev.value) < _game->cities[size_t(ev.who)].size())
@@ -3677,7 +3701,7 @@ void MapRenderer::consumeScript() {
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 			continue;
 		}
-		if (ev.kind == 1 || ev.kind == 2) {
+		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 9) {
 			uint32_t color = 0;
 			int ticks = 0;
 			bool blink = false;
