@@ -3594,11 +3594,17 @@ std::string MapRenderer::techMessage(const ron::sim::GameEvent& ev, uint32_t& co
 	};
 	const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
 	static constexpr uint32_t kRed = 0xFFFF0000;
+	_msgX = ev.x, _msgY = ev.y;
 	if (ev.who == me) {
 		color = _sview.leader_neon(env, me);
+		// S_RESEARCH_COMPLETE (TODO(spec): the type slots 0x34 / 0xc that pick other keys), S_AGE_ADVANCE_PLAYER,
+		// S_GOVERNMENT_CHANGE_PLAYER.
+		_msgSound = gov ? "GOVERNMENT_CHANGE_PLAYER" : age ? "AGE_ADVANCE_PLAYER" : "RESEARCH_COMPLETE";
 		return gov ? subst(loc.translated_at_offset(0xb39c), "$DEMOCRACY0", name) : subst(loc.translated_at_offset(0xb34c), "$TECHNOLOGY0", name);
 	}
 	color = kRed;
+	_msgX = _msgY = -1;  // the others' lines are not located
+	_msgSound = gov ? "GOVERNMENT_CHANGE_OPPONENT" : sim::is_ally(*_game, me, ev.who) ? "AGE_ADVANCE_ALLY" : "AGE_ADVANCE_OPPONENT";
 	if (gov) return subst(subst(loc.translated_at_offset(0xb3b0), "$LENIN0", who), "$SOCIALISM1", name);
 	if (age) return subst(subst(loc.translated_at_offset(0xb388), "$BOZOTHECLOWN0", who), "$TECHNAME1", name);
 	return {};
@@ -3654,6 +3660,18 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 			i += v.size();
 		}
 		color = 0xFFFFFFFF;
+		_msgX = ev.x, _msgY = ev.y;
+		switch (m) {
+		case 2684: _msgSound = "YOUR_CAPITAL_ATTACKED"; break;
+		case 2685: case 2687: _msgSound = "ALLY_UNDER_ATTACK"; break;
+		case 2686: _msgSound = "CITY_BEING_ATTACKED"; break;
+		case 2688: case 2689: _msgSound = "RAID_ATTACKED"; break;
+		case 2690: _msgSound = "SCOUT_ATTACKED"; break;
+		default: {  // S_AIR_RAID when the attacker is a plane (vslot 0xc0); the attacker object is not in the event
+			_msgSound = "BEING_ATTACKED";
+			break;
+		}
+		}
 		return text;
 	}
 	if (ev.kind != 1 || (ev.who != me && ev.other != me)) return {};
@@ -3666,6 +3684,11 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		if (goods[size_t(k)] > 0) n++, k1 = k, amount = std::max(amount, goods[size_t(k)]);
 	}
 	color = _sview.leader_neon(env, me);
+	if (ev.who >= 0 && ev.who < 8 && ev.value >= 0 && size_t(ev.value) < _game->cities[size_t(ev.who)].size()) {
+		const ron::sim::City& c = _game->cities[size_t(ev.who)][size_t(ev.value)];
+		_msgX = c.x, _msgY = c.y;
+	}
+	_msgSound = ev.who == me ? "YOU_CAPTURED_CITY" : "YOUR_CITY_CAPTURED";
 	if (ev.who == me) {
 		if (n == 0) return subst(loc.translated_at_offset(0x157c), "$CITYNAME0", city);
 		ticks = 4 * std_ticks;  // (1 - (-7)) / 2
@@ -3682,6 +3705,14 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 	return subst(subst(loc.translated_at_offset(0x1540), "$CITYNAME0", city), "$NUMBER0", std::to_string(amount));
 }
 
+// The located event (MessageWin::add_event: minimap ping in the message colour, ANNOUNCE_CIRCLE) and the
+// SoundGlobal one-shot of the message just added.
+void MapRenderer::messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb) {
+	if (_sviewOn && _msgX >= 0 && _msgY >= 0) _sview.add_event(float(_msgX), float(_msgY), color, env);
+	if (!_msgSound.empty() && _sviewOn) _sview.play_global(_msgSound, cb);
+	if (_headless && !_msgSound.empty()) std::printf("frame %d: sound %s\n", _game->frame, _msgSound.c_str());
+}
+
 // After each Game::do_frame: the presentation queue, the local game-over, and --script-log output.
 void MapRenderer::consumeScript() {
 	if (!_game) return;
@@ -3696,8 +3727,10 @@ void MapRenderer::consumeScript() {
 		const int me = localPlayer();
 		if (ev.kind == 8) {
 			uint32_t color = 0;
+			_msgSound.clear(), _msgX = _msgY = -1;
 			const std::string text = techMessage(ev, color, env);
 			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env);
+			if (!text.empty()) messageExtras(color, env, cb);
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 			continue;
 		}
@@ -3705,8 +3738,10 @@ void MapRenderer::consumeScript() {
 			uint32_t color = 0;
 			int ticks = 0;
 			bool blink = false;
+			_msgSound.clear(), _msgX = _msgY = -1;
 			const std::string text = eventMessage(ev, color, ticks, blink, env);
 			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env, ticks, blink);
+			if (!text.empty()) messageExtras(color, env, cb);
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 		}
 		const bool won = ev.kind == 3 && ev.who == me, lost = ev.kind == 2 && ev.who == me;

@@ -869,7 +869,7 @@ void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notif
 	if (!valid_who(who) || t < 0 || t >= kNumTypes) return;
 	if (notify) {  // messages and sounds only: a tool-log entry, never read by the simulation
 		GameEvent e;
-		e.frame = g.frame, e.kind = 8, e.who = who, e.value = t;
+		e.frame = g.frame, e.kind = 8, e.who = who, e.value = t, e.x = x, e.y = y;
 		g.events.push_back(e);
 	}
 	Leader& l = L(g, who);
