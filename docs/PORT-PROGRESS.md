@@ -157,7 +157,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7),
      messages de bibliothèque désactivée (`options_disabled`).
    - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
-     joueur, gouvernement) ; restent les ~80 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
+     joueur, gouvernement), les captures de villes et les défaites ; « sous attaque » demande d'abord les estampilles
+     attack / raid / capital / ally de `do_damage` (état parcouru, TODO combat-spec 5.3) ; restent les ~80 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
      formées, captures, défaites, sorts, attrition, carburant...), les sons et `do_notice` ; minuteries.
    - Mode HUD réduit (streamlined).
    - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
@@ -187,6 +188,13 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Journal
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
+
+- 2026-12-02 : interface, messages de capture et de défaite : `MapRenderer::eventMessage` (GameEvent 1 / 2, d'après
+  `Cities::capture_city` @00733380 et `Leader::defeat` @006ecb00) : 275 / 274 / 270 (captureur : sans butin, un bien,
+  capitale pillée), 277 / 272 (victime), 2306 « defeated » (gris, durée -2, clignotant : `Message.blink`, rythme
+  `graphic_tick & 8` supposé). Tests tut2 : « City of Ethandun lost. » (f284, capture vérifiée), en `--play 1`
+  « City of Ethandun captured. Plunder: +125 Metal » (f266) ; tut2 1000 frames self-check OK ; exe Windows compilé.
+  Non faits : ping / cercle / bulles, événements des alliés, sons, `do_notice` ; défaite non vue à l'écran.
 
 - 2026-12-02 : interface, messages du jeu (1re tranche) : `gain_tech` notifié consigne un `GameEvent` kind 8 (journal
   outil, hors simulation) ; `MapRenderer::techMessage` (d'après `Leader::gain_tech` @006dcb60) : 2295 « research

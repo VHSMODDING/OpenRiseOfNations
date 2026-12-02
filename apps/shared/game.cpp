@@ -3604,6 +3604,60 @@ std::string MapRenderer::techMessage(const ron::sim::GameEvent& ev, uint32_t& co
 	return {};
 }
 
+// Cities::capture_city @00733380 and Leader::defeat @006ecb00 messages (GameEvent kinds 1 and 2) for the console leader.
+// Capture (standard duration, at the city):
+// - captor, no plunder: 275 "City of $CITYNAME0 captured." (neon); one plundered good (the captor's scarcest):
+//   274 "City of $CITYNAME0 captured. Plunder: +$NUMBER0 $GOODTYPE1" (neon, duration -7); every good (capital
+//   sacked): 270 "$CITYNAME0: Capital Sacked! Plunder: +$NUMBER0 All" (neon, -7);
+// - victim: 277 "City of $CITYNAME0 lost." (WHITE), or with salvage 272 "$CITYNAME0: Capital Sacked! Salvage:
+//   +$NUMBER0 All" (neon, -7).
+// Defeat: add_simple_message(2306 "$PLAYERNAME0 defeated.", -2 duration, ping -5 = blinking) for every leader.
+// TODO(ui): the located event (minimap ping, ANNOUNCE_CIRCLE, text bubbles "City Captured!" / "Captured!"), the
+// third-party "Captured!" / "City Lost!" events for allies, do_notice and the sounds are not done.
+std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink,
+                                      const scriptview::Env& env) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	const ron::StringTables& loc = locStrings();
+	auto subst = [](std::string s, const std::string& key, const std::string& v) {
+		const size_t i = s.find(key);
+		if (i != std::string::npos) s.replace(i, key.size(), v);
+		return s;
+	};
+	const int std_ticks = 5 * 45;  // message_length * 45
+	ticks = std_ticks, blink = false;
+	if (ev.kind == 2) {
+		const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
+		color = 0xFFB4B4B4;  // LIGHT_GREY, add_message's default
+		ticks = 3 * std_ticks / 2, blink = true;
+		return subst(loc.translated_at_offset(0xb428), "$PLAYERNAME0", who);
+	}
+	if (ev.kind != 1 || (ev.who != me && ev.other != me)) return {};
+	std::string city;
+	if (ev.who >= 0 && ev.who < 8 && ev.value >= 0 && size_t(ev.value) < _game->cities[size_t(ev.who)].size())
+		city = _game->cities[size_t(ev.who)][size_t(ev.value)].name;
+	const auto& goods = ev.who == me ? ev.goods : ev.goods2;
+	int n = 0, k1 = -1, amount = 0;
+	for (int k = 0; k < 6; k++) {
+		if (goods[size_t(k)] > 0) n++, k1 = k, amount = std::max(amount, goods[size_t(k)]);
+	}
+	color = _sview.leader_neon(env, me);
+	if (ev.who == me) {
+		if (n == 0) return subst(loc.translated_at_offset(0x157c), "$CITYNAME0", city);
+		ticks = 4 * std_ticks;  // (1 - (-7)) / 2
+		if (n == 1)
+			return subst(subst(subst(loc.translated_at_offset(0x1568), "$CITYNAME0", city), "$NUMBER0", std::to_string(amount)),
+			             "$GOODTYPE1", sim::to_utf8(_game->type(k1).display_name));
+		return subst(subst(loc.translated_at_offset(0x1518), "$CITYNAME0", city), "$NUMBER0", std::to_string(amount));
+	}
+	if (n == 0) {
+		color = 0xFFFFFFFF;
+		return subst(loc.translated_at_offset(0x15a4), "$CITYNAME0", city);
+	}
+	ticks = 4 * std_ticks;
+	return subst(subst(loc.translated_at_offset(0x1540), "$CITYNAME0", city), "$NUMBER0", std::to_string(amount));
+}
+
 // After each Game::do_frame: the presentation queue, the local game-over, and --script-log output.
 void MapRenderer::consumeScript() {
 	if (!_game) return;
@@ -3622,6 +3676,14 @@ void MapRenderer::consumeScript() {
 			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env);
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 			continue;
+		}
+		if (ev.kind == 1 || ev.kind == 2) {
+			uint32_t color = 0;
+			int ticks = 0;
+			bool blink = false;
+			const std::string text = eventMessage(ev, color, ticks, blink, env);
+			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env, ticks, blink);
+			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 		}
 		const bool won = ev.kind == 3 && ev.who == me, lost = ev.kind == 2 && ev.who == me;
 		if (!won && !lost) continue;
