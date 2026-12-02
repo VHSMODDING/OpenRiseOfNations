@@ -505,6 +505,7 @@ private:
 	size_t _gameEventsSeen;
 	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
 	const ron::StringTables& locStrings();
+	std::string eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink, const scriptview::Env& env);
 	std::string techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env);
 	// The game menu (MainMenuBase in interface.xml MAINMENU look): 0 closed, 1 Esc menu, 2 game over.
 	int _gameMenu;

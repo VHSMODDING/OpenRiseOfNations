@@ -58,7 +58,7 @@ public:
 	// Game over from the simulation's event log (victory / defeat of the local leader): the AnimNotice, YOU_WIN /
 	// YOU_LOSE and the game-over line.
 	// A game message (MessageWin::add_message, duration -1 = message_length * 45) from the simulation's event log.
-	void game_message(const std::string& text, uint32_t color, const Env& env);
+	void game_message(const std::string& text, uint32_t color, const Env& env, int ticks = -1, bool blink = false);
 	uint32_t leader_neon(const Env& env, int who) const { return neon(env, who); }
 	void game_over(bool won, const std::string& message, const Env& env, const Callbacks& cb);
 
@@ -97,6 +97,7 @@ private:
 		std::string text, prefix;  // prefix: chat "Name (Nation): " in the sender's text colour
 		uint32_t color = 0xFFB4B4B4, prefix_color = 0xFFFFFFFF;
 		int start = 0, end = 0;
+		bool blink = false;  // ping -5 (Leader::defeat): shown while graphic_tick & 8
 	};
 	struct Bubble {
 		std::string text;

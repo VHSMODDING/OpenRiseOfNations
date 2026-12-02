@@ -218,7 +218,10 @@ void View::consume(const ScriptPresentation& p, const Env& env, const Callbacks&
 	marks_ = std::move(marks);
 }
 
-void View::game_message(const std::string& text, uint32_t color, const Env& env) { add_message(text, color, kStdTicks, env); }
+void View::game_message(const std::string& text, uint32_t color, const Env& env, int ticks, bool blink) {
+	add_message(text, color, ticks > 0 ? ticks : kStdTicks, env);
+	if (blink && !messages_.empty()) messages_.back().blink = true;  // ping -5
+}
 
 void View::game_over(bool won, const std::string& message, const Env& env, const Callbacks& cb) {
 	if (over_) return;
@@ -377,6 +380,10 @@ void View::draw_messages(UiRenderer& ui, const Env& env, int x, int y) {
 	ui.next_layer();
 	int cy = y;
 	for (size_t i = 0; i < live.size(); i++) {
+		if (live[i]->blink && (env.tick & 8)) {  // TODO(spec): the exact blink of ping -5 entries (graphic_tick & 8 assumed)
+			cy += int(lines[i].size()) * m->line_height;
+			continue;
+		}
 		for (size_t k = 0; k < lines[i].size(); k++) {
 			const std::string& l = lines[i][k];
 			if (k == 0 && !live[i]->prefix.empty() && l.size() >= live[i]->prefix.size()) {
