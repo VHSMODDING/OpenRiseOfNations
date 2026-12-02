@@ -410,7 +410,13 @@ struct Heights {
 // holder), 6 capital recaptured (who), 7 building captured (who = new owner, other = old owner, o / o2), 8 tech gained with
 // notification (Leader::gain_tech param_4: who, value = the type; the front end turns it into MessageWin lines), 9 attack
 // warning (Object::do_damage stamps: who = victim, other = attacker, value = translated string index 2684..2691,
-// x / y = the target's position, city = the victim's city index or -1).
+// x / y = the target's position, city = the victim's city index or -1), 10 leaders met (LeaderOut::say_meet: who met other),
+// 11 diplomacy changed (Leader::set_diplo: who, other, value = new state 0 war / 1 peace / 2 alliance, o = old state),
+// 12 a team mate follows a diplomacy change (Leader::ally_diplo: who, other, value = new state), 13 exploration
+// (Unit::explore_goody: who, value = good, o = amount, x / y), 14 attrition warning (Unit::suffer_attrition: who,
+// value = translated string offset), 15 planes crash without a landing place (Unit::check_fuel: who), 16 city
+// assimilated (City::assimilate: who, value = city), 17 city grew (City::check_upgrade: who, value = city, o = the new
+// city type), 18 caravan arrival (City::new_caravan: who, value = city, o = amount, o2 = good).
 struct GameEvent {
 	int32_t frame = 0, kind = 0, who = -1, other = -1, o = -1, o2 = -1, value = 0;
 	int32_t x = -1, y = -1, city = -1;
@@ -523,6 +529,7 @@ public:
 	bool game_over = false, victory_checked = false;
 	int32_t musical_chairs = 0;
 	std::vector<GameEvent> events;  // tool log (see GameEvent); not simulation state
+	uint8_t attrition_warned = 0;   // Leader +0x1f8 as a presentation flag: the once-a-game attrition warning (event 14)
 	std::vector<PlacedRange> mountains; // MountainsData (placed ranges, scenario order)
 	// ---- the computer opponent (sim/ai.hpp)
 	std::array<std::array<Army, 16>, 8> armies{};  // Armies.lists[who]: 16 slots per player (Armies::init)

@@ -157,6 +157,13 @@ public:
 	int _zoom = 5;
 	bool _bloom = true;
 	bool _paused = false;
+	int _speed = 2;  // timings[] index (frame-spec 1): 0 very slow .. 3 very fast; OPTION_SLOWER / FASTER
+	int _cycleIdx = 0;
+	// player_profile.prefs: 0x100 relation colours (OPTION_TOGGLE_FF_COLORS), 4 the stats panel shown with tab
+	// stat_mode (0 normal, 1 military, 2 economy, 3 market, 4 library ... 8 wonders): the minimap filters by tab.
+	bool _relationColors = false, _statShown = false;
+	int _statMode = 0;
+	void minimapColor_rgb(int who, int slot, uint8_t rgb[3]);
 	bool _fogOn = true;
 	bool _advancedMenu = false;  // the "Advanced Menu" pref (bar button advanced_options; settings key AdvancedMenu)
 	bool _hudOn = true;
@@ -193,6 +200,14 @@ public:
 	bool issueMoveWho_objects_x_y(int who, const std::vector<int32_t>& objs, int32_t x, int32_t y);
 	simd_float2 groundAt(Pt p);
 	bool commandGarrisonAt(Pt p);
+	void followTransports();
+	std::map<std::pair<int, int>, std::vector<int>> _boatCargo;  // selected barge -> the selected units it carries
+	// GUARD on the own or allied unit / building under p (UI points); ATTACK_GROUND at a ground point; ADVANCE
+	// (Options::exec OPTION_ADVANCE: an attack-move 0x480 ahead of the selection).
+	bool commandGuardAt(Pt p, uint32_t m);
+	bool commandDisembarkAt(Pt p, uint32_t m);
+	void commandAttackGroundAt(float x, float y, uint32_t m);
+	void commandAdvance(uint32_t m);
 	// Citizens on an own or allied building: SWARM_AROUND, BUILD_AT for an unfinished site, REPAIR when damaged.
 	bool commandRepairAt(Pt p, bool repair_only);
 	bool commandAirstrikeAt(Pt p);                // FLIGHT at the enemy under the cursor (planes / their bases)
@@ -304,6 +319,13 @@ public:
 	void uiMagnify_at(float amount, Pt p);
 	void edgeScroll(double dtMs);
 	bool handleGroupKey(const KeyEvent& e);
+	// KeyMap defaults (apps/shared/keymap_table.hpp, Console::exec_keymap): true when the key ran an option.
+	bool handleHotkey(const KeyEvent& e);
+	bool runGlobalOption_param(int option, int param);
+	// OPTION_CYCLE_* / NOZOOM_* / ALL_* (kind: 0 idle citizens, 1 idle military, 2 generals, 3 scouts, 4 spies,
+	// 5 patriots, 6 busy citizens; 100 + TypeIndex: buildings of that line). how: 0 cycle + centre, 1 no zoom, 2 all.
+	void cycleSelect_how(int kind, int how);
+	double simFrameMs() const;
 	const ron::sim::ScriptPresentation* pres();
 	bool hudVisible();
 	void setUiWidth_height_scale(int w, int h, float scale);
@@ -532,6 +554,10 @@ private:
 	void messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb);
 	int _msgX = -1, _msgY = -1;
 	std::string eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink, const scriptview::Env& env);
+	void confirmDeclare(int whom);
+	std::string eventMessage2(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, const scriptview::Env& env);
+	std::string _pendingLine;
+	uint32_t _pendingColor = 0;
 	std::string techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env);
 	// The game menu (MainMenuBase in interface.xml MAINMENU look): 0 closed, 1 Esc menu, 2 game over.
 	int _gameMenu;

@@ -1,7 +1,5 @@
-re/decomp/diplo
-CommandPackage::process_treaty
-CommandPackage::process_declare
-CommandPackage::process_clear_all
-CommandManager::issue_treaty
-CommandManager::issue_declare
-CommandManager::issue_clear_all
+re/decomp/diplo2
+Options::do_declare_war$
+GroupOut::validate_declare
+LeaderData::get_declare_cost
+LeaderData::declare_cost

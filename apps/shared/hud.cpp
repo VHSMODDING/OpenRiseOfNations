@@ -82,6 +82,45 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 		if (const ron::XmlElement* n = e.child("DESC")) o.desc = n->get("#text");
 		option_info_.push_back(o);
 	});
+	// help.xml: ENTRY name -> STRING, mixed content kept in order (<BULLET/> starts a bulleted line).
+	{
+		const std::string t = files.read_text("Data/help.xml");
+		size_t i = 0;
+		while ((i = t.find("<ENTRY name=\"", i)) != std::string::npos) {
+			const size_t n0 = i + 13, n1 = t.find('"', n0);
+			const size_t s0 = t.find("<STRING>", n1), e0 = t.find("</ENTRY>", n1);
+			if (n1 == std::string::npos || s0 == std::string::npos || s0 > e0) { i = n1; continue; }
+			const size_t s1 = t.find("</STRING>", s0);
+			std::string raw = t.substr(s0 + 8, s1 - s0 - 8), out;
+			bool space = false;
+			for (size_t k = 0; k < raw.size(); k++) {
+				if (raw[k] == '<') {
+					const size_t gt = raw.find('>', k);
+					const std::string tag = raw.substr(k, gt - k + 1);
+					if (tag.rfind("<BULLET", 0) == 0) {
+						while (!out.empty() && out.back() == ' ') out.pop_back();
+						if (!out.empty()) out += '\n';
+						out += "\xE2\x80\xA2 ";
+						space = false;
+					} else if (tag.rfind("<SPACE", 0) == 0) {
+						out += ' ';
+					}
+					k = gt;
+					continue;
+				}
+				const char c = raw[k];
+				if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+					space = true;
+					continue;
+				}
+				if (space && !out.empty() && out.back() != '\n' && out.back() != ' ') out += ' ';
+				space = false;
+				out += c;
+			}
+			help_[t.substr(n0, n1 - n0)] = out;
+			i = s1;
+		}
+	}
 	// icon_texs.xml: the inline #ICONn pieces (Buffer::init_icon_texs @005112d0).
 	const ron::XmlElement icons = ron::parse_xml(files.read_text("Data/icon_texs.xml"));
 	ron::for_each_element(icons, "IFACETEX", [&](const ron::XmlElement& e) { icons_.push_back(ron::iface_piece(e)); });
@@ -96,6 +135,13 @@ void Hud::layout(int w, int h) {
 	left_ = rect_in(*base_el_, "IFACERECT", "left_window", bw, bh).offset(base_.l, base_.t);
 	mid_ = rect_in(*base_el_, "IFACERECT", "mid_window", bw, bh).offset(base_.l, base_.t);
 	right_ = rect_in(*base_el_, "IFACERECT", "right_window", bw, bh).offset(base_.l, base_.t);
+	if (!opened_) {
+		// update_visibility, streamlined: the mid window (minimap) moves to the right end of the right slot's rect,
+		// the right slot to x = left slot's right edge, narrowed by the mid window (362 px at 1024).
+		const int mw = mid_.w(), rr = right_.r;
+		mid_.l = rr - mw, mid_.r = rr;
+		right_.l = left_.r, right_.r = rr - mw;
+	}
 	bar_buttons_.clear();
 	for (const char* n : {"pause", "advanced_options", "ping", "diplo", "chat", "stats"}) {
 		bar_buttons_.push_back(rect_in(*base_el_, "BUTTON", n, bw, bh).offset(base_.l, base_.t));
@@ -175,17 +221,18 @@ int Hud::option_index(const std::string& english_name) const {
 ron::IfacePiece Hud::base_piece(const std::string& name) const { return ron::iface_find_piece(*base_el_, name); }
 
 bool Hud::captures(int x, int y) const {
-	for (const IfaceRect* r : {&left_, &mid_, &right_, &display_btn_, &res_win_}) {
+	for (const IfaceRect* r : {&mid_, &display_btn_, &res_win_}) {
 		if (r->contains(x, y)) return true;
 	}
+	if (slots_shown_ && (left_.contains(x, y) || right_.contains(x, y))) return true;
 	if (ml_el_ && minilib_button_rect(5).contains(x, y)) return true;
 	if (ml_el_ && minilib_open_) {
 		IfaceRect back = minilib_win_;
 		back.b = back.t + ron::iface_find_piece(*ml_el_, "back").height;
 		if (back.contains(x, y)) return true;
 	}
-	for (const IfaceRect& r : bar_buttons_) {
-		if (r.contains(x, y)) return true;
+	for (size_t i = 0; i < bar_buttons_.size(); i++) {
+		if ((opened_ || i >= 6) && bar_buttons_[i].contains(x, y)) return true;  // the bar buttons hide when streamlined
 	}
 	const IfaceRect cap = rect_in(*base_el_, "IFACERECT", "cap_area", base_.w(), base_.h());
 	if (cap.contains(x, y)) return true;
@@ -260,10 +307,12 @@ void Hud::draw_health(UiRenderer& ui, const IfaceRect& r, int hp, int max_hp, bo
 
 void Hud::draw(UiRenderer& ui, const State& s) {
 	layout(ui.width(), ui.height());
+	slots_shown_ = opened_ || !s.selection.empty();  // GroupData::show_interface (own selection; build mode implies one)
 	ui.depth = 0;
 	draw_bar(ui, s);
 	ui.next_window();
 	draw_minimap(ui, s);
+	draw_display_button(ui);  // over the minimap frame when streamlined
 	ui.next_window();
 	draw_selected(ui, s);
 	ui.next_window();
@@ -276,6 +325,38 @@ void Hud::draw(UiRenderer& ui, const State& s) {
 	draw_mini_library(ui, s);
 	ui.next_window();
 	draw_tooltip(ui, s);
+}
+
+bool Hud::help_key(const std::string& key, Tip& tip) const {
+	bool any = false;
+	for (const std::string& k : {key, key + "MV", key + "NV"}) {
+		auto it = help_.find(k);
+		if (it == help_.end()) continue;
+		std::string text = it->second;
+		for (size_t p; (p = text.find("$HOTKEYSTRING")) != std::string::npos;) text.erase(p, 14);
+		size_t a = 0;
+		while (a <= text.size()) {
+			size_t b = text.find('\n', a);
+			if (b == std::string::npos) b = text.size();
+			if (b > a) tip.lines.push_back(text.substr(a, b - a));
+			a = b + 1;
+		}
+		any = true;
+	}
+	return any;
+}
+
+std::string Hud::help_key_at(int x, int y) const {
+	if (map_.contains(x, y)) return "IFACEMINIMAP_MOUSEOVER";
+	if (display_btn_.contains(x, y)) return "MAIN";
+	const int bw = base_.w(), bh = base_.h();
+	if (rect_in(*base_el_, "IFACERECT", "pop_cap", bw, bh).contains(x, y)) return "POPCAP";
+	if (rect_in(*base_el_, "IFACERECT", "city_cap", bw, bh).contains(x, y)) return "CITYCAP";
+	static const char* bar[8] = {"PAUSE", "TOGGLEADVANCED", "PING", "DIPLO", "CHAT", "STATS", "TOGGLEHELP", "MENU"};
+	for (size_t i = 0; i < bar_buttons_.size() && i < 8; i++) {
+		if ((opened_ || i >= 6) && bar_buttons_[i].contains(x, y)) return bar[i];
+	}
+	return "";
 }
 
 // Scene::prepare_mouseover_text @008b9520 / render_mouseover_text @008bda80 for the command card: after 2 still ticks
@@ -325,20 +406,33 @@ void Hud::draw_tooltip(UiRenderer& ui, const State& s) {
 			slot = 100 + id;
 		}
 	}
-	if (!op) {
-		if (tip_slot_ != -2) tip_slot_ = -1;  // keep a pending hover_now until something is under it
-		return;
-	}
-	if (tip_slot_ == -2) tip_slot_ = slot, tip_since_ = s.graphic_tick - 2;  // hover_now
-	if (slot != tip_slot_) tip_slot_ = slot, tip_since_ = s.graphic_tick;
-	if (s.graphic_tick - tip_since_ < 2) return;
+	// Help keys (MouseOver type 0x4000) over HUD elements, then the map object under the mouse.
 	Tip tip;
-	if (op->option >= 0 && size_t(op->option) < option_info_.size()) {
-		const OptionInfo& oi = option_info_[size_t(op->option)];
-		tip.title = "{" + oi.name + "}";
-		if (!oi.desc.empty()) tip.lines.push_back(oi.desc);
+	int wait = 2;  // MouseOver::describe: objects wait 3 ticks after the hover starts
+	if (!op) {
+		const std::string key = help_key_at(hover_x_, hover_y_);
+		if (!key.empty() && help_key(key, tip)) {
+			slot = 500 + int(std::hash<std::string>()(key) % 1000);
+		} else if (s.object_tip && !captures(hover_x_, hover_y_)) {
+			int id = 0;
+			if (s.object_tip(hover_x_, hover_y_, tip, id)) slot = 2000 + (id & 0x3fffffff), wait = 3;
+		}
+		if (tip.title.empty() && tip.lines.empty()) {
+			if (tip_slot_ != -2) tip_slot_ = -1;  // keep a pending hover_now until something is under it
+			return;
+		}
 	}
-	if (s.describe) s.describe(*op, tip);
+	if (tip_slot_ == -2) tip_slot_ = slot, tip_since_ = s.graphic_tick - wait;  // hover_now
+	if (slot != tip_slot_) tip_slot_ = slot, tip_since_ = s.graphic_tick;
+	if (s.graphic_tick - tip_since_ < wait) return;
+	if (op) {
+		if (op->option >= 0 && size_t(op->option) < option_info_.size()) {
+			const OptionInfo& oi = option_info_[size_t(op->option)];
+			tip.title = "{" + oi.name + "}";
+			if (!oi.desc.empty()) tip.lines.push_back(oi.desc);
+		}
+		if (s.describe) s.describe(*op, tip);
+	}
 	if (tip.title.empty() && tip.lines.empty()) return;
 	ron::backend::UiRenderer::Markup m;
 	static const char* kTags[5] = {"helpbox_size1", "helpbox_size2", "helpbox_size3", "helpbox_size4", "helpbox_size5"};
@@ -354,13 +448,15 @@ void Hud::draw_tooltip(UiRenderer& ui, const State& s) {
 	const int max_w = ui_w_ / 2;  // help_box_width
 	std::vector<std::string> lines;
 	const std::string tail = tip.cost + tip.hotkey;
-	if (ui.markup_width(m, tip.title + tail) <= max_w - 5) {
+	if (tip.title.empty()) {
+		// help keys carry their own "{TITLE}: body" markup
+	} else if (ui.markup_width(m, tip.title + tail) <= max_w - 5) {
 		lines.push_back(tip.title + tail);
 	} else {
 		lines.push_back(tip.title);
 		if (!tail.empty()) lines.push_back(tail);
 	}
-	if (!tip.lines.empty()) lines.push_back("");
+	if (!tip.lines.empty() && !tip.title.empty()) lines.push_back("");
 	for (const std::string& l : tip.lines) {
 		// Word wrap to the box width.
 		std::string cur;
@@ -397,41 +493,60 @@ void Hud::draw_bar(UiRenderer& ui, const State& s) {
 	const ron::XmlElement& b = *base_el_;
 	const int bw = base_.w(), bh = base_.h();
 	const bool card_visible = !s.selection.empty();
-	// Slot backgrounds: the left slot only when none of its panels shows, the right slot always (opened).
+	// Slot backgrounds (on_window_redraw): the left slot only when none of its panels shows, the right slot when opened.
 	const IfacePiece back = ron::iface_find_piece(b, "back");
-	if (!card_visible) {
+	if (slots_shown_ && !card_visible) {
 		ui.tile(back, left_, kWhite, UiType::Normal);
 		ui.border(ron::iface_find_border(b, "back"), left_);
 	}
-	ui.tile(back, right_, kWhite, UiType::Normal);
+	if (opened_) ui.tile(back, right_, kWhite, UiType::Normal);
 	ui.next_layer();
-	// The bar across the top 34 px, then the clock.
-	ui.tile(ron::iface_find_piece(b, "bar"), {base_.l, base_.r, base_.t, base_.t + 34});
+	// The bar across the top 34 px: over the left slot when it shows, across the whole HUD when opened; then the clock.
+	const IfacePiece bar = ron::iface_find_piece(b, "bar");
+	if (opened_) ui.tile(bar, {base_.l, base_.r, base_.t, base_.t + 34});
+	else if (slots_shown_) ui.tile(bar, {left_.l, left_.r, base_.t, base_.t + 34});
 	ui.next_layer();
-	const IfaceRect timer = rect_in(b, "IFACERECT", "timer_area2", bw, bh).offset(base_.l, base_.t);
-	ui.add(ron::iface_find_piece(b, "time_back"), float(timer.l), float(timer.t), float(timer.w()), float(timer.h()), kWhite, UiType::Normal);
-	{
+	if (opened_) {
+		const IfaceRect timer = rect_in(b, "IFACERECT", "timer_area2", bw, bh).offset(base_.l, base_.t);
+		ui.add(ron::iface_find_piece(b, "time_back"), float(timer.l), float(timer.t), float(timer.w()), float(timer.h()), kWhite, UiType::Normal);
 		// draw_button_row_area: "<speed>: H:MM:SS", font clock_size, white with a 1,1 black shadow; blinks off while paused.
+		static const char* const speeds[4] = {"Very Slow", "Slow", "Normal", "Fast"};
 		const int f = ui.font_tag("clock_size");
-		if (!(s.paused && (s.graphic_tick & 8))) ui.text_centered(f, std::string(s.paused ? "Paused" : "Normal") + ": " + clock_text(s.frame), timer, kWhite, kBlack);
+		if (!(s.paused && (s.graphic_tick & 8)))
+			ui.text_centered(f, std::string(s.paused ? "Paused" : speeds[std::clamp(s.speed, 0, 3)]) + ": " + clock_text(s.frame), timer, kWhite, kBlack);
 	}
-	// Frame edges (tile_random): left edge, bottom and right edges.
-	ui.tile(ron::iface_find_piece(b, "left_tile"), rect_in(b, "IFACERECT", "left_tile", bw, bh).offset(base_.l, base_.t));
-	for (int i = 0; i < 2; i++) {
-		ui.tile(ron::iface_find_piece(b, "right_tile", i), rect_in(b, "IFACERECT", "right_tile", bw, bh, i).offset(base_.l, base_.t));
+	// Frame edges (tile_random): the left edge with the left slot; streamlined, the bottom edge under the left slot
+	// and the end cap at its right edge; opened, the bottom and right edges.
+	if (slots_shown_) ui.tile(ron::iface_find_piece(b, "left_tile"), rect_in(b, "IFACERECT", "left_tile", bw, bh).offset(base_.l, base_.t));
+	if (!opened_) {
+		if (slots_shown_) {
+			ui.tile(ron::iface_find_piece(b, "left_tile_only"), rect_in(b, "IFACERECT", "left_tile_only", bw, bh).offset(base_.l, base_.t));
+			const IfacePiece cap = ron::iface_find_piece(b, "streamlined_end_cap");
+			ui.add(cap, float(left_.r), float(base_.b - cap.height));
+		}
+	} else {
+		for (int i = 0; i < 2; i++) {
+			ui.tile(ron::iface_find_piece(b, "right_tile", i), rect_in(b, "IFACERECT", "right_tile", bw, bh, i).offset(base_.l, base_.t));
+		}
+		// Bar buttons: their tex at native size (attached buttons: visible only when opened).
+		const char* names[6] = {"pause", "advanced_options", "ping", "diplo", "chat", "stats"};
+		for (int i = 0; i < 6; i++) {
+			const ron::XmlElement* e = ron::iface_child(b, "BUTTON", names[i]);
+			if (!e) continue;
+			const ron::XmlElement* t = ron::iface_child(*e, "IFACETEX", "tex");
+			if (t) ui.add(ron::iface_piece(*t), float(bar_buttons_[size_t(i)].l), float(bar_buttons_[size_t(i)].t));
+		}
 	}
-	// Bar buttons: their tex at native size.
-	const char* names[6] = {"pause", "advanced_options", "ping", "diplo", "chat", "stats"};
-	for (int i = 0; i < 6; i++) {
-		const ron::XmlElement* e = ron::iface_child(b, "BUTTON", names[i]);
-		if (!e) continue;
-		const ron::XmlElement* t = ron::iface_child(*e, "IFACETEX", "tex");
-		if (t) ui.add(ron::iface_piece(*t), float(bar_buttons_[size_t(i)].l), float(bar_buttons_[size_t(i)].t));
-	}
-	// The display (collapse) button: a vertical 3-slice with three arrows in the middle (on_button_redraw @00811020).
+	ui.next_layer();
+}
+
+void Hud::draw_display_button(UiRenderer& ui) {
+	const ron::XmlElement& b = *base_el_;
+	// The display (collapse) button: a vertical 3-slice with three arrows in the middle (on_button_redraw @00811020),
+	// pointing right when opened, left when streamlined.
 	ui.vexpander(ron::iface_find_piece(b, "collapse_button_up0"), ron::iface_find_piece(b, "collapse_button_up1"),
 	             ron::iface_find_piece(b, "collapse_button_up2"), display_btn_);
-	const IfacePiece arrow = ron::iface_find_piece(b, "collapse_button_arrow_right");
+	const IfacePiece arrow = ron::iface_find_piece(b, opened_ ? "collapse_button_arrow_right" : "collapse_button_arrow_left");
 	const int ay = display_btn_.t + (display_btn_.h() - 3 * arrow.height - 4) / 2;
 	for (int k = 0; k < 3; k++) {
 		ui.add(arrow, float(display_btn_.l + (display_btn_.w() - arrow.width) / 2), float(ay + k * (arrow.height + 2)));
@@ -686,7 +801,6 @@ int Hud::library_cell_at(int x, int y, const State& s) const {
 
 // IFaceLibrary::on_redraw @008071d0 (back) and on_button_redraw
 // @00807b00 (the button, unless no_draw; age_overlay / cat_overlay; then the progress sweep in percent_color).
-// TODO(ui): draw_button_underlays (spans other than 0..7) and options_disabled.
 void Hud::draw_library(UiRenderer& ui, const State& s) {
 	const ron::XmlElement& e = *lib_el_;
 	if (s.library.finals) {
@@ -697,6 +811,24 @@ void Hud::draw_library(UiRenderer& ui, const State& s) {
 	// back they would cut the age grid with the card's 5-column dividers, so their depth order is unresolved: skipped.
 	ui.add(ron::iface_find_piece(e, "back"), float(left_.l), float(left_.t));
 	ui.next_layer();
+	if (s.library.partial_span) {
+		// draw_button_underlays @00806960: under each visible age button, its 46x39 strip of age_underlay (the piece
+		// moved right by (width + 1) per age), at the button's rect - (5, 1); the first loses 4 px on the left, the
+		// last 4 px on the right.
+		const IfacePiece u = ron::iface_find_piece(e, "age_underlay");
+		for (int i = 0; i < 7; i++) {
+			if (s.library.age[i].type < 0) continue;
+			const IfaceRect r = library_cell_rect(i);
+			IfacePiece p = u;
+			const int dx = (u.width + 1) * i;
+			p.left += dx;
+			float x = float(r.l - 5), w = float(u.width);
+			if (i == 0) p.left += 4, p.width -= 4, x += 4, w -= 4;
+			if (i == 6) p.width -= 4, w -= 4;
+			ui.add(p, x, float(r.t - 1), w, float(u.height));
+		}
+		ui.next_layer();
+	}
 	// The category column's own art (BUTTON cat_age / cat > IFACETEX tex).
 	auto button_tex = [&](const std::string& name, int nth) {
 		int k = 0;
@@ -1305,6 +1437,15 @@ Action Hud::mouse_up(int x, int y, bool right, const State& s) {
 				return a;
 			}
 		}
+	}
+	if (!right && display_btn_.contains(x, y)) {
+		a.kind = ActionKind::Option;  // the display button: OPTION_TOGGLE_IFACE_MAIN
+		a.option = kOptToggleIfaceMain;
+		pressed_slot_ = -1;
+		return a;
+	}
+	if (!right && !opened_ && bar_buttons_.size() > 1 && (bar_buttons_[3].contains(x, y) || bar_buttons_[1].contains(x, y))) {
+		return a;  // hidden bar buttons
 	}
 	if (!right && bar_buttons_.size() > 3 && bar_buttons_[3].contains(x, y)) {
 		a.kind = ActionKind::Option;

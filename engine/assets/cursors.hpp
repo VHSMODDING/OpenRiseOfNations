@@ -21,6 +21,10 @@ std::vector<CursorRow> load_cursors(const GameFiles& files, const std::string& x
 // Cursor ids used by the in-game console (cursors.xml rows).
 enum CursorId : int {
 	kCursorMain = 0,
+	kCursorAttackGround = 5,  // Options::do_attack_ground @71c1b0
+	kCursorPatrol = 8,        // Options::do_patrol @71d120
+	kCursorGuard = 30,        // Options::do_guard @71d4d0
+	kCursorDisembark = 29,    // Options::do_disembark @71c280
 	kCursorGarrison = 7,
 	kCursorRepair = 9,
 	kCursorAttack = 14,

@@ -1,0 +1,7 @@
+re/decomp/streamlined
+IFaceMainBase::update_visibility
+IFaceMainBase::on_redraw$
+IFaceMain::position_windows
+IFaceMainBase::on_button_redraw
+IFaceMainBase::check_mouse_accept
+GroupData::show_interface

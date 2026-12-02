@@ -1,0 +1,2 @@
+re/decomp/ui-orders3/doguard.asm
+005e5c70-005e65d0

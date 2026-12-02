@@ -6,7 +6,7 @@
 // icon (draw_player_age @007ff5c0). Status and declare both run Options::do_declare_war, which here issues DECLARE
 // straight away (Leader::action_declare checks and pays the cost).
 // The contact button opens the negotiation window (IFaceDiploNeg, DIPLOWIN/NEGOTIATE), drawn by drawDiploNeg.
-// TODO(spec): do_declare_war's confirmation popup (the cost list), the chat box and the Chat / Chat Ally / Chat All
+// TODO(spec): the chat box and the Chat / Chat Ally / Chat All
 // buttons, the chat_state column, the caption area and the nubs (misc_point) are not ported.
 #include "game.hpp"
 
@@ -270,8 +270,7 @@ void MapRenderer::diploClick(int id, int who, uint32_t mods) {
 			const int32_t on = d.attacks[size_t(whose)] == 0 ? 1 : 0;
 			issueAs_block(me, [&]() -> bool { return _cm.issue_propose_attack(whom, whose, on); });
 		} else if (id == 240) {  // status: Options::do_declare_war
-			const int treaty = ron::sim::is_ally(*_game, me, whom) ? 1 : 0;
-			issueAs_block(me, [&]() -> bool { return _cm.issue_treaty(whom, treaty, true); });
+			confirmDeclare(whom);
 		} else if (id == 241) {  // clear: reject a proposal made to us, else clear everything
 			if (_diploReject) issueAs_block(me, [&]() -> bool { return _cm.issue_respond(whom, false); });
 			else issueAs_block(me, [&]() -> bool { return _cm.issue_clear_all(whom); });
@@ -288,11 +287,59 @@ void MapRenderer::diploClick(int id, int who, uint32_t mods) {
 		_diploWhom = who;
 		return;
 	}
-	if (kind == 0 || kind == 2) {
-		// Options::do_declare_war: allied -> break the alliance (treaty 1, peace), else declare war (treaty 0).
-		const int treaty = ron::sim::is_ally(*_game, me, who) ? 1 : 0;
-		issueAs_block(me, [&]() -> bool { return _cm.issue_treaty(who, treaty, true); });
+	if (kind == 0 || kind == 2) confirmDeclare(who);
+}
+
+// Options::do_declare_war @007216b0: allied -> "Cancel alliance with X? The cost is ..." (title 0xe754, body 0xe768,
+// then treaty 1), at peace -> "Declare war on X? The cost is ..." (0xe77c / 0xe790, treaty 0), at war: nothing. The
+// cost is the DOW type 0x29c + whom (+8 for an alliance), each available good as "n Good" joined by ", ". Cannot pay:
+// warn_resources. Within ally_to_war_delay of a broken alliance: the feedback 0xe72c (RED, S_INVALID_ORDER).
+// TODO(spec): the locked-teams feedback 0xe740 (team styles), war_blocked, war_allowed / say_no_war, the popup title.
+void MapRenderer::confirmDeclare(int whom) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	if (!_game || me < 0 || whom < 0 || whom >= 8 || whom == me) return;
+	const bool ally = sim::is_ally(*_game, me, whom) && sim::is_ally(*_game, whom, me);
+	const ron::StringTables& loc = locStrings();
+	if (!ally) {
+		const sim::Leader& A = _game->leaders[size_t(me)];
+		const sim::Leader& B = _game->leaders[size_t(whom)];
+		if (A.diplo[size_t(whom)] == 0 || B.diplo[size_t(me)] == 0) return;  // already at war
+		const int32_t broke = std::max(A.broke_alliance[size_t(whom)], B.broke_alliance[size_t(me)]);
+		if (broke != 0 && _game->frame - broke < [&] { const int off = sim::constant_offset("ally_to_war_delay"); return off < 0 ? 0 : _game->rules->constants.at(uint32_t(off)); }()) {
+			if (_sviewOn) _sview.game_message(loc.translated_at_offset(0xe72c), 0xFFFF0000, scriptEnv());
+			return;
+		}
 	}
+	const int32_t type = 0x29c + whom + (ally ? 8 : 0);
+	std::string cost;
+	bool afford = true;
+	for (int k = 0; k < 6; k++) {
+		if (sim::type_avail(*_game, me, k, 1) == 0) continue;
+		const int32_t c = sim::get_cost(*_game, type, k, me, -1, -1, 0, 1, -1);
+		if (c <= 0) continue;
+		if (!cost.empty()) cost += loc.translated_at_offset(0xd55c);
+		cost += std::to_string(c) + loc.translated_at_offset(0xd50c) + sim::to_utf8(_game->type(k).display_name);
+		afford = afford && _game->leaders[size_t(me)].bucket[size_t(k)] >= c;
+	}
+	if (!afford) {
+		warnResources(type, -1);
+		return;
+	}
+	std::string body = loc.translated_at_offset(ally ? 0xe768 : 0xe790);
+	auto subst = [&](const std::string& key, const std::string& v) {
+		const size_t i = body.find(key);
+		if (i != std::string::npos) body.replace(i, key.size(), v);
+	};
+	subst("$EMPERORAUGUSTUSCAESAR0", _game->leaders[size_t(whom)].name);
+	subst(ally ? "$SEVENTYZILLIONDOOBERS1" : "$ONEHUNDREDDINARS1", cost.empty() ? "0" : cost);
+	ron::sim::ScriptEvent e;
+	e.text = body, e.text2 = "Yes", e.text3 = "No", e.a = 2;
+	_diploOn = false;  // the popup is modal over the game view
+	const int b = runPopupLive(e);
+	_diploOn = true;
+	if (b != 0) return;
+	issueAs_block(me, [&]() -> bool { return _cm.issue_treaty(whom, ally ? 1 : 0, true); });
 }
 
 // IFaceDiploNeg (DIPLOWIN/NEGOTIATE): tribute and demand per good, the peace / alliance proposals, mutual attacks, the

@@ -64,6 +64,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
 - Transports : les unités terrestres embarquent, traversent l'eau et débarquent (propagation du flag de chemin 4 à
   chaque arrivée sur un point, comme `Unit::do_move`). Déterminisme vérifié (Europe 6000 frames, arm64 = x86_64).
+  Transformation en barge (`sim/transport.*`, sort 0x28a, cast_transport / eject_contents) : la barge reprend ordres
+  et chemin, l'unité ressort à terre avec eux ; la sélection suit l'unité dans la barge et au débarquement.
 
 ### Aviation (`sim/air.*`, 2026-12-01)
 - Bases : aérodromes (10 avions), porte-avions (7, pas de bombardiers), silos (missiles) ; les avions produits restent
@@ -139,8 +141,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   = type 69 (pas le type de remplacement de la civilisation).
 - Alarme : citoyens dans les bâtiments d'une ville (branche vfunc +0x90) non rappelés, sort civil des héros 0x42 à la
   fin d'alerte non lancé, sons d'alarme absents.
-- Carte de commandes : ADVANCE, GUARD, ATTACK_GROUND,
-  TRANSPORT, DISEMBARK absents ; patrouille : ajout de points (QUEUE_LAST) traité comme un nouvel ordre ; curseur de
+- Carte de commandes : patrouille : ajout de points (QUEUE_LAST) traité comme un nouvel ordre ; curseur de
   patrouille non identifié (curseur Move To).
 - Infobulles : seulement sur la carte de commandes (pas sur les objets de la carte, les panneaux, la minicarte) ; pas
   de raccourcis clavier ni de texte help.xml ; verbosité fixe (2).
@@ -159,15 +160,23 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7),
      messages de bibliothèque désactivée (`options_disabled`).
    - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
-     joueur, gouvernement), les captures de villes, les défaites et les alertes d'attaque (2684..2691) ; restent les ~80 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
+     joueur, gouvernement), les captures de villes, les défaites et les alertes d'attaque (2684..2691) ; rencontres, diplomatie (tiers et coéquipiers), ruines, attrition, carburant, assimilation, croissance des villes et
+     caravanes faites (2026-12-02) ; restent les ~65 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
      formées, captures, défaites, sorts, attrition, carburant...), les sons et `do_notice` ; minuteries.
-   - Mode HUD réduit (streamlined).
-   - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
-   - Infobulles sur les objets de la carte, les panneaux et la minicarte ; raccourcis clavier, texte help.xml.
-   - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp) ; restent le chat, le popup de confirmation
-     de guerre, le résumé détaillé (draw_summary) et les ressources réellement échangeables. Statistiques, chat.
-2. **Carte de commandes** : ADVANCE, GUARD, ATTACK_GROUND, TRANSPORT, DISEMBARK ; ajout de points de patrouille
-   (QUEUE_LAST) ; curseur de patrouille.
+   - Mode HUD réduit : fait (2026-12-02) ; reste le panneau de sélection réduit (`main_streamlined`, file seule).
+   - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; le panneau de statistiques lui-même reste à faire.
+   - Infobulles : objets de la carte (nom, propriétaire, PV), minicarte, plafonds et boutons de barre (help.xml)
+     faites (2026-12-02) ; restent OPTION_STATX / GOOD / QUEUE / UNIT_INFO, terrain (OPTION_LAND), frontières,
+     niveaux de verbosité. Raccourcis : table par
+     défaut faite (2026-12-02) ; restent la personnalisation (playerprofile.xml), chat, ping, messages, statistiques,
+     CYCLE_PATRIOT, OPTION_LEFT / RIGHT, QUEUE, rotation des bâtiments.
+   - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp) ; restent le chat (popup de guerre fait le
+     2026-12-02), le résumé détaillé (draw_summary) et les ressources réellement échangeables. Statistiques, chat.
+2. **Carte de commandes** : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
+   simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK faits (2026-12-02). Restent la barge de
+   marines (type 0x77), vérification des chaînes uber au débarquement, ajout de points de patrouille (QUEUE_LAST), tir au sol des avions
+   (action_air_attack_ground), dépliage de l'artillerie avant de tirer (packers), messages « hors de portée » /
+   « territoire en paix ».
 3. **Héros** : leurres, sorts ciblés (espions), STOP_SPELL, auras d'armure / attaque / soins, apparition et
    réapparition des héros de gouvernement, IA qui lance des sorts.
 4. **Aviation** : projectiles visibles, missiles et nucléaire, IA aérienne, roulis / tangage.
@@ -190,6 +199,77 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Ghidra : `re/tools/ghidra-run.sh DecompileFunctions.java re/jobs/<args>.txt`.
 
 ## Journal
+- 2026-12-02 : bibliothèque, `draw_button_underlays` (@00806960, `re/decomp/library2`) : si la partie ne couvre pas
+  les 8 âges (starting_technology ≠ 0 ou ending_technology ≠ 7), `hud::Library::partial_span` fait dessiner sous chaque
+  bouton d'âge visible sa bande 46×39 de `age_underlay` (décalée de 47 px par âge, à rect − (5, 1), −4 px à gauche du
+  premier et à droite du dernier). Compile (Mac) ; non vérifié en image (aucun scénario de test à période partielle).
+- 2026-12-02 : diplomatie, popup de déclaration (Options::do_declare_war @007216b0, `re/decomp/diplo2`) :
+  `MapRenderer::confirmDeclare` (diplo.cpp) : « Declare war on X? The cost is … » / « Cancel alliance with X? … »
+  (coût du type 0x29c + whom, +8 en alliance, biens disponibles « n Bien » joints par « , »), Oui / Non modal
+  (`runPopupLive`, hors sauvegarde : décision locale avant la commande), sinon warn_resources ; déjà en guerre :
+  rien ; moins de ally_to_war_delay après une rupture : ligne rouge 0xe72c. Compilé (Mac, Windows) ; NON vérifié
+  par capture (le --click sans dessin n'atteint pas la fenêtre diplo). Restent équipes verrouillées (0xe740),
+  war_blocked, say_no_war, titre du popup.
+
+- 2026-12-02 : interface, messages de jeu : GameEvents 10-18 émis par la simulation (présentation seulement, hors
+  empreinte) : rencontre (`leader_meet`, say_meet), diplomatie (`leader_set_diplo`, set_diplo : lignes entre deux
+  tiers rencontrés, DARK_ORANGE supposé (255,140,0)), coéquipier qui suit (ally_diplo : « War declared with … » /
+  « Alliance cancelled with … »), ruines (`explore_goody`), attrition (`unit_suffer_attrition`, une fois par partie et
+  par leader via `Game::attrition_warned`, 2 lignes blanche + rouge, Russie / usine), avions sans base (`fly_home`),
+  assimilation (`city_assimilate`), croissance (`city_check_upgrade`), première caravane (`city_new_caravan`).
+  `MapRenderer::eventMessage2` (chaînes traduites, couleurs neon / texte du leader, sons) ; `ron-sim` les affiche.
+  Décompilés dans `re/decomp/messages`. Test europe 6000 images avec IA : événements présents, auto-vérification de
+  déterminisme OK (digest `67ea3ed3`) ; `ronmap` : lignes « … have gone to war. », « War declared with … ». Pas de
+  comparaison arm64 / x86_64 cette fois. Restent les bulles de texte et say_full_name.
+
+- 2026-12-02 : interface, infobulles : `help.xml` chargé par `Hud::init` (ENTRY → STRING, BULLET = ligne « • »),
+  `Hud::help_key` (Scene::load_help_key : clé, +MV, +NV), `help_key_at` (minicarte IFACEMINIMAP_MOUSEOVER, display
+  MAIN, POPCAP / CITYCAP, boutons de barre, aide, menu) ; objets de la carte (`State::object_tip`,
+  OPTION_MOUSEOVER_OBJECT simplifié : nom, propriétaire, points de vie ; 3 ticks d'attente). Captures ceaging1
+  vérifiées (minicarte, éclaireur « Scout (Player) Hit Points: 50/50 »).
+
+- 2026-12-02 : interface, minicarte : couleurs de relation (pref 0x100, OPTION_TOGGLE_FF_COLORS Alt+C, préférence
+  `RelationColors` : soi bleu, allié cyan, ennemi rouge, neutre blanc) pour les points et le territoire
+  (`minimapColor_rgb`) ; onglet des statistiques (`_statShown` / `_statMode`, Options::exec 0x7b / 0x7c / 0x87-0x90 :
+  F12 / Maj+F12, Alt+Maj+0..9, préférences `StatShown` / `StatMode`) : territoire en bords seulement hors onglet
+  Normal, unités filtrées (1 militaires, 2 économiques à soi et aux alliés, inactives clignotantes, 4 aucune).
+  Capture cemicrowars vérifiée (bleu / rouge inversés). Le panneau de statistiques n'est pas dessiné.
+
+- 2026-12-02 : interface, mode HUD réduit (IFaceMainBase::update_visibility @00811d40, on_redraw @00811600,
+  décompilés dans `re/decomp/streamlined`) : `Hud::opened_` (OPTION_TOGGLE_IFACE_MAIN 317 : bouton display ou Alt+I,
+  préférence `HudOpened`) ; réduit : minicarte au bout droit du rect droit, panneau droit à x = bord du panneau gauche
+  (362 px à 1024), panneaux gauche / droit masqués sans sélection, barre seulement au-dessus du panneau gauche, pas
+  d'horloge ni de boutons de barre, bords `left_tile_only` + `streamlined_end_cap`, flèches gauches ; le bouton display
+  est dessiné après la minicarte. Captures ceaging1 vérifiées (sans sélection, ville sélectionnée, retour au mode
+  ouvert). Simplification : le panneau de sélection garde son dessin normal (l'original n'y montre que la file).
+
+- 2026-12-02 : interface, raccourcis clavier : `re/tools/keymap.mjs --cpp` génère `apps/shared/keymap_table.hpp`
+  (≈290 entrées KeyMap par défaut, hors console et IDE de script). `MapRenderer::handleHotkey` (Console::exec_keymap) :
+  mot de touche VK | Maj / Ctrl (ou Cmd) / Alt (lettres d'après le caractère, donc AZERTY respecté ; le reste d'après
+  la position), mode 1 = menu de construction ; une entrée qui nomme un bouton de la carte de commandes l'exécute s'il
+  est affiché et actif (TRAIN / RESEARCH / BUILD par lignée `type_is`, SPELL → kOptSpell), sinon option globale
+  (`runGlobalOption_param` : F10 / F11 menu, pause, vitesse -/= (`_speed`, timings 200/125/67/50 ms, solo seulement,
+  mot de vitesse dans l'horloge), zoom PgUp / PgDn, Alt+I interface, Alt+R/M/E volets, Maj+Y menu avancé, F9 diplo,
+  Échap, Ctrl+Suppr, cycles et sélections `cycleSelect_how` (citoyens inactifs / actifs, militaires inactifs,
+  généraux, éclaireurs, espions, bâtiments par lignée, recherches en cours ; Ctrl = sans centrer, Maj = tous), Home /
+  Ctrl / Maj / Alt+Home), achat / vente au marché sélectionné. Touches de débogage déplacées : brouillard et bloom
+  sur Ctrl+Alt+F / B (H et F libérés pour HALT / ADVANCE). Option de test `--key [shift+][ctrl+][alt+]X@F`.
+  Captures ceaging1 vérifiées : C (ville sélectionnée et centrée), C puis V (citoyen en production), Alt+Maj+.
+  (5 citoyens), B puis F (pose d'une ferme), = (horloge « Fast ») ; exe Windows compilé.
+
+- 2026-12-02 : carte de commandes, GUARD / FOLLOW / ATTACK_GROUND / ADVANCE : `engine/sim/guard.{hpp,cpp}`
+  (Group::action_guard @6fcd30, Unit::add_guard_order / update_guard_order / do_guard @5e5c70 avec la rotation du
+  décalage de formation lue dans l'asm ; action_follow / do_follow @5e65d0 (suivi d'un passager via son navire) ;
+  action_attack_ground @704520 / do_attack_ground @5f1410, `can_attack_ground` @61db20, `LeaderData::is_peace`
+  @6e1200), verbes 9 / 30 / 31 (`issue_*`, `process_*`), `Order.guard_* / accuracy / attack_unit`, branchés dans
+  `do_job` et `finish_insert` (QUEUE_FIRST). Carte : ADVANCE (2,0), GUARD (3,0), ATTACK_GROUND ((0,1), ou (1,0) en
+  mer) en menu avancé (UnitOut::make_options @615fc0) ; ADVANCE = attaque-déplacement à 0x480 devant le groupe
+  (Options::exec, asm @71aab1) ; curseurs 5 (tir au sol), 8 (patrouille : TODO retiré), 30 (garde).
+  `ron-sim --guard / --follow / --attack-ground`. Notes : MoveOrder +0x24 = timer ; l'angle `- 0x10000000` du
+  décompilé est un pointeur de 8 octets (= +180°). Tests cemicrowars : char qui escorte le général jusqu'à
+  (8952, 21672), voiture blindée qui suit et s'arrête à ~1270, artillerie qui tire au sol toutes les ~110 images ;
+  une cible lointaine en diagonale est refusée (vector_dist surestime de ~6 %, comme l'original). Empreintes 1500
+  images avec IA identiques arm64 / x86_64 (`e1bb5e42`) ; exe Windows compilé. Boutons de la carte non vérifiés par capture.
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
 
@@ -348,3 +428,22 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   (PROPOSE, SEND GIFT, DEMAND TRIBUTE, ACCEPT / REJECT, PAY TRIBUTE / REFUSE, CANCEL PROPOSAL / DEMAND), Back, Close.
   Correctif : le bit 2 des leaders signifie « en vie » (va), pas « éliminé ». Bornes sur `whom` dans les traitements
   TREATY / DECLARE / CLEAR_ALL. Test : `RON_DIPLO_WHOM=n ... --diplo`. Capture vérifiée, exe Windows compilé.
+- 2026-12-02 : transports amphibies (`sim/transport.*`) : une unité terrestre capable de transport qui entre dans l'eau
+  lance le sort 0x28a (Unit::set_new_location @5f8f30, Unit::do_cast) ; SpellType::cast_transport @670db0 crée une
+  TRANSPORTBARGE (MERCHANTFLEET pour les caravanes) qui reprend ordres et chemin, même ratio de dégâts
+  (Unit::same_damage, UnitData::total_damage) ; à terre, eject_contents rend les ordres (uber : via set_up_insert /
+  finish_insert) et la barge vide meurt. UI : `MapRenderer::followTransports` remplace l'unité sélectionnée par sa
+  barge puis la resélectionne au débarquement. Test caribbean `--move 0:16@48000,22000@5` : embarque vers f300-500,
+  débarque (47880,22296) vers f1750 puis récolte. Digest 2000 frames `4aa7f64d` identique arm64 / x86_64, exe Windows
+  compilé. Non vérifié : chaînes uber, capture de la sélection.
+- 2026-12-02 : boutons TRANSPORT et DISEMBARK : verbe SET_TRANSPORT (14, `group_action_set_transport` @7024b0,
+  `issue_set_transport`, `units_can_transport` = GroupData::can_transport @70b5b0) ; carte (UnitOut::make_options
+  @615fc0) : TRANSPORT (1,2) pour les unités terrestres transportables et les barges chargées (grisé sous le niveau
+  de transport du leader, orange quand actif ; bascule comme Options::do_transport @71c500), DISEMBARK (4,1) sur les
+  barges chargées : clic au sol = SET_TRANSPORT 1 + MOVE_TO avec disembark = 1 (Options::picked_spot @721c40),
+  curseur 29. `ron-sim --set-transport WHO:o@FRAME/flag` et `--disembark WHO:o@X,Y@FRAME`. Tests caribbean : sans
+  ordre de transport, empreinte inchangée (`4aa7f64d`) ; transport désactivé : le citoyen ne prend pas la mer ;
+  DISEMBARK de la barge 0:9 à f700 : retour, débarquement vers f1200, reprise du travail (`cfc37ae9`). Corrigé au
+  passage deux fautes qui empêchaient la compilation dans le travail en cours sur la bibliothèque (`hud_library` :
+  `_game` -> `g` ; `hud.cpp` sous-couches : `p.x` -> `p.left`). Non faits : capture de la carte, comparaison x86_64,
+  exe Windows.

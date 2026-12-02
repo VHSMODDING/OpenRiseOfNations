@@ -227,6 +227,9 @@ int32_t fly_home(Game& g, Unit& u, Order& o) {
 		base = nearest_base(g, u);
 		if (!base) {
 			if (u.ptype->mana > 0 && u.mana_burn >= u.ptype->mana) {
+				GameEvent e;  // "Your planes are crashing..." (presentation)
+				e.frame = g.frame, e.kind = 15, e.who = u.who, e.x = u.x, e.y = u.y;
+				g.events.push_back(e);
 				object_die(g, u, 2, -1, 0.0f);  // out of fuel
 				return 0;
 			}

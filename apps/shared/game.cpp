@@ -5,7 +5,12 @@
 #include <ctime>
 #include "assets/strings.hpp"
 #include "sim/economy.hpp"
+#include "sim/groups.hpp"
+#include "sim/guard.hpp"
+#include "sim/search.hpp"
 #include "../shared/command_card.hpp"
+#include "../shared/keymap_table.hpp"
+#include "sim/placement.hpp"
 #include "sim/air.hpp"
 #include "sim/combat.hpp"
 #include "sim/garrison.hpp"
@@ -298,6 +303,7 @@ static hud::Library hud_library(const ron::sim::Game* g, int who, int32_t sel) {
 	hud::Library L;
 	if (!g || who < 0 || who >= 8) return L;
 	L.shown = true;
+	L.partial_span = g->info.starting_technology != 0 || g->info.ending_technology != 7;
 	const int start = std::min<int>(g->info.starting_technology, 7), end = int(g->info.ending_technology);
 	const bool full = end - start >= 7;  // the panel art shows every item: unavailable ones are not drawn
 	int32_t lib = sim::get_first_library(*g, who);
@@ -418,6 +424,10 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 	_targeting = -1, _buildPage = -1, _placeType = -1, _lastGroupKey = -1;
 	_advancedMenu = prefs::get_int("AdvancedMenu", 0) != 0;
 	_hud.set_res_flags(prefs::get_int("ResourcePanel", 2));
+	_hud.set_opened(prefs::get_int("HudOpened", 1) != 0);
+	_relationColors = prefs::get_int("RelationColors", 0) != 0;
+	_statShown = prefs::get_int("StatShown", 0) != 0;
+	_statMode = std::clamp(prefs::get_int("StatMode", 0), 0, 8);
 	_hud.set_mini_lib_open(prefs::get_int("MiniLibraryOpen", 1) != 0);
 	_gmHover = _gmPress = -1, _overMs = -1;
 	_simSeed = seed;
@@ -939,6 +949,82 @@ bool MapRenderer::commandGarrisonAt(Pt p) {
 	return true;
 }
 
+bool MapRenderer::commandDisembarkAt(Pt p, uint32_t m) {
+	// Options::picked_spot, OPTION_DISEMBARK: SET_TRANSPORT 1 then MOVE_TO (x, y) with disembark = 1.
+	if (!_game) return false;
+	const simd_float2 gp = groundAt(toDrawable(p));
+	const int32_t ix = int32_t(std::lround(std::clamp(gp.x, 0.0f, _mesh.width - 1))),
+	              iy = int32_t(std::lround(std::clamp(gp.y, 0.0f, _mesh.height - 1)));
+	const int me = localPlayer();
+	const std::vector<int32_t> objs = ownSelectedUnits();
+	if (objs.empty()) return false;
+	const ron::sim::QueuePos q = (m & NSEventModifierFlagShift) ? ron::sim::kQueueLast : ron::sim::kQueueNew;
+	issueAs_block(me, [&]() -> bool {
+		return _cm.issue_set_transport(*_game, objs, true) &&
+		       _cm.issue_move_to(*_game, objs, ix, iy, q, -1, false, 0, 1, -1, true);
+	});
+	return true;
+}
+
+bool MapRenderer::commandGuardAt(Pt p, uint32_t m) {
+	if (!_game) return false;
+	const int me = localPlayer();
+	int32_t tw = -1, to = -1, tt = -1;
+	if (!pickAt_who_o_type(p, tw, to, tt) || tw < 0 || !ron::sim::is_ally(*_game, me, tw)) return false;
+	const std::vector<int32_t> objs = ownSelectedUnits();
+	if (objs.empty()) return false;
+	const ron::sim::QueuePos q = (m & NSEventModifierFlagShift) ? ron::sim::kQueueLast : (m & NSEventModifierFlagOption) ? ron::sim::kQueueFirst
+	                                                                                                                     : ron::sim::kQueueNew;
+	issueAs_block(me, [&]() -> bool { return _cm.issue_guard(*_game, objs, to, tw, q); });
+	return true;
+}
+
+void MapRenderer::commandAttackGroundAt(float x, float y, uint32_t m) {
+	if (!_game) return;
+	const int me = localPlayer();
+	const int32_t ix = int32_t(std::lround(std::clamp(x, 0.0f, _mesh.width - 1))), iy = int32_t(std::lround(std::clamp(y, 0.0f, _mesh.height - 1)));
+	const ron::sim::QueuePos q = (m & NSEventModifierFlagShift) ? ron::sim::kQueueLast : (m & NSEventModifierFlagOption) ? ron::sim::kQueueFirst
+	                                                                                                                     : ron::sim::kQueueNew;
+	const std::vector<int32_t> objs = ownSelectedUnits();
+	issueAs_block(me, [&]() -> bool { return _cm.issue_attack_ground(*_game, objs, ix, iy, q); });
+}
+
+void MapRenderer::commandAdvance(uint32_t m) {
+	// Options::exec OPTION_ADVANCE (0x18): from the selection's group location and angle (the leader's when the
+	// selection is not that group), project 0x480 ahead; Shift queues last, Alt first; gathering workers drop out.
+	if (!_game) return;
+	const int me = localPlayer();
+	std::vector<int32_t> objs;
+	const ron::sim::Unit* L = nullptr;
+	for (const auto& [who, o] : _selected) {
+		const ron::sim::Unit* u = _game->unit(who, o);
+		if (who != me || !u || !u->alive()) continue;
+		if (u->order_type() == ron::sim::kGather) continue;
+		objs.push_back(o);
+		if (!L) L = u;
+	}
+	if (objs.empty() || !L) return;
+	int32_t x = L->x, y = L->y;
+	uint32_t a = L->angle;
+	if (L->group >= 0) {
+		const ron::sim::Group& G = _game->groups.g[size_t(L->group)];
+		bool same = G.num == int32_t(objs.size());
+		for (int32_t i = 0; same && i < G.num; i++)
+			same = std::find(objs.begin(), objs.end(), int32_t(G.list[size_t(i)])) != objs.end();
+		if (same && ron::sim::group_get_loc(*_game, G, &x, &y) == 0) {
+			// GroupData::get_angle @70c560: the leader's angle less its slot's facing offset.
+			const int32_t li = ron::sim::group_find_leader(*_game, G);
+			const ron::sim::Unit* GL = li >= 0 ? _game->unit(G.who, G.list[size_t(li)]) : nullptr;
+			a = GL ? GL->angle - (uint32_t(int32_t(G.angles[size_t(li)])) << 24) : 0;
+		}
+	}
+	int32_t px = x, py = y;
+	ron::sim::project(x, y, a, 0x480, &px, &py);
+	const ron::sim::QueuePos q = (m & NSEventModifierFlagShift) ? ron::sim::kQueueLast : (m & NSEventModifierFlagOption) ? ron::sim::kQueueFirst
+	                                                                                                                     : ron::sim::kQueueNew;
+	issueAs_block(me, [&]() -> bool { return _cm.issue_move_to(*_game, objs, px, py, q, -1, true, a, ron::sim::kAttackTo); });
+}
+
 bool MapRenderer::commandRepairAt(Pt p, bool repair_only) {
 	if (!_game) return false;
 	const int me = localPlayer();
@@ -1228,7 +1314,7 @@ void MapRenderer::buildFigures() {
 	_figures.clear();
 	_drawnUnits.clear();
 	if (!_game) return;
-	const float t = float(std::clamp(_simMs / kSimFrameMs, 0.0, 1.0));
+	const float t = float(std::clamp(_simMs / simFrameMs(), 0.0, 1.0));
 	auto mix = [t](int32_t a, int32_t b) { return float(a) + float(b - a) * t; };
 	auto angle = [t](uint32_t a, uint32_t b) {
 		const double v = double(a) + double(int32_t(b - a)) * double(t);  // the short way round
@@ -1850,25 +1936,24 @@ void MapRenderer::handleKey(const KeyEvent& event) {
 		_placeType = -1, _targeting = -1, _buildPage = -1;
 		return;
 	}
+	if (handleHotkey(event)) {
+		updateTitle();
+		return;
+	}
 	const uint32_t c = event.ch;
 	const float step = 120;
+	const bool dbg = (event.modifierFlags & NSEventModifierFlagControl) && (event.modifierFlags & NSEventModifierFlagOption);
 	switch (c) {
 		case NSRightArrowFunctionKey: if (!scroll_locked) scrollByPixelsX_y(step, 0); break;
 		case NSLeftArrowFunctionKey: if (!scroll_locked) scrollByPixelsX_y(-step, 0); break;
 		case NSUpArrowFunctionKey: if (!scroll_locked) scrollByPixelsX_y(0, step); break;
 		case NSDownArrowFunctionKey: if (!scroll_locked) scrollByPixelsX_y(0, -step); break;
-		case '+': case '=': if (!zoom_locked) _zoom = std::min(_zoom + 1, 6); break;
-		case '-': case '_': if (!zoom_locked) _zoom = std::max(_zoom - 1, 0); break;
-		case 'b': case 'B': _bloom = !_bloom; break;
+		case 'b': case 'B': if (dbg) _bloom = !_bloom; break;  // debug: Ctrl+Alt+B
 		case 27:  // Escape: clear the selection, else the game menu
 			if (_selected.empty() && _selectedBuilds.empty() && !(_sviewOn && _sview.modal())) openGameMenu(1);
 			_selected.clear(), _selectedBuilds.clear();
 			break;
-		case 'h': case 'H': _hudOn = !_hudOn; break;
-		case 'p': case 'P':
-			if (!(sp && sp->pause_disabled)) _paused = !_paused;  // pause_disable
-			break;
-		case 'f': case 'F': _fogOn = !_fogOn; break;
+		case 'f': case 'F': if (dbg) _fogOn = !_fogOn; break;  // debug: Ctrl+Alt+F
 		default: break;
 	}
 	updateTitle();
@@ -2050,12 +2135,13 @@ void MapRenderer::drawFrame(int dw, int dh) {
 	}
 	if (_game && !_paused && !modal) {
 		_simMs += _timeMs - before;
-		int steps = int(_simMs / kSimFrameMs);
+		const double fms = simFrameMs();
+		int steps = int(_simMs / fms);
 		if (steps > 4) {  // fell behind (a stall): drop the backlog rather than fast-forwarding
-			_simMs = std::fmod(_simMs, kSimFrameMs);
+			_simMs = std::fmod(_simMs, fms);
 			steps = 4;
 		} else {
-			_simMs -= steps * kSimFrameMs;
+			_simMs -= steps * fms;
 		}
 		stepSimulation(steps);
 		if ((steps && (_game->frame % 15) == 0) || (g_lan && (int(_timeMs) / 500) != (int(before) / 500))) updateTitle();
@@ -2181,6 +2267,8 @@ void MapRenderer::updateMinimapTerritory() {
 			const int who = w.w(x, y).who;
 			own[size_t(y) * size_t(xs) + size_t(x)] = int8_t(who >= 0 && who < 8 ? who : -1);
 		}
+	// Re-colour when the owners, the relation-colours pref or the tab (edges only) change.
+	own.push_back(int8_t(_relationColors)), own.push_back(int8_t(_statShown ? _statMode : -1));
 	if (_miniTerritory && own == _miniTerritoryOwners) return;
 	_miniTerritoryOwners = own;
 	if (!_miniTerritory) {
@@ -2203,13 +2291,28 @@ void MapRenderer::updateMinimapTerritory() {
 					edge = n < 0 || (n != who && !(ron::sim::is_ally(*_game, n, who) && ron::sim::is_ally(*_game, who, n)));
 				}
 			const int slot = std::clamp(_game->leaders[size_t(who)].color, 0, 7);
+			uint8_t c[3] = {kSlot[slot][0], kSlot[slot][1], kSlot[slot][2]};
+			if (_relationColors) minimapColor_rgb(who, slot, c);
+			// Alpha test ref 100 (edges only) on a tab other than Normal while the stats panel shows.
+			const uint8_t a = edge ? 0xC8 : (_statShown && _statMode != 0 ? 0 : 0x50);
 			for (int sy = 0; sy < 2; sy++)
 				for (int sx = 0; sx < 2; sx++) {
 					uint8_t* p = &rgba[(size_t(2 * y + sy) * size_t(_fog.fxs) + size_t(2 * x + sx)) * 4];
-					p[0] = kSlot[slot][0], p[1] = kSlot[slot][1], p[2] = kSlot[slot][2], p[3] = edge ? 0xC8 : 0x50;
+					p[0] = c[0], p[1] = c[1], p[2] = c[2], p[3] = a;
 				}
 		}
 	rg::update_texture(_miniTerritory, 0, 0, _fog.fxs, _fog.fys, rgba.data());
+}
+
+// TeamColor with the relation-colours pref (0x100): self BLUE, ally CYAN, enemy RED, neutral WHITE.
+void MapRenderer::minimapColor_rgb(int who, int slot, uint8_t rgb[3]) {
+	(void)slot;
+	const int me = localPlayer();
+	if (!_game || !_relationColors || me < 0) return;
+	if (who == me) rgb[0] = 0, rgb[1] = 0, rgb[2] = 255;
+	else if (ron::sim::is_ally(*_game, me, who)) rgb[0] = 0, rgb[1] = 255, rgb[2] = 255;
+	else if (ron::sim::is_enemy(*_game, me, who)) rgb[0] = 255, rgb[1] = 0, rgb[2] = 0;
+	else rgb[0] = rgb[1] = rgb[2] = 255;
 }
 
 // WorldMapFog::fill_colors_fog @8d1420: luminance 0xff (visible), 0x80 (seen), 0x50 (explored), 0 (unexplored).
@@ -2276,6 +2379,45 @@ void MapRenderer::syncSimBuildings() {
 	// Selected buildings that no longer exist leave the selection.
 	_selectedBuilds.erase(std::remove_if(_selectedBuilds.begin(), _selectedBuilds.end(), [&](const auto& k) { return !alive.count(k); }),
 	                      _selectedBuilds.end());
+	followTransports();
+}
+
+// SpellType::cast_transport / Object::eject_contents switch the console selection between a unit and its transport
+// barge: a selected unit that boarded is replaced by the barge; a selected barge that unloaded by its cargo.
+void MapRenderer::followTransports() {
+	if (!_game || _selected.empty()) return;
+	bool changed = false;
+	std::vector<std::pair<int, int>> next;
+	auto add = [&](int who, int o) {
+		if (std::find(next.begin(), next.end(), std::make_pair(who, o)) == next.end()) next.push_back({who, o});
+	};
+	for (const auto& [who, o] : _selected) {
+		const ron::sim::Unit* u = _game->unit(who, o);
+		if (u && u->alive() && !u->on_map()) {
+			const ron::sim::Unit* c = _game->unit(u->inside_up_who, u->inside_up);
+			if (c && c->alive() && c->on_map()) {
+				_boatCargo[{c->who, c->o}].push_back(o);
+				add(c->who, c->o);
+				changed = true;
+				continue;
+			}
+		}
+		auto it = _boatCargo.find({who, o});
+		if (it != _boatCargo.end() && !(u && u->alive() && u->inside_down >= 0)) {
+			for (int co : it->second) {
+				const ron::sim::Unit* cu = _game->unit(who, co);
+				if (cu && cu->alive() && cu->on_map()) add(who, co);
+			}
+			_boatCargo.erase(it);
+			changed = true;
+			continue;
+		}
+		add(who, o);
+	}
+	if (changed) {
+		_selected = std::move(next);
+		selectionChanged();
+	}
 }
 
 const ron::sim::UnitView* MapRenderer::unitView_o(int32_t who, int32_t o) {
@@ -2349,13 +2491,29 @@ hud::State MapRenderer::makeHudState() {
 	s.territory_xs = _fog.fxs, s.territory_ys = _fog.fys;
 	const int me = localPlayer();
 	if (_game) {
+		// Unit filter by the stats tab (render_blips): 1 military only, 2 own and allied economic units (idle ones
+		// blink), 4 none; otherwise all.
+		const int tab = _statShown ? _statMode : 0;
+		namespace pt = ron::sim::ptype;
+		auto military = [&](int t) {
+			auto is = [&](int base) { return ron::sim::type_is(_game->type(t), base); };
+			return _game->type(t).attack > 0 && !(is(pt::kPeasants) || is(pt::kPeasantsKorean) || is(pt::kScholars) ||
+			       is(pt::kScholarsKorean) || is(pt::kGeneral) || is(pt::kSpy) || is(pt::kScout) || is(pt::kCara) ||
+			       is(pt::kMerchant) || is(pt::kMerchantDutch));
+		};
 		for (const ron::sim::UnitView& u : _curView.units) {
-			if (!u.alive || !u.on_map) continue;
+			if (!u.alive || !u.on_map || tab == 4) continue;
 			if (_fogOn && !(u.seen_by & (1u << (me & 7)))) continue;
+			if (tab == 1 && !military(u.type)) continue;
+			if (tab == 2) {
+				if (military(u.type) || !(u.who == me || ron::sim::is_ally(*_game, me, u.who))) continue;
+				if (u.order == 0 && (int(_timeMs / 66.0) & 8)) continue;  // idle economic units blink
+			}
 			hud::Blip b;
 			b.x = float(u.x), b.y = float(u.y);
 			const uint8_t* tc = kUnitTeamColors[std::clamp(u.color, 0, 8)];
 			b.rgb[0] = tc[0], b.rgb[1] = tc[1], b.rgb[2] = tc[2];
+			minimapColor_rgb(u.who, u.color, b.rgb);
 			b.size = u.type >= 50 && u.type <= 53 ? 1 : 2;  // citizens and scholars size 1
 			s.blips.push_back(b);
 		}
@@ -2366,6 +2524,7 @@ hud::State MapRenderer::makeHudState() {
 			b.x = float(v.x), b.y = float(v.y), b.building = true;
 			const uint8_t* tc = kUnitTeamColors[std::clamp(v.color, 0, 8)];
 			b.rgb[0] = tc[0], b.rgb[1] = tc[1], b.rgb[2] = tc[2];
+			minimapColor_rgb(v.who, v.color, b.rgb);
 			b.size = v.city ? 6 : 3;
 			s.blips.push_back(b);
 		}
@@ -2422,6 +2581,21 @@ hud::State MapRenderer::makeHudState() {
 		const ron::sim::BuildView* v = buildView_o(me, _selectedBuilds.front().second);
 		if (v && v->type == 435 && v->active) s.library = hud_library(_game.get(), me, _selectedBuilds.front().second);
 	}
+	s.object_tip = [this](int x, int y, hud::Tip& tip, int& id) -> bool {
+		// OPTION_MOUSEOVER_OBJECT: name, owner, hit points of the visible unit or building under the mouse.
+		if (!_game || _placeType >= 0) return false;
+		int32_t who = -1, o = -1, type = -1;
+		if (!pickAt_who_o_type(Pt(x, y), who, o, type) || type < 0 || type >= ron::sim::kNumTypes) return false;
+		tip.title = "{" + ron::sim::to_utf8(_game->type(type).display_name) + "}";
+		if (who >= 0 && who < int(_game->leaders.size()) && !_game->leaders[size_t(who)].name.empty())
+			tip.title += " (" + _game->leaders[size_t(who)].name + ")";
+		int hp = 0, mhp = 0;
+		if (const ron::sim::UnitView* u = unitView_o(who, o)) hp = u->hit_points, mhp = u->max_hit_points;
+		else if (const ron::sim::BuildView* b = buildView_o(who, o)) hp = b->hit_points, mhp = b->max_hit_points;
+		if (mhp > 0) tip.lines.push_back(strf("Hit Points: %d/%d", hp, mhp));
+		id = who * 65536 + o;
+		return true;
+	};
 	s.describe = [this](const hud::Option& o, hud::Tip& tip) {
 		// Options::describe @724460: a type's name and its cost (Scene::set_good_required: {*1#ICONn amount} when
 		// affordable, {*2...} when not, ", " between goods, in " (Cost: ...)").
@@ -2483,6 +2657,7 @@ hud::State MapRenderer::makeHudState() {
 	}
 	s.frame = _game ? _game->frame : 0;
 	s.paused = _paused;
+	s.speed = _speed;
 	s.graphic_tick = int(_timeMs / 66.0);
 	if (const ron::sim::ScriptPresentation* p = pres()) {
 		s.highlight = p->highlight_active;
@@ -2766,7 +2941,16 @@ void MapRenderer::runOption_object_modifiers(int option, int object, uint32_t m)
 	if (!_game) return;
 	const int me = localPlayer();
 	switch (option) {
-		case hud::kOptMoveTo: case hud::kOptAttackTo: case hud::kOptPatrol: case hud::kOptRepair: _targeting = option; break;
+		case hud::kOptMoveTo: case hud::kOptAttackTo: case hud::kOptPatrol: case hud::kOptRepair: case hud::kOptGuard:
+		case hud::kOptAttackGround: case hud::kOptDisembark: _targeting = option; break;
+		case hud::kOptTransport: {
+			// Options::do_transport @71c500: SET_TRANSPORT to the opposite of GroupData::can_transport.
+			const std::vector<int32_t> objs = ownSelectedUnits();
+			const bool on = !ron::sim::units_can_transport(*_game, me, objs);
+			issueAs_block(me, [&]() -> bool { return _cm.issue_set_transport(*_game, objs, on); });
+			break;
+		}
+		case hud::kOptAdvance: commandAdvance(m); break;
 		case hud::kOptAutoExplore: {
 			// UNITMASK AUTO_EXPLORE (Group::action_unitmask toggles it from the first member's state).
 			const std::vector<int32_t> objs = ownSelectedUnits();
@@ -2798,6 +2982,10 @@ void MapRenderer::runOption_object_modifiers(int option, int object, uint32_t m)
 		}
 		case hud::kOptDiplo:
 			openDiplo();
+			break;
+		case hud::kOptToggleIfaceMain:  // OPTION_TOGGLE_IFACE_MAIN: opened / streamlined (player_profile, kept)
+			_hud.set_opened(!_hud.opened());
+			prefs::set_int("HudOpened", _hud.opened() ? 1 : 0);
 			break;
 		case hud::kOptToggleAdvanced:
 			_advancedMenu = !_advancedMenu;
@@ -3197,6 +3385,9 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 		if (_targeting == hud::kOptAttackTo && !commandAttackAt(toDrawable(p))) orderAtWorldX_y_modifiers(g.x, g.y, m, 2);
 		if (_targeting == hud::kOptPatrol) orderAtWorldX_y_modifiers(g.x, g.y, m, 0);
 		if (_targeting == hud::kOptRepair) commandRepairAt(toDrawable(p), true);
+		if (_targeting == hud::kOptGuard) commandGuardAt(p, m);
+		if (_targeting == hud::kOptDisembark) commandDisembarkAt(p, m);
+		if (_targeting == hud::kOptAttackGround) commandAttackGroundAt(g.x, g.y, m);
 		if (_targeting == hud::kOptGarrison) commandGarrisonAt(toDrawable(p));
 		if (_targeting == hud::kOptAirstrike) commandAirstrikeAt(toDrawable(p));
 		if (_targeting == hud::kOptAirPatrol) commandAirPatrolAt(toDrawable(p));
@@ -3346,6 +3537,265 @@ bool MapRenderer::handleGroupKey(const KeyEvent& e) {
 	}
 	_lastGroupKey = n, _lastGroupMs = _timeMs;
 	return true;
+}
+
+// ---------------------------------------------------------------- hotkeys (KeyMap defaults, re/tools/keymap.mjs)
+
+double MapRenderer::simFrameMs() const {
+	static const double timings[4] = {200, 125, 67, 50};  // timings[speed] @afc4a4 (frame-spec 1)
+	return timings[std::clamp(_speed, 0, 3)];
+}
+
+// The KeyMap key word of an event: Windows VK | 0x10000 Shift | 0x20000 Ctrl | 0x40000 Alt. Letters come from the
+// character (layout-aware, as VkKeyScan); the rest from the key position (US layout, as the original's VK_OEM_*).
+static int32_t keymap_word(const KeyEvent& e) {
+	int vk = -1;
+	const uint32_t ch = e.ch;
+	if (ch >= 'a' && ch <= 'z') vk = int(ch - 32);
+	else {
+		switch (e.keyCode) {
+			case 18: vk = '1'; break; case 19: vk = '2'; break; case 20: vk = '3'; break; case 21: vk = '4'; break;
+			case 23: vk = '5'; break; case 22: vk = '6'; break; case 26: vk = '7'; break; case 28: vk = '8'; break;
+			case 25: vk = '9'; break; case 29: vk = '0'; break;
+			case 24: vk = 0xbb; break; case 27: vk = 0xbd; break; case 30: vk = 0xdd; break; case 33: vk = 0xdb; break;
+			case 39: vk = 0xde; break; case 41: vk = 0xba; break; case 42: vk = 0xdc; break; case 43: vk = 0xbc; break;
+			case 44: vk = 0xbf; break; case 47: vk = 0xbe; break; case 50: vk = 0xc0; break;
+			case 36: case 76: vk = 0x0d; break; case 48: vk = 0x09; break; case 49: vk = 0x20; break;
+			case 51: vk = 0x08; break; case 53: vk = 0x1b; break; case 117: vk = 0x2e; break; case 114: vk = 0x2d; break;
+			case 115: vk = 0x24; break; case 119: vk = 0x23; break; case 116: vk = 0x21; break; case 121: vk = 0x22; break;
+			case 123: vk = 0x25; break; case 124: vk = 0x27; break; case 125: vk = 0x28; break; case 126: vk = 0x26; break;
+			case 69: vk = 0x6b; break; case 78: vk = 0x6d; break; case 67: vk = 0x6a; break; case 75: vk = 0x6f; break;
+			case 65: vk = 0x6e; break;
+			case 82: vk = 0x60; break; case 83: vk = 0x61; break; case 84: vk = 0x62; break; case 85: vk = 0x63; break;
+			case 86: vk = 0x64; break; case 87: vk = 0x65; break; case 88: vk = 0x66; break; case 89: vk = 0x67; break;
+			case 91: vk = 0x68; break; case 92: vk = 0x69; break;
+			case 122: vk = 0x70; break; case 120: vk = 0x71; break; case 99: vk = 0x72; break; case 118: vk = 0x73; break;
+			case 96: vk = 0x74; break; case 97: vk = 0x75; break; case 98: vk = 0x76; break; case 100: vk = 0x77; break;
+			case 101: vk = 0x78; break; case 109: vk = 0x79; break; case 103: vk = 0x7a; break; case 111: vk = 0x7b; break;
+			default: break;
+		}
+	}
+	if (vk < 0) return -1;
+	const uint32_t m = e.modifierFlags;
+	int32_t w = vk;
+	if (m & NSEventModifierFlagShift) w |= 0x10000;
+	if (m & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) w |= 0x20000;
+	if (m & NSEventModifierFlagOption) w |= 0x40000;
+	return w;
+}
+
+// Console::exec_keymap: an entry bound to the key in the current mode (1 = the build menu is open). An entry that
+// names a command card option runs that button when the card shows it enabled (the card already encodes the
+// selection context the entry's type stands for); the others are global options.
+bool MapRenderer::handleHotkey(const KeyEvent& e) {
+	if (!_game || e.repeat && e.keyCode != 116 && e.keyCode != 121) return false;
+	const int32_t w = keymap_word(e);
+	if (w < 0) return false;
+	const int mode = _buildPage >= 0 ? 1 : 0;
+	if (hudVisible()) _hudState = makeHudState();
+	for (const keymap::Entry& k : keymap::kDefaults) {
+		if (k.key != w || k.mouse != 0 || k.mode != mode) continue;
+		int opt = k.option, obj = k.param;
+		if (opt == 4) opt = cmdcard::kOptSpell;                                  // OPTION_SPELL / param
+		else if (mode == 1 && (opt == 0 || opt == 1) && obj >= 0) opt = cmdcard::kOptPlaceBuild;  // BUILD / type
+		for (const hud::Option& o : _hudState.options) {
+			if (o.option != opt || !o.enabled) continue;
+			if (obj >= 0 && o.object != obj) {
+				// TRAIN / RESEARCH name a unit line (its first type); the card shows the current upgrade.
+				const bool line = (opt == hud::kOptTrain || opt == hud::kOptResearch || opt == cmdcard::kOptPlaceBuild) &&
+				                  o.object >= 0 && ron::sim::type_is(_game->type(o.object), obj);
+				if (!line) continue;
+			}
+			runOption_object_modifiers(o.option, o.object, 0);
+			return true;
+		}
+		if (k.type == -1 && mode == 0 && runGlobalOption_param(k.option, k.param)) return true;
+		if (k.type == 436 && (k.option == hud::kOptBuy || k.option == hud::kOptSell)) {  // a market selected
+			bool market = false;
+			for (const auto& [who, o] : _selectedBuilds) {
+				const ron::sim::BuildView* b = buildView_o(who, o);
+				market = market || (b && who == localPlayer() && ron::sim::type_is(_game->type(b->type), ron::sim::ptype::kMarket));
+			}
+			if (market) {
+				runOption_object_modifiers(k.option, k.param, 0);
+				return true;
+			}
+		}
+	}
+	// The build menu keeps the standard global keys it does not rebind (pause, speed, zoom, menus...).
+	if (mode == 1) {
+		for (const keymap::Entry& k : keymap::kDefaults) {
+			if (k.key == w && k.mouse == 0 && k.mode == 0 && k.type == -1 && runGlobalOption_param(k.option, k.param)) return true;
+		}
+	}
+	return false;
+}
+
+// Options::exec for the options a key reaches outside the command card.
+bool MapRenderer::runGlobalOption_param(int option, int param) {
+	const ron::sim::ScriptPresentation* sp = pres();
+	const bool zoom_locked = sp && (sp->zoom_lock_flags & 1);
+	switch (option) {
+		case 89: case 90: if (!_inPopup) openGameMenu(1); return true;  // OPTION_MENU / OPTION_OPTIONS (F10 / F11)
+		case 153:                                                        // OPTION_PAUSE
+			if (!(sp && sp->pause_disabled) && !g_lan) _paused = !_paused;
+			return true;
+		case 91: if (!g_lan) _speed = std::max(0, _speed - 1); return true;  // OPTION_SLOWER (single player)
+		case 92: if (!g_lan) _speed = std::min(3, _speed + 1); return true;  // OPTION_FASTER
+		case 148: if (!zoom_locked) _zoom = std::min(_zoom + 1, 6); return true;  // OPTION_ZOOM_IN
+		case 149: if (!zoom_locked) _zoom = std::max(_zoom - 1, 0); return true;  // OPTION_ZOOM_OUT
+		case 317: runOption_object_modifiers(hud::kOptToggleIfaceMain, -1, 0); return true;  // Alt+I: streamlined HUD
+		case hud::kOptToggleResources: case hud::kOptToggleMarket: case hud::kOptToggleInfra:
+		case hud::kOptToggleAdvanced: case hud::kOptDiplo:
+			runOption_object_modifiers(option, -1, 0);
+			return true;
+		case hud::kOptCancel:                                                  // Esc
+			if (_placeType >= 0 || _targeting >= 0 || _buildPage >= 0) {
+				_placeType = -1, _targeting = -1, _buildPage = -1;
+				return true;
+			}
+			return false;  // the plain Esc path (clear the selection, else the menu)
+		case 16: runOption_object_modifiers(hud::kOptDisband, -1, 0); return true;  // OPTION_DISBAND_ALL
+		case 130:  // OPTION_TOGGLE_FF_COLORS: pref 0x100, relation colours on the minimap
+			_relationColors = !_relationColors;
+			prefs::set_int("RelationColors", _relationColors ? 1 : 0);
+			updateMinimapTerritory();
+			return true;
+		case 123: case 124: case 135: case 136: case 137: case 138: case 139: case 140: case 141: case 142: case 143:
+		case 144: {
+			// Options::exec: NEXT_DATA (F12) shows the panel on tab 0, then cycles and hides back at 0; PREV_DATA
+			// goes the other way; STAT_* pick a tab (normal, economy, market, military, library ... wonders); OFF hides.
+			static const int tabs[9] = {0, 2, 3, 1, 4, 5, 6, 7, 8};
+			if (option == 123) {
+				if (!_statShown) _statShown = true, _statMode = 0;
+				else if ((_statMode = (_statMode + 1) % 9) == 0) _statShown = false;
+			} else if (option == 124) {
+				if (!_statShown) _statShown = true, _statMode = 8;
+				else if (_statMode == 0) _statMode = 8, _statShown = false;
+				else _statMode--;
+			} else if (option == 144) {
+				_statShown = false;
+			} else {
+				_statMode = tabs[option - 135], _statShown = true;
+			}
+			prefs::set_int("StatShown", _statShown ? 1 : 0), prefs::set_int("StatMode", _statMode);
+			updateMinimapTerritory();
+			return true;
+		}
+		case 95: cycleSelect_how(0, 0); return true;
+		case 110: cycleSelect_how(0, 1); return true;
+		case 103: cycleSelect_how(0, 2); return true;
+		case 97: cycleSelect_how(1, 0); return true;
+		case 112: cycleSelect_how(1, 1); return true;
+		case 105: cycleSelect_how(1, 2); return true;
+		case 98: cycleSelect_how(2, 0); return true;
+		case 113: cycleSelect_how(2, 1); return true;
+		case 106: cycleSelect_how(2, 2); return true;
+		case 96: cycleSelect_how(3, 0); return true;
+		case 111: cycleSelect_how(3, 1); return true;
+		case 104: cycleSelect_how(3, 2); return true;
+		case 99: cycleSelect_how(4, 0); return true;
+		case 114: cycleSelect_how(4, 1); return true;
+		case 107: cycleSelect_how(4, 2); return true;
+		case 117: cycleSelect_how(6, 0); return true;
+		case 119: cycleSelect_how(6, 1); return true;
+		case 118: cycleSelect_how(6, 2); return true;
+		case 101: if (param >= 0) cycleSelect_how(100 + param, 0); return true;  // OPTION_CYCLE_BUILDING / type
+		case 116: if (param >= 0) cycleSelect_how(100 + param, 1); return true;  // OPTION_NOZOOM_BUILDING
+		case 109: if (param >= 0) cycleSelect_how(100 + param, 2); return true;  // OPTION_ALL_BUILDING
+		case 102: cycleSelect_how(7, 0); return true;                           // OPTION_CYCLE_RESEARCH
+		case 120: {  // OPTION_ALL_CURRENT: every own unit of the selected units' types
+			const int me = localPlayer();
+			std::vector<int32_t> types;
+			for (const auto& [who, o] : _selected) {
+				if (const ron::sim::UnitView* u = unitView_o(who, o)) types.push_back(u->type);
+			}
+			if (types.empty()) return true;
+			_selected.clear();
+			for (const ron::sim::UnitView& u : _curView.units) {
+				if (u.alive && u.on_map && u.who == me && std::find(types.begin(), types.end(), u.type) != types.end())
+					_selected.push_back({u.who, u.o});
+			}
+			selectionChanged();
+			return true;
+		}
+		case 327: case 328: case 329: {  // SELECT_DAMAGED (own damaged units), FILTER_DAMAGED / FILTER_ONSCREEN
+			const int me = localPlayer();
+			const Sz size = drawSize();
+			auto damaged = [](const ron::sim::UnitView& u) { return u.hit_points < u.max_hit_points; };
+			auto onscreen = [&](const ron::sim::UnitView& u) {
+				const simd_float2 p = screenOf(simd_make_float3(float(u.x), float(u.y), float(u.z)));
+				return p.x >= 0 && p.y >= 0 && p.x < size.width && p.y < size.height;
+			};
+			std::vector<std::pair<int32_t, int32_t>> out;
+			if (option == 327) {
+				for (const ron::sim::UnitView& u : _curView.units) {
+					if (u.alive && u.on_map && u.who == me && damaged(u)) out.push_back({u.who, u.o});
+				}
+			} else {
+				for (const auto& k : _selected) {
+					const ron::sim::UnitView* u = unitView_o(k.first, k.second);
+					if (u && (option == 328 ? damaged(*u) : onscreen(*u))) out.push_back(k);
+				}
+			}
+			_selected = out, _selectedBuilds.clear();
+			selectionChanged();
+			return true;
+		}
+		default: return false;
+	}
+}
+
+void MapRenderer::cycleSelect_how(int kind, int how) {
+	namespace pt = ron::sim::ptype;
+	const int me = localPlayer();
+	if (!_game || me < 0) return;
+	auto is = [&](int t, int base) { return ron::sim::type_is(_game->type(t), base); };
+	auto civilian = [&](int t) {
+		return is(t, pt::kPeasants) || is(t, pt::kPeasantsKorean) || is(t, pt::kScholars) || is(t, pt::kScholarsKorean) ||
+		       is(t, pt::kGeneral) || is(t, pt::kSpy) || is(t, pt::kScout) || is(t, pt::kCara) || is(t, pt::kMerchant) ||
+		       is(t, pt::kMerchantDutch);
+	};
+	struct Hit { int32_t who, o, x, y; bool build; };
+	std::vector<Hit> hits;
+	if (kind >= 100 || kind == 7) {
+		for (const ron::sim::BuildView& b : _curView.builds) {
+			if (!b.alive || b.who != me) continue;
+			const bool ok = kind == 7 ? !b.queue.empty() && b.queue.front().type >= 0 &&
+			                                ron::sim::kind_of(b.queue.front().type) == ron::sim::Kind::Tech
+			                          : is(b.type, kind - 100);
+			if (ok) hits.push_back({b.who, b.o, b.x, b.y, true});
+		}
+	} else {
+		for (const ron::sim::UnitView& u : _curView.units) {
+			if (!u.alive || !u.on_map || u.who != me) continue;
+			const int t = u.type;
+			const bool citizen = is(t, pt::kPeasants) || is(t, pt::kPeasantsKorean);
+			const bool idle = u.order == 0;
+			bool ok = false;
+			switch (kind) {
+				case 0: ok = citizen && idle; break;
+				case 1: ok = idle && !civilian(t) && _game->type(t).attack > 0; break;
+				case 2: ok = is(t, pt::kGeneral); break;
+				case 3: ok = is(t, pt::kScout); break;
+				case 4: ok = is(t, pt::kSpy); break;
+				case 6: ok = citizen && !idle; break;
+				default: break;
+			}
+			if (ok) hits.push_back({u.who, u.o, u.x, u.y, false});
+		}
+	}
+	if (hits.empty()) return;
+	_selected.clear(), _selectedBuilds.clear();
+	if (how == 2) {
+		for (const Hit& h : hits) (h.build ? _selectedBuilds : _selected).push_back({h.who, h.o});
+	} else {
+		const Hit& h = hits[size_t(_cycleIdx++ % int(hits.size()))];
+		(h.build ? _selectedBuilds : _selected).push_back({h.who, h.o});
+		if (how == 0) lookAtX_y(float(h.x), float(h.y));
+	}
+	syncSimBuildings();
+	selectionChanged();
 }
 
 // ---------------------------------------------------------------- scenario scripts (docs/ui-port.md "Script UI")
@@ -3711,6 +4161,7 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		}
 		return text;
 	}
+	if (ev.kind >= 10 && ev.kind <= 18) return eventMessage2(ev, color, ticks, env);
 	if (ev.kind != 1 || (ev.who != me && ev.other != me)) return {};
 	std::string city;
 	if (ev.who >= 0 && ev.who < 8 && ev.value >= 0 && size_t(ev.value) < _game->cities[size_t(ev.who)].size())
@@ -3740,6 +4191,103 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 	}
 	ticks = 4 * std_ticks;
 	return subst(subst(loc.translated_at_offset(0x1540), "$CITYNAME0", city), "$NUMBER0", std::to_string(amount));
+}
+
+// GameEvents 10..18 (sim/game.hpp) as the console's MessageWin lines:
+// - 10 LeaderOut::say_meet: 2283 "You have encountered $LEADERNAME0!" in the met leader's neon (meeter = console);
+// - 11 Leader::set_diplo between two others the console has met: 2337..2340 "$DUBYA0 and $SADDAM1 have gone to war /
+//   broken their alliance / made peace / made an alliance." in DARK_ORANGE (S_OTHER_NATION_DIPLO);
+// - 12 Leader::ally_diplo for the console: 2341 "War declared with $KINGGEORGE0!" / 2342 "Alliance cancelled with
+//   $YOURDADDY0!" in the other leader's text colour (S_THEY_DECLARE_WAR);
+// - 13 Unit::explore_goody: 3672 "EXPLORATION: +$NUMBER0 $RESOURCENAME0" (neon, located);
+// - 14 Unit::suffer_attrition: 3697 (3696 in Russian land) WHITE, then 3698 / 3699 "Build Supply Wagons at a
+//   (Siege) Factory..." RED (S_ATTRITION_WARNING);
+// - 15 Unit::check_fuel: 3689 "Your planes are crashing..." WHITE (S_PLANE_OUT_OF_FUEL);
+// - 16 City::assimilate: 283 "City of $CITYNAME0 assimilated!" (neon, S_CITY_ASSIMILATED);
+// - 17 City::check_upgrade: 282 "$PARIS0 is now a $LARGECITY1." (neon, S_CITY_UPGRADED);
+// - 18 City::new_caravan: 285 "Caravan arrives at $CITYNAME0: +$NUMBER0 $GOODNAME1" (neon, S_FIRST_CARAVAN).
+// TODO(ui): the text bubbles ("Assimilated!", "Caravan: n Wealth", the goody amount), say_full_name.
+std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, const scriptview::Env& env) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	const ron::StringTables& loc = locStrings();
+	auto subst = [](std::string s, const std::string& key, const std::string& v) {
+		const size_t i = s.find(key);
+		if (i != std::string::npos) s.replace(i, key.size(), v);
+		return s;
+	};
+	auto name = [&](int who) {
+		return who >= 0 && size_t(who) < _game->leaders.size() ? _game->leaders[size_t(who)].name : std::string();
+	};
+	auto city_name = [&](int who, int c) {
+		return who >= 0 && who < 8 && c >= 0 && size_t(c) < _game->cities[size_t(who)].size() ? _game->cities[size_t(who)][size_t(c)].name
+		                                                                                     : std::string();
+	};
+	auto good = [&](int t) { return t >= 0 && t < sim::kNumTypes ? sim::to_utf8(_game->type(t).display_name) : std::string(); };
+	ticks = 5 * 45;
+	switch (ev.kind) {
+		case 10:
+			if (ev.who != me) return {};
+			color = _sview.leader_neon(env, ev.other);
+			return subst(loc.translated_at_offset(0xb248), "$LEADERNAME0", name(ev.other));
+		case 11: {
+			if (ev.who == me || ev.other == me || me < 0) return {};
+			const sim::Leader& L = _game->leaders[size_t(me)];
+			if (!(L.treaty(ev.who) & 1) || !(L.treaty(ev.other) & 1)) return {};
+			const uint32_t off = ev.value == 0 ? 0xb694 : ev.value == 1 ? (ev.o == 2 ? 0xb6a8 : 0xb6bc) : 0xb6d0;
+			color = 0xFFFF8C00;  // DARK_ORANGE (value assumed)
+			_msgSound = "OTHER_NATION_DIPLO";
+			return subst(subst(loc.translated_at_offset(off), "$DUBYA0", name(ev.who)), "$SADDAM1", name(ev.other));
+		}
+		case 12:
+			if (ev.who != me) return {};
+			color = _sview.leader_text(env, ev.other);
+			_msgSound = "THEY_DECLARE_WAR";
+			return ev.value == 0 ? subst(loc.translated_at_offset(0xb6e4), "$KINGGEORGE0", name(ev.other))
+			                     : subst(loc.translated_at_offset(0xb6f8), "$YOURDADDY0", name(ev.other));
+		case 13:
+			if (ev.who != me) return {};
+			color = _sview.leader_neon(env, me);
+			_msgX = ev.x, _msgY = ev.y;
+			return subst(subst(loc.translated_at_offset(0x11ee0), "$NUMBER0", std::to_string(ev.o)), "$RESOURCENAME0", good(ev.value));
+		case 14: {
+			if (ev.who != me) return {};
+			_msgX = ev.x, _msgY = ev.y;
+			_msgSound = "ATTRITION_WARNING";
+			// the second line (RED) goes out right after this one
+			_pendingLine = loc.translated_at_offset(ev.o2 ? 0x120e8 : 0x120fc);
+			_pendingColor = 0xFFFF0000;
+			color = 0xFFFFFFFF;
+			return loc.translated_at_offset(ev.o ? 0x120c0 : 0x120d4);
+		}
+		case 15:
+			if (ev.who != me) return {};
+			color = 0xFFFFFFFF;
+			_msgX = ev.x, _msgY = ev.y;
+			_msgSound = "PLANE_OUT_OF_FUEL";
+			return loc.translated_at_offset(0x12020);
+		case 16:
+			if (ev.who != me) return {};
+			color = _sview.leader_neon(env, me);
+			_msgX = ev.x, _msgY = ev.y;
+			_msgSound = "CITY_ASSIMILATED";
+			return subst(loc.translated_at_offset(0x161c), "$CITYNAME0", city_name(ev.who, ev.value));
+		case 17:
+			if (ev.who != me) return {};
+			color = _sview.leader_neon(env, me);
+			_msgX = ev.x, _msgY = ev.y;
+			_msgSound = "CITY_UPGRADED";
+			return subst(subst(loc.translated_at_offset(0x1608), "$PARIS0", city_name(ev.who, ev.value)), "$LARGECITY1", good(ev.o));
+		case 18:
+			if (ev.who != me) return {};
+			color = _sview.leader_neon(env, me);
+			_msgX = ev.x, _msgY = ev.y;
+			_msgSound = "FIRST_CARAVAN";
+			return subst(subst(subst(loc.translated_at_offset(0x1644), "$CITYNAME0", city_name(ev.other, ev.value)), "$NUMBER0",
+			                   std::to_string(ev.o)),
+			             "$GOODNAME1", good(ev.o2));
+		default: return {};
+	}
 }
 
 // The located event (MessageWin::add_event: minimap ping in the message colour, ANNOUNCE_CIRCLE) and the
@@ -3834,7 +4382,7 @@ void MapRenderer::consumeScript() {
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 			continue;
 		}
-		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 9) {
+		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 9 || (ev.kind >= 10 && ev.kind <= 18)) {
 			uint32_t color = 0;
 			int ticks = 0;
 			bool blink = false;
@@ -3843,6 +4391,11 @@ void MapRenderer::consumeScript() {
 			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env, ticks, blink);
 			if (!text.empty()) messageExtras(color, env, cb);
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
+			if (!_pendingLine.empty()) {
+				if (_sviewOn) _sview.game_message(_pendingLine, _pendingColor, env, ticks, false);
+				if (_headless) std::printf("frame %d: message: %s\n", _game->frame, _pendingLine.c_str());
+				_pendingLine.clear();
+			}
 		}
 		const bool won = ev.kind == 3 && ev.who == me, lost = ev.kind == 2 && ev.who == me;
 		if (!won && !lost) continue;
@@ -4042,8 +4595,16 @@ void MapRenderer::encodeAnnounce(rg::Encoder& enc) {
 void* MapRenderer::cursorAt(Pt p) {
 	int cid = ron::kCursorMain;
 	if (!(hudVisible() && _hud.captures(int(p.x), int(p.y))) && _game) {
-		if (_targeting == hud::kOptMoveTo || _targeting == hud::kOptPatrol) {
-			cid = ron::kCursorMoveTo;  // TODO(ui): the patrol cursor id is not identified
+		if (_targeting == hud::kOptMoveTo) {
+			cid = ron::kCursorMoveTo;
+		} else if (_targeting == hud::kOptPatrol) {
+			cid = ron::kCursorPatrol;
+		} else if (_targeting == hud::kOptGuard) {
+			cid = ron::kCursorGuard;
+		} else if (_targeting == hud::kOptDisembark) {
+			cid = ron::kCursorDisembark;
+		} else if (_targeting == hud::kOptAttackGround) {
+			cid = ron::kCursorAttackGround;
 		} else if (_targeting == hud::kOptAttackTo) {
 			cid = ron::kCursorAttackTo;
 		} else if (_targeting == hud::kOptRepair) {

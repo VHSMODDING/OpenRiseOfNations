@@ -67,6 +67,7 @@ public:
 	// SoundGlobal::play(key) through cb.play_effect.
 	void play_global(const std::string& key, const Callbacks& cb);
 	uint32_t leader_neon(const Env& env, int who) const { return neon(env, who); }
+	uint32_t leader_text(const Env& env, int who) const { return text_color(env, who); }
 	void game_over(bool won, const std::string& message, const Env& env, const Callbacks& cb);
 
 	// Screen layers drawn after the HUD (MessageWin::on_redraw, AnimNotice::process_all, ScreenArrowSpline::draw_arrows,

@@ -27,6 +27,10 @@ enum class Verb : uint8_t {
 	LaunchPatrol = 11, Flight = 28,
 	// ground patrols and unit masks (sim/patrol.hpp)
 	Patrol = 10, UnitMask = 32,
+	// transports (sim/transport.hpp)
+	SetTransport = 14,
+	// guard, follow, attack ground (sim/guard.hpp)
+	AttackGround = 9, Follow = 30, Guard = 31,
 	// alarms (sim/alarm.hpp)
 	Alarm = 27,
 	// spells (sim/spells.hpp)
@@ -93,7 +97,9 @@ public:
 	// issue_* = add_group + the verb. Return false when nothing was issued.
 	bool issue_move_to(const Game& g, const std::vector<int32_t>& objs, int32_t x, int32_t y, QueuePos q = kQueueNew,
 	                   int32_t form = -1, bool set_angle = false, uint32_t angle = 0, int32_t orders = 1,
-	                   int32_t width = -1);
+	                   int32_t width = -1, bool disembark = false);
+	// SET_TRANSPORT (5): i32 flag (in `set`). Options::do_transport / the DISEMBARK pick.
+	bool issue_set_transport(const Game& g, const std::vector<int32_t>& objs, bool flag);
 	bool issue_halt(const Game& g, const std::vector<int32_t>& objs);
 	// ATTACK: the current group attacks objects[whom][ox] (CommandPackage::process_attack -> Group::action_attack
 	// with mandatory 1). `ignore` bits skip siege (4), special (2) and spy-class (1) members.
@@ -126,6 +132,10 @@ public:
 	// Group::action_unitmask (AUTO_EXPLORE 0x100).
 	bool issue_patrol(const Game& g, const std::vector<int32_t>& objs, int32_t x, int32_t y, QueuePos q = kQueueNew);
 	// ALARM (27, no arguments): citizens take shelter, or the selected cities raise / clear their alarm.
+	// ATTACK_GROUND (10): i32 to_x, to_y, i8 queued. FOLLOW / GUARD (13): i32 ox, whom, queued.
+	bool issue_attack_ground(const Game& g, const std::vector<int32_t>& objs, int32_t x, int32_t y, QueuePos q = kQueueNew);
+	bool issue_follow(const Game& g, const std::vector<int32_t>& objs, int32_t ox, int32_t whom, QueuePos q = kQueueNew);
+	bool issue_guard(const Game& g, const std::vector<int32_t>& objs, int32_t ox, int32_t whom, QueuePos q = kQueueNew);
 	bool issue_alarm(const Game& g, const std::vector<int32_t>& objs);
 	bool issue_unitmask(const Game& g, const std::vector<int32_t>& objs, int32_t mask, bool set);
 	bool issue_disband(const Game& g, const std::vector<int32_t>& objs, bool all = false);
