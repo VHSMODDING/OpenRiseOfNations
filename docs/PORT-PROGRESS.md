@@ -190,6 +190,15 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
 
+- 2026-12-02 : interface, pings et sons des messages du jeu : `View::add_event` (ping minicarte dans la couleur du
+  message, 180 ticks supposés, ANNOUNCE_CIRCLE ; jusqu'à 200, sans effacer les autres) et `View::play_global`
+  (SoundGlobal) ; `MapRenderer::messageExtras`. Sons : RESEARCH_COMPLETE / AGE_ADVANCE_* / GOVERNMENT_CHANGE_*,
+  YOU_CAPTURED_CITY / YOUR_CITY_CAPTURED, YOUR_CAPITAL_ATTACKED / ALLY_UNDER_ATTACK / CITY_BEING_ATTACKED /
+  RAID_ATTACKED / SCOUT_ATTACKED / BEING_ATTACKED. Localisés : recherche (bâtiment), capture (ville), attaques
+  (cible) ; `GameEvent` kind 8 porte x / y. Tests : cemicrowars `--play 1` f919 son + ping visible (capture),
+  ceaging1 f201 RESEARCH_COMPLETE ; cemicrowars 2000 frames self-check OK ; exe Windows compilé. Écarts : AIR_RAID (attaquant avion) et les
+  variantes de son de recherche (slots 0x34 / 0xc du type) non distingués ; durée du ping (ping_times) supposée.
+
 - 2026-12-02 : simulation + interface, alertes d'attaque : estampilles de `Object::do_damage` @64a480 portées
   (`attack_stamps` dans `combat_damage.cpp` : seuil hits/4 ou /10 pour forts / tours / centres-villes, ville normale /
   capitale / raid, citoyen au travail sur un bâtiment de ville, propriétaire du territoire, unités / raids ; nouveaux
@@ -205,7 +214,7 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   capitale pillée), 277 / 272 (victime), 2306 « defeated » (gris, durée -2, clignotant : `Message.blink`, rythme
   `graphic_tick & 8` supposé). Tests tut2 : « City of Ethandun lost. » (f284, capture vérifiée), en `--play 1`
   « City of Ethandun captured. Plunder: +125 Metal » (f266) ; tut2 1000 frames self-check OK ; exe Windows compilé.
-  Non faits : ping / cercle / bulles, événements des alliés, sons, `do_notice` ; défaite non vue à l'écran.
+  Non faits : bulles, événements des alliés, `do_notice` ; défaite non vue à l'écran (ping et son ajoutés depuis).
 
 - 2026-12-02 : interface, messages du jeu (1re tranche) : `gain_tech` notifié consigne un `GameEvent` kind 8 (journal
   outil, hors simulation) ; `MapRenderer::techMessage` (d'après `Leader::gain_tech` @006dcb60) : 2295 « research

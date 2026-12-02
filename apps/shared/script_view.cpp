@@ -218,6 +218,23 @@ void View::consume(const ScriptPresentation& p, const Env& env, const Callbacks&
 	marks_ = std::move(marks);
 }
 
+void View::add_event(float x, float y, uint32_t color, const Env& env) {
+	hud::Ping pg;
+	pg.x = x, pg.y = y;
+	pg.rgb[0] = uint8_t(color >> 16), pg.rgb[1] = uint8_t(color >> 8), pg.rgb[2] = uint8_t(color);
+	pg.start_tick = env.tick;
+	pg.end_tick = env.tick + 180;
+	pings_.push_back(pg);
+	if (pings_.size() > 200) pings_.erase(pings_.begin());  // add_event keeps up to 200 events
+	announces_.push_back({x, y, env.tick});
+}
+
+void View::play_global(const std::string& key, const Callbacks& cb) {
+	if (!cb.play_effect) return;
+	const std::string f = sound_file(key);
+	if (!f.empty()) cb.play_effect(f);
+}
+
 void View::game_message(const std::string& text, uint32_t color, const Env& env, int ticks, bool blink) {
 	add_message(text, color, ticks > 0 ? ticks : kStdTicks, env);
 	if (blink && !messages_.empty()) messages_.back().blink = true;  // ping -5

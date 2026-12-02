@@ -505,6 +505,11 @@ private:
 	size_t _gameEventsSeen;
 	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
 	const ron::StringTables& locStrings();
+	// Set by techMessage / eventMessage: the SoundGlobal key to play ("" none) and the message's world location
+	// (MessageWin::add_message with a location also calls add_event: minimap ping + ANNOUNCE_CIRCLE), -1 none.
+	std::string _msgSound;
+	void messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb);
+	int _msgX = -1, _msgY = -1;
 	std::string eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink, const scriptview::Env& env);
 	std::string techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env);
 	// The game menu (MainMenuBase in interface.xml MAINMENU look): 0 closed, 1 Esc menu, 2 game over.
