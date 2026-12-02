@@ -52,6 +52,10 @@ struct Resources {
 	// Market prices in wealth per lot of 100, by good TypeIndex; can_trade = a market and the buy / sell right.
 	std::array<int, 6> buy{}, sell{};
 	bool can_trade = false;
+	// Infrastructure (draw_infra): workers / limit by good TypeIndex.
+	std::array<int, 6> workers{}, worker_limit{};
+	// draw_resource: bit 1 << good flashes RED (Console::flash_resource, 8 ticks) / blinks YELLOW (over_cap).
+	uint32_t flash = 0, over_cap = 0;
 };
 
 // A command-card entry (Options: option, object, grid slot).
@@ -91,6 +95,36 @@ struct Tip {
 	std::vector<std::string> lines;  // info_text
 };
 
+// The mini library (IFaceMiniLibrary::update_visibility @008145a0): buttons 0..3 = military, civic, commerce,
+// science (the next epoch tech of that line), 4 = the age button (the next age). type -1 = no button.
+struct MiniLib {
+	bool valid = false;
+	int type[5] = {-1, -1, -1, -1, -1};
+	float progress[5] = {};  // job_counter / train_time while queued at the first library (0 = not queued)
+	bool enabled[5] = {};
+	int ticks[4] = {};       // LeaderDataEncrypt.epoch[cat]: levels reached
+	Option icon[5];          // the type's button texture (tex_id / col / row / x / y)
+};
+
+// The library panel (IFaceLibrary, ui-spec 6.8) that replaces the command card for an own finished Library.
+// IFaceLibrary::update_visibility @008081e0: per button its type, whether it is drawn (IFaceButton flag 8 no_draw:
+// with a 7-age span the panel art already shows unavailable items), enabled, and percent_done / percent_color.
+struct LibCell {
+	int type = -1;
+	bool draw = false, enabled = false;
+	float progress = 0;    // 1 = researched
+	uint32_t tint = 0;     // percent_color (ORANGE ages, get_tech_color techs)
+	Option icon;
+};
+struct Library {
+	bool shown = false;
+	LibCell age[7];        // "age" 0..6: CLASSICAL 544 .. INFORMATION 550
+	LibCell tech[4][7];    // "tech<cat>" by column (TechTypeData age): cat 0 military, 1 civic, 2 commerce, 3 science
+	LibCell cat[5];        // "cat_age" then "cat" 0..3: the available age / tech of that line (research shortcut)
+	// Cell ids: 0..6 ages, 7 + 7 * cat + col techs, 35..39 the category column.
+	const LibCell& cell(int id) const { return id < 7 ? age[id] : id < 35 ? tech[(id - 7) / 7][(id - 7) % 7] : cat[id - 35]; }
+};
+
 struct State {
 	float world_w = 1, world_h = 1;  // world units
 	// Fog levels for the viewer (0..3) per fog cell; empty = all visible.
@@ -104,6 +138,8 @@ struct State {
 	std::vector<Object> selection;
 	std::vector<Option> options;
 	Resources res;
+	MiniLib minilib;
+	Library library;
 	std::string caption;  // nation name and age
 	int frame = 0;        // simulation frame (the clock: 900 frames per minute... 15 per second)
 	bool paused = false;
@@ -120,7 +156,7 @@ struct State {
 	std::string ping_tex;  // the default ping's alpha mask (UiRenderer id), "" = squares only
 };
 
-enum class ActionKind { None, Option, MinimapLook, MinimapOrder, SelectIndex, QueueItem, Consumed };
+enum class ActionKind { None, Option, MinimapLook, MinimapOrder, SelectIndex, QueueItem, MiniLibToggle, MiniLibResearch, Consumed };
 struct Action {
 	ActionKind kind = ActionKind::None;
 	int option = -1, object = -1, index = -1;
@@ -148,6 +184,9 @@ public:
 	// IFaceResources flags (bit 0 market, 1 resources, 2 infra), persisted by the app like player_profile.*_open.
 	int res_flags() const { return res_flags_; }
 	void set_res_flags(int f) { res_flags_ = f & 7, ui_w_ = -1; }  // forces layout() to resize the panel
+	// IFaceMiniLibrary::minimized, persisted by the app like player_profile.mini_lib_open.
+	bool mini_lib_open() const { return minilib_open_; }
+	void set_mini_lib_open(bool b) { minilib_open_ = b; }
 	// IFaceMain's rectangles by lower-case name (GraphicWinXML::find_rect after client_to_screen): every IFACERECT of
 	// IFACEMAINBASE (left_window, mid_window, right_window, ...) plus "minimap" (the map) and the card slots
 	// ("butt_XY"). For ScenarioFuncSet::get_iface_rect (get_button_*).
@@ -173,6 +212,17 @@ private:
 	void draw_selected(ron::backend::UiRenderer& ui, const State& s);
 	void draw_options(ron::backend::UiRenderer& ui, const State& s);
 	void draw_tooltip(ron::backend::UiRenderer& ui, const State& s);
+	void draw_mini_library(ron::backend::UiRenderer& ui, const State& s);
+	void draw_library(ron::backend::UiRenderer& ui, const State& s);
+	// The library cell id under (x, y) (UI pixels, Library::cell ids), -1 none; and a cell's screen rect.
+	int library_cell_at(int x, int y, const State& s) const;
+	ron::IfaceRect library_cell_rect(int id) const;
+	// The progress sweep of a library / mini library button (on_button_redraw): done part tinted at alpha 0xBA, then
+	// the bar piece at its edge.
+	void draw_progress(ron::backend::UiRenderer& ui, const ron::IfaceRect& r, const ron::IfacePiece& bar, float p, uint32_t tint);
+	// The mini library button under (x, y): 0..3 categories, 4 age, 5 toggle; -1 none.
+	int minilib_button_at(int x, int y, const State& s) const;
+	ron::IfaceRect minilib_button_rect(int id) const;
 	void draw_icon_button(ron::backend::UiRenderer& ui, const std::string& tex_id, int col, int row, int tx, int ty, const ron::IfaceRect& r,
 	                      int factor, bool small, bool orange = false);
 	void draw_health(ron::backend::UiRenderer& ui, const ron::IfaceRect& r, int hp, int max_hp, bool small);
@@ -184,7 +234,7 @@ private:
 
 	const ron::IfaceLayout* layout_ = nullptr;
 	const ron::XmlElement *base_el_ = nullptr, *res_el_ = nullptr, *sel_el_ = nullptr, *opt_el_ = nullptr, *mini_el_ = nullptr,
-	                      *rm_el_ = nullptr, *btn_el_ = nullptr;
+	                      *rm_el_ = nullptr, *btn_el_ = nullptr, *ml_el_ = nullptr, *lib_el_ = nullptr;
 	std::vector<OptionInfo> option_info_;  // options.xml, by OptionIndex
 	int ui_w_ = 0, ui_h_ = 0;
 	// Screen rects (UI pixels).
@@ -197,7 +247,11 @@ private:
 	int hover_x_ = -1, hover_y_ = -1;
 	bool minimap_drag_ = false;
 	int pressed_slot_ = -1;
-	int pressed_res_ = -1;  // IFaceResources button id held down (0..2 toggles, 3..8 sell, 9..14 buy)
+	int pressed_res_ = -1;
+	bool minilib_open_ = true;
+	ron::IfaceRect minilib_win_;  // IFACEMINILIBRARY (screen)
+	int pressed_ml_ = -1;
+	int pressed_lib_ = -1;  // IFaceResources button id held down (0..2 toggles, 3..8 sell, 9..14 buy)
 	// The IFaceResources button under (x, y) (adjust_buttons @00819660 ids), -1 none.
 	int res_button_at(int x, int y) const;
 	ron::IfaceRect res_button_rect(int id) const;

@@ -392,9 +392,9 @@ void View::draw_messages(UiRenderer& ui, const Env& env, int x, int y) {
 
 // Feedback (red plate, white text with a black shadow, message_length * 45 ticks) or instructions (black plate, white
 // text), then the scenario message (print_msg: red plate, white text, scenario_duration ticks; -1 forever): centred,
-// width min(text, w / 2) + 1, top at 45 (100 with the mini library open; it is not drawn yet).
+// width min(text, w / 2) + 1, top at 45 (100 with the mini library open).
 void View::draw_top_centre(UiRenderer& ui, const ScriptPresentation* p, const Env& env) {
-	const int top = 45;
+	const int top = env.hud && env.hud_visible && env.hud->mini_lib_open() ? 100 : 45;
 	auto box = [&](int f, const std::string& text, uint32_t plate, uint32_t shadow, int extra) {
 		const ron::FontMetrics* m = ui.font_metrics(f);
 		if (!m || text.empty()) return;
