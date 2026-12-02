@@ -73,7 +73,11 @@ struct AppOptions {
 	std::vector<Save> saves;  // --save PATH@F
 	int32_t stock = -1;          // --stock N: the local player's goods set to N before the first frame
 	bool diplo = false;  // --diplo: open the diplomacy window at the start
-	std::vector<int32_t> techs;  // --tech T: the local player gains tech T before the first frame
+	std::vector<int32_t> techs;
+	// --spawn-build WHO@TYPE@X,Y: a finished building of TYPE for WHO before the first frame (test only; prints its o)
+	struct Spawn { int who = 0, type = -1, x = 0, y = 0; };
+	std::vector<Spawn> spawn_builds;
+	int end_tech = -1;  // --end-tech N: GameInfo.ending_technology set to N before the first frame (test only)  // --tech T: the local player gains tech T before the first frame
 	std::vector<At> clicks;  // --click X,Y@F: a left click at UI pixels (x, y) before frame F
 	int hover_x = -1, hover_y = -1;  // --hover X,Y: the HUD mouse position (UI pixels) for snapshots
 	struct Zoom {

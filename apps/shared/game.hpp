@@ -244,6 +244,8 @@ public:
 	}
 	// --tech T (headless tests): the local player gains tech T (gain_tech, no notification).
 	void testGrantTech(int32_t t);
+	void testSetEndTech(int32_t n);
+	int32_t testSpawnBuild(int32_t who, int32_t type, int32_t x, int32_t y);
 	// --stock N (headless tests): the local player's six goods set to N.
 	void testSetStock(int32_t n);
 	simd_float2 screenOf(simd_float3 p);

@@ -154,6 +154,10 @@ uint32_t update_construct_time(const Game& g, int32_t who, int32_t t);
 int32_t construct_time(const Game& g, const Build& b, int32_t all);
 // The producer test of get_cost / train_time: BuildData::is_unassimilated @62d470.
 bool is_unassimilated(const Game& g, const Build& b);
+// IFaceOptions::options_disabled @00817990 / IFaceLibrary::options_disabled @00806b50, building half: 1 captured and
+// assimilating, 5 needs a nearby city (no city, outside scenarios), else 0. For code 1 of a city building (flag 0x20),
+// `frames_left` gets the frames until assimilation (else -1). Codes 2..4 come from units (TODO: stranded state).
+int build_options_disabled(const Game& g, const Build& b, int32_t* frames_left);
 
 // ---------------------------------------------------------------- build.cpp: buildings (production-spec 3.3, 4, 5)
 
