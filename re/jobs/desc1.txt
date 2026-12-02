@@ -1,0 +1,2 @@
+re/decomp/ui-tips/describe_buysell.txt
+00724af4-00724c80

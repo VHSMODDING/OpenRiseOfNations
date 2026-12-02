@@ -1163,6 +1163,9 @@ void print_new_units(const Game& g, const std::array<uint16_t, kNumLeaders>& ini
 // oil), defeats, victories, game over, capital loss / recapture.
 void print_event(const Game& g, const GameEvent& e) {
 	switch (e.kind) {
+	case 9:
+		std::printf("  f%-5d ATTACK WARNING L%d by L%d: string %d at (%d, %d) city %d\n", e.frame, e.who, e.other, e.value, e.x, e.y, e.city);
+		break;
 	case 1: {
 		const Build* nb = e.o2 >= 0 ? g.build(e.who, e.o2) : nullptr;
 		std::printf("  f%-5d CITY CAPTURED L%d:%d -> L%d:%d (%s, city %d, damage %d/%d) buildings swapped %d closed %d "

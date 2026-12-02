@@ -135,6 +135,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Simplifications connues (TODO)
 - Transports : au débarquement, les autres passagers ne sont pas éjectés automatiquement.
 - Garnisons : placement à la sortie, retour au travail, avions sur aérodromes / porte-avions, ville (assimilation).
+- Alertes d'attaque : branche héros CtW (2683) et `Armies::emergency` (local_30) de `do_damage` absentes ; éclaireur
+  = type 69 (pas le type de remplacement de la civilisation).
 - Alarme : citoyens dans les bâtiments d'une ville (branche vfunc +0x90) non rappelés, sort civil des héros 0x42 à la
   fin d'alerte non lancé, sons d'alarme absents.
 - Carte de commandes : ADVANCE, GUARD, ATTACK_GROUND,
@@ -157,8 +159,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7),
      messages de bibliothèque désactivée (`options_disabled`).
    - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
-     joueur, gouvernement), les captures de villes et les défaites ; « sous attaque » demande d'abord les estampilles
-     attack / raid / capital / ally de `do_damage` (état parcouru, TODO combat-spec 5.3) ; restent les ~80 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
+     joueur, gouvernement), les captures de villes, les défaites et les alertes d'attaque (2684..2691) ; restent les ~80 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
      formées, captures, défaites, sorts, attrition, carburant...), les sons et `do_notice` ; minuteries.
    - Mode HUD réduit (streamlined).
    - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
@@ -188,6 +189,16 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Journal
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
+
+- 2026-12-02 : simulation + interface, alertes d'attaque : estampilles de `Object::do_damage` @64a480 portées
+  (`attack_stamps` dans `combat_damage.cpp` : seuil hits/4 ou /10 pour forts / tours / centres-villes, ville normale /
+  capitale / raid, citoyen au travail sur un bâtiment de ville, propriétaire du territoire, unités / raids ; nouveaux
+  `Leader.capital_stamp / ally_stamp`, `City.attack_stamp / raid_stamp` écrits) ; `GameEvent` kind 9 (+ x / y / city),
+  affiché par `ron-sim` et traduit dans `eventMessage` (2684..2691, blanc, filtrage par joueur / allié). Tests :
+  cemicrowars f918 « We are under ATTACK by Player! » (capture vérifiée en `--play 1`), tut2 / cemicrowars /
+  cegeneral3 self-check OK. Notes : estampilles du leader à 0 au départ (mise à zéro supposée de LeaderData), donc
+  pas d'alerte avant l'image 300 ; type d'éclaireur = 69 ; non faits : branche héros CtW (2683), `Armies::emergency`,
+  ping / cercle, sons, `do_notice`. Exe Windows compilé.
 
 - 2026-12-02 : interface, messages de capture et de défaite : `MapRenderer::eventMessage` (GameEvent 1 / 2, d'après
   `Cities::capture_city` @00733380 et `Leader::defeat` @006ecb00) : 275 / 274 / 270 (captureur : sans butin, un bien,

@@ -1,0 +1,4 @@
+re/decomp/ui-infra/flash_writes.txt
+0x00c06210
+2cc
+2d0

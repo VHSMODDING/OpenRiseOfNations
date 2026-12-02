@@ -1,0 +1,4 @@
+re/decomp/ui-infra
+IFaceResources::draw_market_button.*
+IFaceResources::on_button_clicked.*
+IFaceResources::draw_resource.*
