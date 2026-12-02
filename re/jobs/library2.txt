@@ -1,0 +1,4 @@
+re/decomp/library2
+IFaceLibrary::draw_button_underlays
+IFaceOptions::options_disabled
+IFaceOptions::on_redraw$

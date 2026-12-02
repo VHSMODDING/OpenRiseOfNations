@@ -119,6 +119,28 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			std::sscanf(spec.c_str(), "%d:%d:%d", &t.option, &t.menu, &t.type);
 			if (at != std::string::npos) t.frame = std::atoi(spec.c_str() + at + 1);
 			o.options.push_back(t);
+		} else if (a == "--key" && more) {
+			std::string spec = argv[++i];
+			AppOptions::Key t;
+			const size_t at = spec.rfind('@');
+			if (at != std::string::npos && at > 0) t.frame = std::atoi(spec.c_str() + at + 1), spec = spec.substr(0, at);
+			for (;;) {
+				if (spec.rfind("shift+", 0) == 0) t.e.modifierFlags |= NSEventModifierFlagShift, spec = spec.substr(6);
+				else if (spec.rfind("ctrl+", 0) == 0) t.e.modifierFlags |= NSEventModifierFlagControl, spec = spec.substr(5);
+				else if (spec.rfind("alt+", 0) == 0) t.e.modifierFlags |= NSEventModifierFlagOption, spec = spec.substr(4);
+				else break;
+			}
+			if (spec.size() > 1 && spec[0] == 'k') {
+				t.e.keyCode = std::atoi(spec.c_str() + 1);
+			} else if (!spec.empty()) {
+				static const char* punct = ".,/;'[]\\-=`";
+				static const int codes[] = {47, 43, 44, 41, 39, 33, 30, 42, 27, 24, 50};
+				t.e.ch = uint32_t(std::tolower(spec[0]));
+				for (int k = 0; punct[k]; k++) {
+					if (punct[k] == spec[0]) t.e.keyCode = codes[k];
+				}
+			}
+			o.keys.push_back(t);
 		} else if (a == "--load" && more) {
 			o.load = argv[++i];
 		} else if (a == "--save" && more) {
@@ -305,6 +327,9 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 			r->runCardOption_object(t.option < 0 ? hud::kOptCancel : t.option, -1);
 			if (t.menu >= 0) r->setBuildPage(t.menu);
 			if (t.type >= 0) r->runCardOption_object(1000, t.type);
+		}
+		for (const AppOptions::Key& k : o.keys) {
+			if (k.frame == f) r->handleKey(k.e);
 		}
 		for (const AppOptions::At& t : o.clicks) {
 			if (t.frame != f) continue;

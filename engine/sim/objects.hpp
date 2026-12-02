@@ -141,6 +141,16 @@ struct Order {
 	// the current waypoint (+0x3c). The leader / move id / slot use the GroupOrder fields oxx, whose, id, in_group.
 	std::vector<int32_t> wp_x, wp_y;
 	int32_t wp_index = 0;
+
+	// GuardOrder (GUARD, 0x38; Unit::add_guard_order @5e3e40): target ox / whom / uid above, the formation offset
+	// dx / dy (+0x14 / +0x18, -1 = none), the last guard spot guard_x / guard_y (+0x1c / +0x20), idle (+0x24),
+	// retry (+0x28: frames left before the next check).
+	int32_t guard_dx = -1, guard_dy = -1, guard_x = 0, guard_y = 0, guard_idle = 0, guard_retry = 0;
+	// FollowOrder (FOLLOW, 0x2c): the followed object ox / whom / uid above, the original target oxx / whose / uid2
+	// (GroupOrder / TradeOrder fields above) while ox / whom is the ship carrying it.
+	// AttackGroundOrder (ATTACK_GROUND, 0x20; Unit::add_attack_ground_order @5e4290): att_x / att_y in x / y above,
+	// accuracy (+0xc) and attack_unit (+0x10: 0 keep firing, 1 last shot, > 1 fire once).
+	int32_t accuracy = 0, attack_unit = 0;
 };
 
 // UnitOrder virtual predicates (docs/orders-spec.md section 3.3).

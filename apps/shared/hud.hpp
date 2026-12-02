@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -125,6 +126,7 @@ struct Library {
 	// game_rules 11 or GameInfo.flags bit 31. "final_jep" 0..3 = types 579..582.
 	bool finals = false;
 	LibCell fin[4];
+	bool partial_span = false;  // GameInfo starting_technology != 0 or ending_technology != 7 (draw_button_underlays)
 	// Cell ids: 0..6 ages, 7 + 7 * cat + col techs, 35..39 the category column, 40..43 the final techs.
 	static constexpr int kCells = 44;
 	const LibCell& cell(int id) const {
@@ -150,6 +152,7 @@ struct State {
 	std::string caption;  // nation name and age
 	int frame = 0;        // simulation frame (the clock: 900 frames per minute... 15 per second)
 	bool paused = false;
+	int speed = 2;  // 0 very slow .. 3 very fast
 	int graphic_tick = 0;  // 66 ms wall-clock ticks (blinks)
 	// Scenario highlight (ScenarioData hilite_option / hilite_object, IFaceButton::on_redraw): a command-card button whose
 	// option (plain option buttons) or object (train / research / build buttons) matches gets the rotating
@@ -160,6 +163,8 @@ struct State {
 	std::vector<Ping> pings;
 	// Options::describe for a command-card button: fills the tip (the HUD has already put the option's NAME / DESC in).
 	std::function<void(const Option&, Tip&)> describe;
+	// OPTION_MOUSEOVER_OBJECT: the map object under the mouse (UI point), its tip and a stable id; false = none.
+	std::function<bool(int, int, Tip&, int&)> object_tip;
 	std::string ping_tex;  // the default ping's alpha mask (UiRenderer id), "" = squares only
 };
 
@@ -189,6 +194,9 @@ public:
 	// The resource panel's bottom edge (screen), MessageWin's anchor (resource panel height + 20).
 	int resource_bottom() const { return res_win_.b; }
 	// IFaceResources flags (bit 0 market, 1 resources, 2 infra), persisted by the app like player_profile.*_open.
+	// IFaceMainBase::opened (OPTION_TOGGLE_IFACE_MAIN 317, the display button): false = the streamlined HUD.
+	bool opened() const { return opened_; }
+	void set_opened(bool o) { opened_ = o, ui_w_ = -1; }
 	int res_flags() const { return res_flags_; }
 	void set_res_flags(int f) { res_flags_ = f & 7, ui_w_ = -1; }  // forces layout() to resize the panel
 	// IFaceMiniLibrary::minimized, persisted by the app like player_profile.mini_lib_open.
@@ -213,6 +221,7 @@ private:
 		int col = 0, row = 0;
 	};
 	void draw_bar(ron::backend::UiRenderer& ui, const State& s);
+	void draw_display_button(ron::backend::UiRenderer& ui);
 	void draw_top_strip(ron::backend::UiRenderer& ui, const State& s);
 	void draw_resources(ron::backend::UiRenderer& ui, const State& s);
 	void draw_minimap(ron::backend::UiRenderer& ui, const State& s);
@@ -244,12 +253,19 @@ private:
 	const ron::XmlElement *base_el_ = nullptr, *res_el_ = nullptr, *sel_el_ = nullptr, *opt_el_ = nullptr, *mini_el_ = nullptr,
 	                      *rm_el_ = nullptr, *btn_el_ = nullptr, *ml_el_ = nullptr, *lib_el_ = nullptr;
 	std::vector<OptionInfo> option_info_;  // options.xml, by OptionIndex
+	std::map<std::string, std::string> help_;  // help.xml ENTRY name -> STRING (BULLET = a new "• " line)
+	// Scene::load_help_key @008bd7f0: key, key+MV, key+NV (verbosity 2); false when none exists.
+	bool help_key(const std::string& key, Tip& tip) const;
+	// A help key for the HUD element under (x, y) (minimap, caps, bar buttons), "" none.
+	std::string help_key_at(int x, int y) const;
 	int ui_w_ = 0, ui_h_ = 0;
 	// Screen rects (UI pixels).
 	ron::IfaceRect base_, left_, mid_, right_, minimap_win_, map_, sel_win_, opt_win_, res_win_, display_btn_;
 	ron::IfaceRect card_[5][4];
 	std::vector<ron::IfaceRect> bar_buttons_;  // pause, advanced, ping, diplo, chat, stats (+ help, menu)
 	// Resource panel rects (window space).
+	bool opened_ = true;
+	bool slots_shown_ = true;  // the left / right slots (streamlined: only while GroupData::show_interface)
 	int res_flags_ = 2;  // bit 0 market open, bit 1 resources open, bit 2 infra open (market and infra collapsed)
 	ron::IfaceRect market_rect_, resource_rect_, infra_rect_;
 	int hover_x_ = -1, hover_y_ = -1;
@@ -272,10 +288,10 @@ enum : int {
 	kOptBuild = 0, kOptBuildMilitary = 1, kOptBuildWonder = 2, kOptRepair = 3, kOptPatrol = 8, kOptMoveTo = 9, kOptAttackTo = 10,
 	kOptDisband = 15, kOptStance = 17, kOptForm = 19, kOptHalt = 25, kOptGarrison = 26, kOptAlarmPeasant = 27,
 	kOptBackToWork = 30, kOptEjectAll = 31, kOptAutoExplore = 33, kOptTrain = 47, kOptResearch = 48, kOptGather = 51,
-	kOptAirstrike = 36, kOptAirPatrol = 37, kOptRecall = 46, kOptCancel = 67, kOptGuard = 6, kOptAdvance = 24, kOptAlarm = 28, kOptAllClear = 29,
+	kOptAirstrike = 36, kOptAirPatrol = 37, kOptRecall = 46, kOptCancel = 67, kOptGuard = 6, kOptAdvance = 24, kOptAttackGround = 34, kOptTransport = 14, kOptDisembark = 32, kOptAlarm = 28, kOptAllClear = 29,
 	kOptBuy = 57, kOptSell = 60,  // object = the good; Shift = x5 (500), Alt = all
 	kOptToggleResources = 314, kOptToggleMarket = 315, kOptToggleInfra = 316,
-	kOptToggleAdvanced = 128,
+	kOptToggleAdvanced = 128, kOptToggleIfaceMain = 317,
 	kOptDiplo = 163,  // OPTION_DIPLO: the bar's diplo button opens IFaceDiplo  // the bar's advanced_options button (player_profile.prefs bit 2)
 };
 

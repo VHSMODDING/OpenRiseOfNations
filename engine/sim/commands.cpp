@@ -1,6 +1,8 @@
 #include "sim/commands.hpp"
 #include "sim/ai.hpp"
 #include "sim/alarm.hpp"
+#include "sim/guard.hpp"
+#include "sim/transport.hpp"
 #include "sim/patrol.hpp"
 
 #include <cstdio>
@@ -105,8 +107,20 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 	case Verb::Patrol:
 		if (group >= 0) group_action_patrol(g, g.groups.g[size_t(group)], c.x, c.y, QueuePos(c.queued));  // @949380
 		return;
+	case Verb::AttackGround:
+		if (group >= 0) group_action_attack_ground(g, g.groups.g[size_t(group)], c.x, c.y, QueuePos(c.queued));  // @9494a0
+		return;
+	case Verb::Follow:
+		if (group >= 0) group_action_follow(g, g.groups.g[size_t(group)], c.ox, c.whom, QueuePos(c.queued));  // @9479c0
+		return;
+	case Verb::Guard:
+		if (group >= 0) group_action_guard(g, g.groups.g[size_t(group)], c.ox, c.whom, QueuePos(c.queued), 0);  // @9478a0
+		return;
 	case Verb::Alarm:
 		if (group >= 0) group_action_alarm(g, g.groups.g[size_t(group)]);  // process_alarm @947ef0
+		return;
+	case Verb::SetTransport:
+		if (group >= 0) group_action_set_transport(g, g.groups.g[size_t(group)], c.set);  // process_set_transport @948f60
 		return;
 	case Verb::UnitMask:
 		if (group >= 0) group_action_unitmask(g, g.groups.g[size_t(group)], uint32_t(c.mask), c.set);  // @947790
@@ -253,7 +267,8 @@ bool CommandManager::issue_group(const Game& g, const std::vector<int32_t>& objs
 }
 
 bool CommandManager::issue_move_to(const Game& g, const std::vector<int32_t>& objs, int32_t x, int32_t y, QueuePos q,
-                                   int32_t form, bool set_angle, uint32_t angle, int32_t orders, int32_t width) {
+                                   int32_t form, bool set_angle, uint32_t angle, int32_t orders, int32_t width,
+                                   bool disembark) {
 	if (!issue_group(g, objs)) return false;
 	Command c;
 	c.verb = Verb::MoveTo;
@@ -265,7 +280,7 @@ bool CommandManager::issue_move_to(const Game& g, const std::vector<int32_t>& ob
 	c.queued = int8_t(q);
 	c.form = int8_t(form);
 	c.width = int8_t(width);
-	c.disembark = 0;
+	c.disembark = disembark ? 1 : 0;
 	local_.push_back(c);
 	return true;
 }
@@ -391,10 +406,47 @@ bool CommandManager::issue_patrol(const Game& g, const std::vector<int32_t>& obj
 	return true;
 }
 
+bool CommandManager::issue_attack_ground(const Game& g, const std::vector<int32_t>& objs, int32_t x, int32_t y,
+                                         QueuePos q) {
+	if (!issue_group(g, objs)) return false;  // @9417a0
+	Command c;
+	c.verb = Verb::AttackGround;
+	c.x = x, c.y = y, c.queued = int8_t(q);
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_follow(const Game& g, const std::vector<int32_t>& objs, int32_t ox, int32_t whom, QueuePos q) {
+	if (!issue_group(g, objs)) return false;  // @941e70
+	Command c;
+	c.verb = Verb::Follow;
+	c.ox = ox, c.whom = whom, c.queued = int8_t(q);
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_guard(const Game& g, const std::vector<int32_t>& objs, int32_t ox, int32_t whom, QueuePos q) {
+	if (!issue_group(g, objs)) return false;  // @941ed0
+	Command c;
+	c.verb = Verb::Guard;
+	c.ox = ox, c.whom = whom, c.queued = int8_t(q);
+	local_.push_back(c);
+	return true;
+}
+
 bool CommandManager::issue_alarm(const Game& g, const std::vector<int32_t>& objs) {
 	if (!issue_group(g, objs)) return false;
 	Command c;
 	c.verb = Verb::Alarm;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_set_transport(const Game& g, const std::vector<int32_t>& objs, bool flag) {
+	if (!issue_group(g, objs)) return false;
+	Command c;
+	c.verb = Verb::SetTransport;
+	c.set = flag ? 1 : 0;
 	local_.push_back(c);
 	return true;
 }

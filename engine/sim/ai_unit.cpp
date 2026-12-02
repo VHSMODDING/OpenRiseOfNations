@@ -139,6 +139,9 @@ void explore_goody(Game& g, Unit& u) {  // Unit::explore_goody @5f9780
 	if (best_g < 0) best_g = 2;
 	L.bucket[size_t(best_g)] += amount;
 	L.goody_box_resources += amount;
+	GameEvent e;  // the "EXPLORATION: +n good" line (presentation)
+	e.frame = g.frame, e.kind = 13, e.who = u.who, e.value = best_g, e.o = amount, e.x = u.x, e.y = u.y;
+	g.events.push_back(e);
 }
 
 // ---------------------------------------------------------------- think_scout (T1-T6)

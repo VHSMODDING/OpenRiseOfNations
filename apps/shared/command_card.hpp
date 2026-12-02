@@ -12,6 +12,8 @@
 #include "sim/combat.hpp"
 #include "sim/game.hpp"
 #include "sim/groups.hpp"
+#include "sim/guard.hpp"
+#include "sim/transport.hpp"
 #include "sim/production.hpp"
 #include "sim/spells.hpp"
 
@@ -107,12 +109,39 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 			return out;
 		}
 		// UnitOut::make_options @615fc0 over the selected ground units (Options::add merges: enabled if any allows it).
-		bool attackers = false, formable = false, explore_any = false, ground = false;
+		bool attackers = false, formable = false, explore_any = false, ground = false, landish = false, att_ground = false,
+		     att_ground_sea = false;
+		// TRANSPORT (1,2): land units that can ever board (disabled below the leader's transport level), and loaded
+		// boats (not caravans' fleets without the Advanced Menu); orange while the group may board. DISEMBARK (4,1):
+		// loaded boats that do not carry aircraft.
+		bool transport_opt = false, transport_ok = false, disembark = false;
+		std::vector<int32_t> transport_objs;
 		int stance_type = -2, stances[6] = {}, forms[sim::kNumForms] = {};
 		for (const auto& [who, o] : *c.selected) {
 			const sim::Unit* u = g.unit(who, o);
 			if (!u || !u->alive() || sim::unit_is_plane(*u)) continue;
 			ground = true;
+			{
+				const int32_t lvl = sim::leader_transport_level(g.leaders[size_t(who)]);
+				const bool ok = lvl >= sim::unit_transport_type(*u);
+				if (u->ptype->domain == 0 && sim::unit_can_ever_transport(g, *u)) {
+					transport_opt = true, transport_ok = transport_ok || ok;
+					transport_objs.push_back(o);
+				} else if (u->ptype->domain == 1 && u->inside_down >= 0 && sim::num_aircraft_limit(g, *u) == 0) {
+					disembark = true;
+					if (c.advanced || !sim::type_is(*u->ptype, sim::ptype::kCara, false)) {
+						transport_opt = true, transport_ok = transport_ok || ok;
+						transport_objs.push_back(o);
+					}
+				}
+			}
+			// UnitOut::make_options: ADVANCE / GUARD for units not of the sea domain (or helicopters, unit_flags
+			// 0x20); ATTACK_GROUND for types that can_attack_ground (missiles only while carrying).
+			if (u->ptype->domain != 2 || (u->ptype->unit_flags & 0x20)) landish = true;
+			if (sim::type_can_attack_ground(g, *u->ptype) &&
+			    (!(u->ptype->obj_masks & 0x8000000) || u->inside_down >= 0)) {
+				(u->ptype->domain == 2 ? att_ground_sea : att_ground) = true;
+			}
 			const bool att = u->ptype->attack != 0;
 			attackers = attackers || att;
 			if (att && (u->type < 50 || u->type > 53)) {
@@ -136,6 +165,12 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 			opt(hud::kOptRepair, 3, 1, own);
 			opt(hud::kOptAlarmPeasant, 4, 0, own);
 		}
+		if (ground && c.advanced && landish) {
+			opt(hud::kOptAdvance, 2, 0, own);
+			opt(hud::kOptGuard, 3, 0, own);
+		}
+		if (ground && c.advanced && att_ground_sea) opt(hud::kOptAttackGround, 1, 0, own);
+		else if (ground && c.advanced && att_ground) opt(hud::kOptAttackGround, 0, 1, own);
 		if (ground) {
 			if (c.advanced && !citizens) opt(hud::kOptPatrol, 4, 0, own);
 			hud::Option* ex = opt(hud::kOptAutoExplore, 0, 2, own);
@@ -160,6 +195,11 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 				fo->iface = "form", fo->iface_idx = best, fo->orange = kinds > 1;
 			}
 		}
+		if (transport_opt) {
+			hud::Option* tr = opt(hud::kOptTransport, 1, 2, own && transport_ok);
+			tr->orange = sim::units_can_transport(g, me, transport_objs);  // auto-transport on
+		}
+		if (disembark) opt(hud::kOptDisembark, 4, 1, own);
 		if (own) add_spells(c, out);
 		opt(hud::kOptHalt, 0, 3, own);
 		opt(hud::kOptGarrison, 1, 3, own);

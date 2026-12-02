@@ -181,6 +181,20 @@ void unit_process_attrition(Game& g, Unit& u) {
 
 // Unit::suffer_attrition: 1 hp for single units, 6/16 or 16/n sixteenths of a hit point per chain member.
 void unit_suffer_attrition(Game& g, Unit& u) {
+	// The once-a-game warning (Leader +0x1f8, presentation): in non-allied territory, other = the owner, o = 1 when
+	// the owner is Russian (tribe 13), o2 = 1 when a Factory is available (supply wagons from it).
+	if (u.who >= 0 && u.who < 8 && !(g.attrition_warned & (1u << u.who))) {
+		const int32_t wx = wcoord_of(u.x), wy = wcoord_of(u.y);
+		const int32_t owner = g.world.in_w(wx, wy) ? g.world.w(wx, wy).who : -1;
+		if (owner >= 0 && owner < 8 && !is_ally(g, u.who, owner)) {
+			g.attrition_warned = uint8_t(g.attrition_warned | (1u << u.who));
+			GameEvent e;
+			e.frame = g.frame, e.kind = 14, e.who = u.who, e.other = owner, e.x = u.x, e.y = u.y;
+			e.o = g.leaders[size_t(owner)].tribe == 13 ? 1 : 0;
+			e.o2 = type_avail(g, u.who, ptype::kFactory, 1) != 0 ? 1 : 0;
+			g.events.push_back(e);
+		}
+	}
 	int32_t hp = 0, frac = 0;
 	if (u.ptype->uber_size == 1) {
 		hp = 1;

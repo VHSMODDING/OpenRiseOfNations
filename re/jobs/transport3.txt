@@ -1,0 +1,4 @@
+re/decomp/transport3
+Options::picked_spot
+GroupOut::issue_move_to
+GroupData::can_transport

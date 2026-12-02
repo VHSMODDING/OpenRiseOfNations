@@ -6,6 +6,7 @@
 // Unit::kill_group_move with the original's iterator behaviour) are ports. Formation layout (compute_form), the full
 // action_move_near (split, insert pattern, group path), STANCE, FORM and do_group_move are reduced stubs for now.
 #include "sim/groups.hpp"
+#include "sim/guard.hpp"
 
 #include "sim/combat.hpp"
 
@@ -829,9 +830,18 @@ void group_finish_insert(Game& g, Group& gr, std::vector<Order>& saved) {
 		case kGroupPatrol:
 			group_redo_patrol_order(g, gr, o);  // sim/patrol.cpp
 			break;
+		case kFollow:
+			group_action_follow(g, gr, o.ox, o.whom, kQueueLast);  // sim/guard.cpp
+			break;
+		case kGuard:
+			group_action_guard(g, gr, o.ox, o.whom, kQueueLast, 0);
+			break;
+		case kAttackGround:
+			group_action_attack_ground(g, gr, o.x, o.y, kQueueLast);
+			break;
 		default:
-			// TODO(orders-spec 2.1): BUILD_AT/REPAIR (action_swarm_around), GATHER, BOARD_SHIP, FOLLOW, GUARD,
-			// CAST_SPELL, TRADE_ROUTE, ATTACK_GROUND, GARRISON: those group actions
+			// TODO(orders-spec 2.1): BUILD_AT/REPAIR (action_swarm_around), GATHER, BOARD_SHIP,
+			// CAST_SPELL, TRADE_ROUTE, GARRISON: those group actions
 			// are not ported (and their orders are not created yet).
 			break;
 		}

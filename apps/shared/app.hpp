@@ -55,6 +55,11 @@ struct AppOptions {
 		int option = -1, menu = -1, type = -1, frame = 0;
 	};
 	std::vector<Option> options;
+	struct Key {
+		KeyEvent e;
+		int frame = 0;
+	};
+	std::vector<Key> keys;  // --key [shift+][ctrl+][alt+]X@F (X: a character, or kNN = a macOS key code)
 	struct At {
 		float x = 0, y = 0;
 		int frame = 0;

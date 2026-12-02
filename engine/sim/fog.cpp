@@ -270,9 +270,16 @@ bool has_tribe_bonus(const Game& g, int32_t who, int32_t bonus) {
 bool has_wonder(const Game& g, int32_t who, int32_t type) { return has_wonder_prod(g, who, type); }
 
 void leader_meet(Game& g, int32_t who, int32_t p) {
-	// Leader::treaty_on @6e1190 (the say_meet messages are presentation).
+	// Leader::treaty_on @6e1190; LeaderOut::say_meet (presentation) as GameEvent 10 for each side meeting anew.
+	const bool a = !(g.leaders[size_t(who)].treaty(p) & 1), b = !(g.leaders[size_t(p)].treaty(who) & 1);
 	g.leaders[size_t(who)].treaty(p) |= 1;
 	g.leaders[size_t(p)].treaty(who) |= 1;
+	if (who != p) {
+		GameEvent e;
+		e.frame = g.frame, e.kind = 10;
+		if (a) e.who = who, e.other = p, g.events.push_back(e);
+		if (b) e.who = p, e.other = who, g.events.push_back(e);
+	}
 }
 
 void leader_new_rare(Game& g, int32_t who, int32_t good) {

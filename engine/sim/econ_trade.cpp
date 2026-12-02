@@ -374,6 +374,9 @@ void city_new_caravan(Game& g, int32_t who, int32_t c, int32_t pl, int32_t pc) {
 	int32_t a = (LD(g, pl).epoch[2] + 1) * 10;
 	if (pl != ct.who) a *= 2;
 	LD(g, pl).bucket[2] += a;
+	GameEvent e;  // "Caravan arrives at X: +n Wealth" for pl (presentation)
+	e.frame = g.frame, e.kind = 18, e.who = pl, e.other = who, e.value = c, e.o = a, e.o2 = 2, e.x = ct.x, e.y = ct.y;
+	g.events.push_back(e);
 }
 
 int32_t city_get_empty_trade_routes(const Game& g, int32_t who, int32_t c, int32_t p, int32_t pc) {

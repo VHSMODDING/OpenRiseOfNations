@@ -142,6 +142,11 @@ void leader_set_diplo(Game& g, int32_t who, int32_t t, int32_t d) {
 	Leader& L = LD(g, who);
 	Leader& T = LD(g, t);
 	if (L.diplo[size_t(t)] == d) return;
+	{
+		GameEvent e;  // the third-party console line (presentation; GameEvent 11)
+		e.frame = g.frame, e.kind = 11, e.who = who, e.other = t, e.value = d, e.o = L.diplo[size_t(t)];
+		g.events.push_back(e);
+	}
 	if (L.diplo[size_t(t)] == 2) {
 		L.ally_mask &= uint8_t(~(1u << (uint32_t(t) & 31)));
 		T.ally_mask &= uint8_t(~(1u << (uint32_t(who) & 31)));
@@ -230,10 +235,16 @@ int32_t leader_action_declare(Game& g, int32_t who, int32_t t, int32_t d, int32_
 			for (int32_t k = 0; k < 8; k++) {  // team mates follow (Leader::ally_diplo @6d0120 = set_diplo + chat)
 				if (k == who || k == t || !(LD(g, k).flags & leaderflag::kValid)) continue;
 				const bool tw = is_team_p(g, k, who, 0), tt = is_team_p(g, k, t, 0);
+				auto follow = [&](int32_t other) {  // Leader::ally_diplo: set_diplo + the console line (GameEvent 12)
+					leader_set_diplo(g, k, other, d);
+					GameEvent e;
+					e.frame = g.frame, e.kind = 12, e.who = k, e.other = other, e.value = d;
+					g.events.push_back(e);
+				};
 				if (tw && !tt) {
-					if (d < LD(g, k).diplos(t)) leader_set_diplo(g, k, t, d);
+					if (d < LD(g, k).diplos(t)) follow(t);
 				} else if (!tw && tt) {
-					if (d < LD(g, k).diplos(who)) leader_set_diplo(g, k, who, d);
+					if (d < LD(g, k).diplos(who)) follow(who);
 				}
 			}
 			return 0;

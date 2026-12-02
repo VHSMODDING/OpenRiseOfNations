@@ -501,6 +501,9 @@ void city_check_upgrade(Game& g, int32_t who, int32_t c) {
 	if (reg < 64) LD(g, who).reg_pop[size_t(reg)] = int16_t(LD(g, who).reg_pop[size_t(reg)] + d);
 	calc_pop_cap(g, who);
 	regions_fix_all_borders(g);
+	GameEvent e;  // "$PARIS0 is now a $LARGECITY1." (presentation)
+	e.frame = g.frame, e.kind = 17, e.who = who, e.value = c, e.o = cb->type, e.x = cb->x, e.y = cb->y;
+	g.events.push_back(e);
 }
 
 void city_assimilate(Game& g, int32_t who, int32_t c) {
@@ -508,6 +511,11 @@ void city_assimilate(Game& g, int32_t who, int32_t c) {
 	ct.city_flags &= uint16_t(~cityflag::kGotCaptured);
 	if (ct.race == who) return;
 	ct.race = int8_t(who);
+	{
+		GameEvent e;  // "City of X assimilated!" (presentation)
+		e.frame = g.frame, e.kind = 16, e.who = who, e.value = c, e.x = ct.x, e.y = ct.y;
+		g.events.push_back(e);
+	}
 	const int32_t wx = wcoord_of(ct.x), wy = wcoord_of(ct.y);
 	if (g.world.in_w(wx, wy) && g.world.w(wx, wy).region < 64) regions_fix_all_borders(g);
 	Build* cb = g.build(who, ct.o);

@@ -75,7 +75,7 @@ using namespace ron::sim;
 
 struct Script {
 	enum Kind { Move, Halt, Form, Attack, Build, Queue, Rally, Swarm, Disband, Unqueue, Gather, CityGather, Buy, Sell,
-		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm } kind = Move;
+		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm, Guard, Follow, AttackGround, SetTransport, Disembark } kind = Move;
 	int32_t who = 0;
 	std::vector<int32_t> objs;
 	int32_t x = 0, y = 0, frame = 0, form = -1, queue = 2, rotate = 0;
@@ -244,12 +244,15 @@ Script parse_prod(Script::Kind kind, const std::string& a) {
 	case Script::Rally:
 	case Script::Patrol:
 	case Script::AttackTo:
+	case Script::AttackGround: case Script::Disembark:
 		if (parts.size() < 2) throw std::runtime_error("bad --rally / --patrol / --attack-to " + a);
 		xy(parts[1]);
 		next = 2;
 		break;
+	case Script::Guard:
+	case Script::Follow:
 	case Script::Swarm: {
-		if (parts.size() < 2) throw std::runtime_error("bad --swarm " + a);
+		if (parts.size() < 2) throw std::runtime_error("bad --swarm / --guard / --follow " + a);
 		const size_t c2 = parts[1].find(':');
 		if (c2 == std::string::npos) throw std::runtime_error("bad --swarm target " + a);
 		s.twho = int32_t(std::strtol(parts[1].substr(0, c2).c_str(), nullptr, 0));
@@ -1184,6 +1187,15 @@ void print_event(const Game& g, const GameEvent& e) {
 	case 5: std::printf("  f%-5d CAPITAL LOST L%d (held by L%d)\n", e.frame, e.who, e.other); break;
 	case 6: std::printf("  f%-5d CAPITAL RECAPTURED L%d\n", e.frame, e.who); break;
 	case 7: std::printf("  f%-5d BUILDING CAPTURED L%d:%d -> L%d:%d\n", e.frame, e.other, e.o, e.who, e.o2); break;
+	case 10: std::printf("  f%-5d MEET L%d met L%d\n", e.frame, e.who, e.other); break;
+	case 11: std::printf("  f%-5d DIPLO L%d / L%d: %d -> %d\n", e.frame, e.who, e.other, e.o, e.value); break;
+	case 12: std::printf("  f%-5d ALLY DIPLO L%d follows vs L%d: %d\n", e.frame, e.who, e.other, e.value); break;
+	case 13: std::printf("  f%-5d EXPLORATION L%d: +%d good %d\n", e.frame, e.who, e.o, e.value); break;
+	case 14: std::printf("  f%-5d ATTRITION WARNING L%d in L%d land\n", e.frame, e.who, e.other); break;
+	case 15: std::printf("  f%-5d PLANE OUT OF FUEL L%d\n", e.frame, e.who); break;
+	case 16: std::printf("  f%-5d CITY ASSIMILATED L%d city %d\n", e.frame, e.who, e.value); break;
+	case 17: std::printf("  f%-5d CITY UPGRADED L%d city %d -> %s\n", e.frame, e.who, e.value, type_name(g, e.o).c_str()); break;
+	case 18: std::printf("  f%-5d CARAVAN L%d at L%d city %d: +%d\n", e.frame, e.who, e.other, e.value, e.o); break;
 	default: break;
 	}
 }
@@ -1267,6 +1279,24 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				else cm.issue_move_to(*g, s.objs, s.x, s.y, kQueueNew, -1, false, 0, kAttackTo);
 				if (print) std::printf("  f%-5d %s (%d, %d) by %d:%d%s\n", g->frame, s.kind == Script::Patrol ? "PATROL" : "ATTACK_TO",
 				                       s.x, s.y, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::Guard || s.kind == Script::Follow) {
+				if (s.kind == Script::Guard) cm.issue_guard(*g, s.objs, s.to, s.twho);
+				else cm.issue_follow(*g, s.objs, s.to, s.twho);
+				if (print) std::printf("  f%-5d %s %d:%d by %d:%d%s\n", g->frame, s.kind == Script::Guard ? "GUARD" : "FOLLOW",
+				                       s.twho, s.to, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::AttackGround) {
+				cm.issue_attack_ground(*g, s.objs, s.x, s.y);
+				if (print) std::printf("  f%-5d ATTACK_GROUND (%d, %d) by %d:%d%s\n", g->frame, s.x, s.y, s.who,
+				                       s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::SetTransport) {
+				cm.issue_set_transport(*g, s.objs, s.action != 0);
+				if (print) std::printf("  f%-5d SET_TRANSPORT %d by %d:%d%s\n", g->frame, s.action, s.who,
+				                       s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::Disembark) {
+				cm.issue_set_transport(*g, s.objs, true);
+				cm.issue_move_to(*g, s.objs, s.x, s.y, kQueueNew, -1, false, 0, 1, -1, true);
+				if (print) std::printf("  f%-5d DISEMBARK (%d, %d) by %d:%d%s\n", g->frame, s.x, s.y, s.who,
+				                       s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
 			} else if (s.kind == Script::Alarm) {
 				cm.issue_alarm(*g, s.objs);
 				if (print) std::printf("  f%-5d ALARM by %d:%d%s\n", g->frame, s.who, s.objs.empty() ? -1 : s.objs[0],
@@ -1374,6 +1404,12 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				            g->frame, t.who, t.o, u->x, u->y, u->angle, int(u->order_type()), f0 ? f0->whom : -1,
 				            f0 ? f0->ox : -1, u->path.size(), u->guys.empty() ? -1 : int(u->guys[0].cur_anim),
 				            int(u->collide), u->damage, !u->alive() ? " DEAD" : u->on_map() ? "" : " inside");
+				if (u->alive() && !u->on_map()) {
+					const Unit* c = g->unit(u->inside_up_who, u->inside_up);  // a carrying unit (transport barge)
+					if (c && c->alive())
+						std::printf("         in %d:%-4d %-12s (%6d,%6d) order=%d path=%zu\n", c->who, c->o,
+						            to_utf8(c->ptype->name).c_str(), c->x, c->y, int(c->order_type()), c->path.size());
+				}
 			}
 		}
 	}
@@ -1494,6 +1530,11 @@ int main(int argc, char** argv) {
 			else if (std::strcmp(argv[i], "--disband") == 0) scripts.push_back(parse_prod(Script::Disband, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--patrol") == 0) scripts.push_back(parse_prod(Script::Patrol, argv[i + 1]));  // WHO:o@X,Y@FRAME
 			else if (std::strcmp(argv[i], "--attack-to") == 0) scripts.push_back(parse_prod(Script::AttackTo, argv[i + 1]));
+			else if (std::strcmp(argv[i], "--guard") == 0) scripts.push_back(parse_prod(Script::Guard, argv[i + 1]));  // WHO:o@TWHO:TO@FRAME
+			else if (std::strcmp(argv[i], "--follow") == 0) scripts.push_back(parse_prod(Script::Follow, argv[i + 1]));
+			else if (std::strcmp(argv[i], "--attack-ground") == 0) scripts.push_back(parse_prod(Script::AttackGround, argv[i + 1]));  // WHO:o@X,Y@FRAME
+			else if (std::strcmp(argv[i], "--set-transport") == 0) scripts.push_back(parse_prod(Script::SetTransport, argv[i + 1]));  // WHO:o@FRAME/flag
+			else if (std::strcmp(argv[i], "--disembark") == 0) scripts.push_back(parse_prod(Script::Disembark, argv[i + 1]));  // WHO:o@X,Y@FRAME
 			else if (std::strcmp(argv[i], "--alarm") == 0) scripts.push_back(parse_prod(Script::Alarm, argv[i + 1]));  // WHO:o@FRAME
 			else if (std::strcmp(argv[i], "--explore") == 0) scripts.push_back(parse_prod(Script::Explore, argv[i + 1]));  // WHO:o@FRAME
 			else if (std::strcmp(argv[i], "--spell") == 0) scripts.push_back(parse_prod(Script::Spell, argv[i + 1]));

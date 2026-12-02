@@ -1,6 +1,8 @@
 // Spells (docs/heroes-spec.md section 2); see sim/spells.hpp. Every function names the original it ports.
 #include "sim/spells.hpp"
 
+#include "sim/transport.hpp"
+
 #include <algorithm>
 
 #include "sim/ai.hpp"
@@ -239,6 +241,10 @@ int32_t do_cast(Game& g, Unit& u, Order& o) {
 		kill_current_order(g, u, false);
 		return 0;
 	}
+	if (u.spell_time == 0 && t == kSpellTransport && !transport_can_start(g, u)) {
+		kill_current_order(g, u, false);  // no barge spot near the unit
+		return 0;
+	}
 	if (u.spell_time == 0) {
 		// The cast animation: heroes play ATTACK1 (ambush), ATTACK2 (march), ATTACK3 (0x279), else DEFAULT.
 		// TODO(packers): pack / unpack animations.
@@ -252,8 +258,17 @@ int32_t do_cast(Game& g, Unit& u, Order& o) {
 	}
 	u.spell_time++;
 	if (u.spell_time < spell_job_time(g, st, u.o, u.who)) return 0;
+	if (t == kSpellTransport && u.o_up >= 0) {
+		// A follower waits while its captain is still boarding.
+		const Unit* c = g.unit(u.who, obj_captain(g, u));
+		if (c && c->order_type() == kCastSpell) {
+			u.spell_time--;
+			return 0;
+		}
+	}
 	u.spell_time = 0;
 	if (in_spells(t)) spell_cast(g, t, u.o, u.who, 0, 0);
+	if (t == kSpellTransport) return 0;  // the unit is now inside its barge (its orders went with it)
 	// (Upgrade "spells" outside the spell range: TODO.)
 	kill_current_order(g, u, false);
 	return 0;
@@ -269,6 +284,7 @@ void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y
 	case spell::kMarch: cast_march(g, t, *u); return;
 	case spell::kSupplies: u->mana_burn = 0; return;  // SpellType::cast_supplies @6714c0
 	case spell::kEntrench: cast_entrench(g, *u); return;
+	case kSpellTransport: cast_transport(g, o, who); return;  // SpellType::cast_transport @670db0
 	default:
 		// TODO(spells): bribe, pilfer, counterintel, assimilate, decoy, entrench, double agent, sabotage, paradrop,
 		// research project, depopulate, move capital, gates, transport, pack / unpack, civilian, to arms, immortals,

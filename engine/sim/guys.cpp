@@ -13,6 +13,8 @@
 #include "sim/ai.hpp"
 #include "sim/guys.hpp"
 
+#include "sim/transport.hpp"
+
 #include <algorithm>
 #include <climits>
 
@@ -321,9 +323,10 @@ int32_t unit_set_new_location(Game& g, Unit& u, int32_t x, int32_t y, bool p3, b
 		check_transform = half;
 	}
 	if (check_transform) {
-		// TODO(@5f8f30): amphibious units ((unit_masks & UNIT_CAN_TRANSPORT and not unit_masks2 0x2000) or unit_flags
-		// 0x10): a ground unit entering a water tile gets add_cast_order(spell 0x28a, QUEUE_FIRST) and the function
-		// returns 0 without moving; a domain-1 unit leaving water ejects its contents and dies when empty (returns 0).
+		// @5f8f30: amphibious units ((unit_masks & UNIT_CAN_TRANSPORT and not unit_masks2 0x2000) or unit_flags 0x10):
+		// a ground unit entering a water tile casts the boat transform (0x28a, QUEUE_FIRST) and does not move; a
+		// domain-1 unit reaching land ejects its contents and dies when empty (sim/transport.cpp).
+		if (transport_check_location(g, u, ntx, nty)) return 0;
 	}
 	if (wc) remove_from_world(g, u);
 
