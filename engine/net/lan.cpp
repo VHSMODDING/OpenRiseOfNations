@@ -331,6 +331,8 @@ void encode_setup(const Setup& s, std::vector<uint8_t>& b) {
 	for (const Setup::Player& pl : s.players) {
 		for (int32_t v : {pl.who, pl.peer, pl.tribe, pl.team, pl.difficulty, pl.color}) w.i32(v);
 	}
+	w.u32(uint32_t(s.resume.size()));
+	b.insert(b.end(), s.resume.begin(), s.resume.end());
 }
 
 size_t decode_setup(const uint8_t* p, size_t n, Setup& out) {
@@ -354,6 +356,13 @@ size_t decode_setup(const uint8_t* p, size_t n, Setup& out) {
 		s.players.push_back(pl);
 	}
 	if (!r.ok) return 0;
+	// The resume blob (older save files end before it).
+	if (r.i + 4 <= n) {
+		const uint32_t len = r.u32();
+		if (r.i + len > n) return 0;
+		s.resume.assign(p + r.i, p + r.i + len);
+		r.i += len;
+	}
 	out = std::move(s);
 	return r.i;
 }

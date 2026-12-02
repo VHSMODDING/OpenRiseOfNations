@@ -23,7 +23,7 @@
 namespace ron::net {
 
 constexpr uint16_t kPort = 47624;
-constexpr uint32_t kProtocol = 5;
+constexpr uint32_t kProtocol = 6;  // 6: Setup.resume
 
 struct Setup {
 	std::string scenario;            // path relative to the install
@@ -56,6 +56,8 @@ struct Setup {
 		int32_t popwin = -1;       // popwins (territory goal)
 	} options;
 	std::string mods;  // the host's mod fingerprint (assets/mods.hpp); peers must match it
+	// A LAN game resumed from a save: the whole .ronsave file (empty for a new game). Not kept in save files.
+	std::vector<uint8_t> resume;
 };
 
 // Applies the skirmish setup to the scenario players before Game::load (every peer does the same) and returns the

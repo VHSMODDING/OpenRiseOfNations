@@ -162,5 +162,6 @@ private:
 	bool quit_ = false, returnToMenu_ = false, nested_ = false;
 	enum class Lan { None, Lobby, Joined } lanState_ = Lan::None;
 	std::string lobbyScenario_;
+	std::string lobbyLoad_;  // a save the LAN host resumes (Load Game while hosting)
 	int lobbyDifficulty_ = 2;
 };
