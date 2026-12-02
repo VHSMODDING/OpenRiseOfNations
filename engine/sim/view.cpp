@@ -261,6 +261,8 @@ LeaderView leader_view(const Game& g, int32_t who) {
 			v.over_cap[k] = e.over_cap[size_t(k)];
 			v.buy[k] = e.buy[size_t(k)];
 			v.sell[k] = e.sell[size_t(k)];
+			v.workers[k] = e.workers[size_t(k)];
+			v.worker_limit[k] = e.worker_limit[size_t(k)];
 		}
 		v.can_trade = e.can_trade;
 	}

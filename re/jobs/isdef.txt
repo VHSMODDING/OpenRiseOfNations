@@ -1,0 +1,4 @@
+re/decomp/messages
+ObjectTypeData::is_defense
+ObjectTypeData::is_tower
+ObjectTypeData::is_fort

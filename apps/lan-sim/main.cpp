@@ -3,8 +3,10 @@
 // loads the scenario exactly as the game does (net::apply_setup), plays its own leader with a move order every 30
 // frames to a pseudo-random point, and exchanges commands and state checksums through net::Lan.
 //
-// Usage: ron-lan-sim <game dir> <scenario.scx> --host [--peers N] [--frames F]
-//        ron-lan-sim <game dir> <scenario.scx> --join ADDRESS [--frames F]
+// Usage: ron-lan-sim <game dir> <scenario.scx> --host [--peers N] [--frames F] [--save FILE] [--load FILE]
+//        ron-lan-sim <game dir> <scenario.scx> --join ADDRESS [--frames F] [--save FILE]
+// --save writes a saved game at the end (as the game's Save Game); --load (host) resumes one on every peer through
+// Setup.resume, replaying its commands up to the saved frame, then plays --frames more.
 // Prints the final frame, the state checksum and whether a desync was detected (exit code 2 on desync).
 #include <chrono>
 #include <cstdio>
@@ -17,6 +19,7 @@
 
 #include "assets/scenario.hpp"
 #include "net/lan.hpp"
+#include "../shared/savegame.hpp"
 #include "net/setup.hpp"
 #include "mapgen/mapgen.hpp"
 #include "sim/anim_assets.hpp"
@@ -37,12 +40,15 @@ int main(int argc, char** argv) {
 	bool host = false;
 	std::string join;
 	int peers = 2, frames = 600;
+	std::string save_to, load_from;
 	for (int i = 3; i < argc; i++) {
 		const std::string a = argv[i];
 		if (a == "--host") host = true;
 		else if (a == "--join" && i + 1 < argc) join = argv[++i];
 		else if (a == "--peers" && i + 1 < argc) peers = std::atoi(argv[++i]);
 		else if (a == "--frames" && i + 1 < argc) frames = std::atoi(argv[++i]);
+		else if (a == "--save" && i + 1 < argc) save_to = argv[++i];
+		else if (a == "--load" && i + 1 < argc) load_from = argv[++i];
 	}
 	auto sleep_ms = [](int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); };
 	net::Lan lan;
@@ -58,6 +64,16 @@ int main(int argc, char** argv) {
 		s.scenario = scen;
 		s.seed = 4242;
 		s.difficulty = 2;
+		if (!load_from.empty()) {
+			savegame::Save sv;
+			if (!savegame::read_file(load_from, s.resume) || !savegame::parse(s.resume, sv, &err)) {
+				std::fprintf(stderr, "load: %s\n", err.c_str());
+				return 1;
+			}
+			std::vector<uint8_t> bytes = std::move(s.resume);
+			s = sv.setup;
+			s.resume = std::move(bytes);
+		}
 		s.seats.assign(size_t(peers), -1);
 		lan.start(s);
 	} else {
@@ -97,9 +113,22 @@ int main(int argc, char** argv) {
 		if (play != me) return;
 		for (auto& c : cmds) local.push_back(std::move(c));
 	};
+	if (!setup.resume.empty()) {  // resume: every peer replays the save's commands up to its frame
+		savegame::Save sv;
+		if (!savegame::parse(setup.resume, sv, &err)) {
+			std::fprintf(stderr, "resume: %s\n", err.c_str());
+			return 1;
+		}
+		size_t k = 0;
+		auto run = [&]() {
+			while (k < sv.commands.size() && sv.commands[k].frame <= g->frame) cm.replay(*g, sv.commands[k++]);
+		};
+		while (g->frame < sv.frame) run(), g->do_frame();
+		run();
+		std::printf("resumed at frame %d (%zu commands)\n", g->frame, k);
+	}
 	lan.begin(g->frame);
 	sim::GameView view = sim::make_view(*g);
-	uint32_t rng = 0x9E3779B9u ^ uint32_t(me * 7919);
 	const int32_t end = g->frame + frames;
 	while (g->frame < end) {
 		const int32_t f = g->frame;
@@ -108,6 +137,7 @@ int main(int argc, char** argv) {
 			for (const sim::UnitView& u : view.units)
 				if (u.alive && u.who == me) mine.push_back(u.o);
 			if (!mine.empty()) {
+				uint32_t rng = 0x9E3779B9u ^ uint32_t(me * 7919) ^ uint32_t(f) * 2654435761u;  // from the frame: resumable
 				rng = rng * 1664525u + 1013904223u;
 				const int32_t x = int32_t((rng >> 8) % uint32_t(std::max(1, g->world.xs * 768)));
 				rng = rng * 1664525u + 1013904223u;
@@ -134,6 +164,15 @@ int main(int argc, char** argv) {
 		g->do_frame();
 		view = sim::make_view(*g);
 		if (lan.desync()) break;
+	}
+	if (!save_to.empty()) {
+		savegame::Save sv;
+		sv.title = "lan-sim";
+		sv.setup = setup;
+		sv.local_play = me;
+		sv.frame = g->frame;
+		sv.commands = cm.recorded;
+		if (!savegame::write(save_to, sv, &err)) std::fprintf(stderr, "save: %s\n", err.c_str());
 	}
 	// Let the last packets (and a late desync report) arrive.
 	for (int i = 0; i < 50; i++) lan.poll(), sleep_ms(2);

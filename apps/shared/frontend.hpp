@@ -33,6 +33,8 @@ struct FrontEndHost {
 	virtual void frontEndModsChanged() {}
 	// "Folder…" on the Mods screen: pick the folder holding the mods, then call setModsDir.
 	virtual void frontEndChooseModsFolder() {}
+	// "Load Game": resume the saved game at this path (savegame.hpp).
+	virtual void frontEndLoad(const std::string& path) { (void)path; }
 };
 
 namespace fe {
@@ -56,7 +58,7 @@ struct Layout {
 	int note_y = 0;
 	int rows = 0;
 };
-enum Screen { kMain = 0, kTutorials, kSkirmish, kScenarios };
+enum Screen { kMain = 0, kTutorials, kSkirmish, kScenarios, kLoad = 6 };  // 4 setup and 5 mods are not list screens
 }  // namespace fe
 
 class FrontEnd {

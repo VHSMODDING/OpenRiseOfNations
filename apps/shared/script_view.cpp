@@ -218,6 +218,28 @@ void View::consume(const ScriptPresentation& p, const Env& env, const Callbacks&
 	marks_ = std::move(marks);
 }
 
+void View::add_event(float x, float y, uint32_t color, const Env& env) {
+	hud::Ping pg;
+	pg.x = x, pg.y = y;
+	pg.rgb[0] = uint8_t(color >> 16), pg.rgb[1] = uint8_t(color >> 8), pg.rgb[2] = uint8_t(color);
+	pg.start_tick = env.tick;
+	pg.end_tick = env.tick + 180;
+	pings_.push_back(pg);
+	if (pings_.size() > 200) pings_.erase(pings_.begin());  // add_event keeps up to 200 events
+	announces_.push_back({x, y, env.tick});
+}
+
+void View::play_global(const std::string& key, const Callbacks& cb) {
+	if (!cb.play_effect) return;
+	const std::string f = sound_file(key);
+	if (!f.empty()) cb.play_effect(f);
+}
+
+void View::game_message(const std::string& text, uint32_t color, const Env& env, int ticks, bool blink) {
+	add_message(text, color, ticks > 0 ? ticks : kStdTicks, env);
+	if (blink && !messages_.empty()) messages_.back().blink = true;  // ping -5
+}
+
 void View::game_over(bool won, const std::string& message, const Env& env, const Callbacks& cb) {
 	if (over_) return;
 	over_ = true;
@@ -375,6 +397,10 @@ void View::draw_messages(UiRenderer& ui, const Env& env, int x, int y) {
 	ui.next_layer();
 	int cy = y;
 	for (size_t i = 0; i < live.size(); i++) {
+		if (live[i]->blink && (env.tick & 8)) {  // TODO(spec): the exact blink of ping -5 entries (graphic_tick & 8 assumed)
+			cy += int(lines[i].size()) * m->line_height;
+			continue;
+		}
 		for (size_t k = 0; k < lines[i].size(); k++) {
 			const std::string& l = lines[i][k];
 			if (k == 0 && !live[i]->prefix.empty() && l.size() >= live[i]->prefix.size()) {
@@ -392,9 +418,9 @@ void View::draw_messages(UiRenderer& ui, const Env& env, int x, int y) {
 
 // Feedback (red plate, white text with a black shadow, message_length * 45 ticks) or instructions (black plate, white
 // text), then the scenario message (print_msg: red plate, white text, scenario_duration ticks; -1 forever): centred,
-// width min(text, w / 2) + 1, top at 45 (100 with the mini library open; it is not drawn yet).
+// width min(text, w / 2) + 1, top at 45 (100 with the mini library open).
 void View::draw_top_centre(UiRenderer& ui, const ScriptPresentation* p, const Env& env) {
-	const int top = 45;
+	const int top = env.hud && env.hud_visible && env.hud->mini_lib_open() ? 100 : 45;
 	auto box = [&](int f, const std::string& text, uint32_t plate, uint32_t shadow, int extra) {
 		const ron::FontMetrics* m = ui.font_metrics(f);
 		if (!m || text.empty()) return;

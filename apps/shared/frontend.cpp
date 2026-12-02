@@ -1,5 +1,6 @@
 // The front end shared by the Mac (Metal) and SDL (OpenGL) editions; see frontend.hpp.
 #include "frontend.hpp"
+#include "savegame.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -40,27 +41,31 @@ struct MainItem {
 	const char* help;
 	bool enabled;
 };
-const MainItem kMainItems[6] = {
+const MainItem kMainItems[7] = {
     {"Tutorials", "Learn to play, step by step. Start with Tutorial 1.", true},
     {"Skirmish", "Battle computer opponents on a ready-made map.", true},
     {"Scenarios", "Chess exercises and the battle maps of the Conquer the World campaigns.", true},
     {"Multiplayer", "LAN: host a game on a skirmish map, or join a game on your network.", true},
     {"Mods", "Turn Steam Workshop mods on or off. Every LAN player needs the same mods.", true},
+    {"Load Game", "Resume a game saved from the game menu (Esc during a game).", true},
     {"Quit", "Leave Rise of Nations and return to the desktop.", true},
 };
 
-const char* const kScreenNames[6] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods"};
+const char* const kScreenNames[7] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods", "load"};
 constexpr int kModsScreen = 5;
-constexpr int kNumMain = 6;
+constexpr int kNumMain = 7;
 constexpr int kSetupScreen = 4;
 constexpr int kSetupCell = 1000;  // + row * 8 + cell
-const char* const kListTitles[4] = {"Main Menu", "Tutorials", "Skirmish", "Scenarios"};
-const char* const kListNotes[4] = {
+const char* const kListTitles[7] = {"Main Menu", "Tutorials", "Skirmish", "Scenarios", "", "", "Load Game"};
+const char* const kListNotes[7] = {
     "",
     "Start with Tutorial 1. The tutorials guide you with voice-overs, arrows and objectives.",
     ("Pick a map, then choose who plays each nation, its civilization, team and difficulty. Random maps and map sizes "
      "are not supported yet."),
     "Chess exercises and the battle maps of the Conquer the World campaigns.",
+    "",
+    "",
+    "Saved games, newest first. A game resumes by playing its orders again up to the saved moment.",
 };
 
 // Hit-test ids.
@@ -302,17 +307,22 @@ void FrontEnd::showScreen(const std::string& name) {
 	for (int i = 0; i < 4; i++) {
 		if (name == kScreenNames[i]) s = Screen(i);
 	}
+	if (name == kScreenNames[fe::kLoad]) s = fe::kLoad;
 	_screen = s;
 	_sel = 0, _top0 = 0, _focus = 0;
 	_entries.clear();
 	if (s != kMain) {
-		_entries = launcher::entries_for(s == kTutorials ? launcher::Mode::Tutorials : s == kSkirmish ? launcher::Mode::Skirmish
-		                                                                                              : launcher::Mode::Scenarios,
-		                                 _dir);
+		if (s == fe::kLoad) {
+			for (const savegame::Entry& e : savegame::list()) _entries.push_back({e.title, e.detail, e.path});
+		} else {
+			_entries = launcher::entries_for(s == kTutorials ? launcher::Mode::Tutorials : s == kSkirmish ? launcher::Mode::Skirmish
+			                                                                                              : launcher::Mode::Scenarios,
+			                                 _dir);
+		}
 		const long saved = prefs::get_int(std::string("MenuSelection.") + kScreenNames[s]);
 		if (saved > 0 && size_t(saved) < _entries.size()) _sel = int(saved);
 		scrollToSelection();
-		_dropOpen = getenv("RON_MENU_DROP") && s != kTutorials;  // snapshot check of the open drop-down
+		_dropOpen = getenv("RON_MENU_DROP") && s != kTutorials && s != fe::kLoad;  // snapshot check of the open drop-down
 	}
 	if (_interactive) prefs::set(launcher::kDefScreen, kScreenNames[s]);
 }
@@ -690,7 +700,7 @@ void FrontEnd::drawList(const Layout& L) {
 	}
 	// Bottom row: AI difficulty, Back, Play.
 	_ui.next_window();
-	if (_screen != kTutorials && int(_screen) != kModsScreen) {
+	if (_screen != kTutorials && _screen != fe::kLoad && int(_screen) != kModsScreen) {
 		const ron::FontMetrics* fm = _ui.font_metrics(f14);
 		const int fh = fm ? fm->font_height : 16;
 		const int lw = textAt_text_x_y_color(f14, "AI Difficulty:", 112, float(L.drop.t + (L.drop.h() - fh) / 2), kLabel);
@@ -1073,7 +1083,7 @@ int FrontEnd::hit(Pt c) {
 	}
 	if (L.back.contains(x, y)) return kBack;
 	if (L.play.contains(x, y)) return kPlay;
-	if (_screen != kTutorials && int(_screen) != kModsScreen) {
+	if (_screen != kTutorials && _screen != fe::kLoad && int(_screen) != kModsScreen) {
 		const IfaceRect drop = dropRect();
 		if (_dropOpen) {
 			const int ih = 20, lh2 = 6 * ih + 6;
@@ -1201,6 +1211,10 @@ void FrontEnd::play() {
 	if (_sel < 0 || size_t(_sel) >= _entries.size()) return;
 	click();
 	remember();
+	if (_screen == fe::kLoad) {
+		if (host) host->frontEndLoad(_entries[size_t(_sel)].path);
+		return;
+	}
 	const int diff = _screen == kTutorials ? -1 : _difficulty;
 	if (host) host->frontEndPlay(_entries[size_t(_sel)].path, diff);
 }
@@ -1251,7 +1265,8 @@ void FrontEnd::activate(int h) {
 			case 2: showScreen("scenarios"); break;
 			case 3: if (host) host->frontEndMultiplayer(); break;
 			case 4: showMods(); break;
-			case 5: openQuitPopup(); break;
+			case 5: showScreen("load"); break;
+			case 6: openQuitPopup(); break;
 			default: break;
 		}
 		return;
@@ -1337,8 +1352,8 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	else if (c == NSPageDownFunctionKey) _sel = std::min(n - 1, _sel + rows);
 	else if (c == NSHomeFunctionKey) _sel = 0;
 	else if (c == NSEndFunctionKey) _sel = n - 1;
-	else if (c == NSLeftArrowFunctionKey && _screen != kTutorials) _difficulty = std::max(0, _difficulty - 1);
-	else if (c == NSRightArrowFunctionKey && _screen != kTutorials) _difficulty = std::min(5, _difficulty + 1);
+	else if (c == NSLeftArrowFunctionKey && _screen != kTutorials && _screen != fe::kLoad) _difficulty = std::max(0, _difficulty - 1);
+	else if (c == NSRightArrowFunctionKey && _screen != kTutorials && _screen != fe::kLoad) _difficulty = std::min(5, _difficulty + 1);
 	else if (ret) play();
 	else if (esc) {
 		const Screen from = _screen;

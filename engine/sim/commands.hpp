@@ -32,8 +32,8 @@ enum class Verb : uint8_t {
 	// spells (sim/spells.hpp)
 	Spell = 23, StopSpell = 29,
 	// economy (docs/economy-spec.md section 11)
-	Trade = 17, CityGather = 18, Gather = 19, ClearTributes = 39, Accept = 41, Reject = 42, Tribute = 43,
-	DemandTribute = 44, Buy = 46, Sell = 47, LeaderOptions = 73
+	Trade = 17, CityGather = 18, Gather = 19, Treaty = 37, Declare = 38, ClearTributes = 39, ClearAll = 40, Accept = 41, Reject = 42, Tribute = 43,
+	DemandTribute = 44, ProposeAttack = 45, Buy = 46, Sell = 47, LeaderOptions = 73
 };
 
 // One decoded command (the package payload of one verb).
@@ -154,6 +154,11 @@ public:
 	// TRIBUTE (amount > 0 given) / DEMAND_TRIBUTE (asked), CLEAR_TRIBUTES, ACCEPT / REJECT with leader whom.
 	bool issue_tribute(int32_t whom, int32_t good, int32_t amount, bool demand = false);
 	bool issue_clear_tributes(int32_t whom);
+	// TREATY / DECLARE (13): i32 who, whom, treaty (in `good`): propose a treaty, declare war. CLEAR_ALL (9): who, whom.
+	bool issue_treaty(int32_t whom, int32_t treaty, bool declare);
+	bool issue_clear_all(int32_t whom);
+	// PROPOSE_ATTACK (17): i32 who, whom, whose (in `good`), onoff (in `amount`): a mutual attack on leader `whose`.
+	bool issue_propose_attack(int32_t whom, int32_t whose, int32_t onoff);
 	bool issue_respond(int32_t whom, bool accept);
 	// LEADER_OPTIONS: the auto-gather delay (peasants 0..5), the caravan delay and the building option.
 	bool issue_leader_options(int32_t peasants, int32_t peasants_wait, int32_t buildings, uint32_t flags);
@@ -171,8 +176,11 @@ public:
 	struct Record {
 		int32_t frame = 0;
 		Command cmd;
+		int32_t play = 0, play_who = 0;  // the seat that issued it (CommandPackage::process arguments)
 	};
 	std::vector<Record> recorded;  // everything executed, with the frame it was recorded at
+	// Executes a recorded command again (save games): as process_turn / execute did, and records it.
+	void replay(Game& g, const Record& r);
 
 private:
 	CommandPackage package_;

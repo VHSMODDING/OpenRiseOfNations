@@ -7,6 +7,8 @@
 
 #include "sim/ai.hpp"
 #include "sim/combat_internal.hpp"
+#include "sim/economy.hpp"
+#include "sim/fog.hpp"
 #include "sim/guys.hpp"
 #include "sim/orders.hpp"
 #include "sim/production.hpp"
@@ -405,6 +407,102 @@ int32_t get_damage(Game& g, const Object& att, int32_t ox, int32_t whom, uint32_
 
 // ---------------------------------------------------------------- do_damage
 
+namespace {
+
+// The warning stamps of Object::do_damage @64a480 (combat-spec 5.3) for a hit by `att` (another player) on `t` of
+// `whom`; q = the damage in hit points * 16 (local_28). Every stamp is walked LeaderData / CityData; the messages and
+// sounds they gate are presentation, logged as GameEvent kind 9 (value = translated string index) for the front end.
+// TODO(combat-spec 5.3): the CtW hero "in danger" branch (2683, console-only stamp) and Armies::emergency for AI owners
+// (local_30) are not done.
+void attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, int32_t q) {
+	const int32_t a = att.who;
+	Leader& V = g.leaders[size_t(whom)];
+	const int32_t f = g.frame;
+	auto warn = [&](int32_t msg, int32_t city) {
+		GameEvent e;
+		e.frame = f, e.kind = 9, e.who = whom, e.other = a, e.value = msg, e.x = t.x, e.y = t.y, e.city = city;
+		g.events.push_back(e);
+	};
+	const bool siege_vs_build = att.ptype && type_is_siege(*att.ptype) && !t.is_unit;  // local_14
+	bool capital = false;                                                                 // local_34
+	const Build* city_b = nullptr;  // the building whose city is hit (LAB_0064ab2c)
+	if ((t.flags & objflag::kValid) && !t.is_unit && (t.flags & objflag::kActive)) {
+		if (!siege_vs_build) {
+			// ObjectTypeData::is_defense (fort or tower) or a city centre: hits / 10, else hits / 4.
+			const bool defense = t.ptype && (type_is(*t.ptype, ptype::kFortX) || type_is(*t.ptype, ptype::kTower));
+			const int32_t thr = (!defense && !(t.flags & objflag::kCity)) ? obj_hits(g, t) / 4 : obj_hits(g, t) / 10;
+			if (t.damage + q >= thr) capital = true;
+		} else {
+			capital = true;
+		}
+		city_b = as_build(&t);
+	} else if (const Unit* tu = as_unit(&t)) {
+		if (is_worker_type(tu->type)) {
+			// A citizen working on (TargetOrder) an active building of its owner in a city.
+			if (const Order* o = get_action(*tu); o && o->ox >= 0 && o->whom == whom) {
+				const Object* b = obj_at(g, o->ox, o->whom);
+				if (b && is_build_active(*b) && as_build(b)->city >= 0) city_b = as_build(b);
+			}
+		}
+	}
+	if (city_b && city_b->city >= 0 && size_t(city_b->city) < g.cities[size_t(whom)].size()) {
+		City& C = g.cities[size_t(whom)][size_t(city_b->city)];
+		const int32_t ci = city_b->city;
+		if (!(C.city_flags & cityflag::kCapital)) {
+			if (!capital) goto raid;
+			if (f - C.attack_stamp > 300) {
+				warn(2686, ci);
+				V.raid_stamp[size_t(a)] = V.attack_stamp[size_t(a)] = f;
+			}
+			C.attack_stamp = C.raid_stamp = f;
+			if (f - V.ally_stamp[size_t(a)] > 300) {
+				warn(2687, ci);
+				V.ally_stamp[size_t(a)] = f;
+			}
+		} else if (!capital) {
+		raid:
+			if (f - C.raid_stamp > 300) {
+				warn(2688, ci);
+				V.raid_stamp[size_t(a)] = V.attack_stamp[size_t(a)] = f;
+			}
+			C.raid_stamp = f;
+		} else {
+			if (f - V.capital_stamp[size_t(a)] > 300) {
+				warn(2684, ci);
+				V.attack_stamp[size_t(a)] = V.raid_stamp[size_t(a)] = V.capital_stamp[size_t(a)] = f;
+			}
+			if (f - V.ally_stamp[size_t(a)] > 300) {
+				warn(2685, ci);
+				V.ally_stamp[size_t(a)] = f;
+			}
+		}
+	}
+	// The territory owner of the target's W cell.
+	const World& w = g.world;
+	const int32_t wx = wcoord_of(t.x), wy = wcoord_of(t.y);
+	const int32_t owner = w.in_w(wx, wy) ? w.w(wx, wy).who : -1;
+	if (owner == whom) {
+		const Unit* tu = as_unit(&t);
+		const bool raidish = !((t.is_unit || capital) && !(tu && is_worker_type(tu->type)) &&
+		                       !(tu && tu->ptype && (tu->ptype->unit_flags2 & utflag2::kCaravan)) && !(tu && unit_is_merchant(*tu)));
+		if (raidish) {
+			if (f - V.raid_stamp[size_t(a)] > 300) {
+				warn(2689, -1);
+				V.raid_stamp[size_t(a)] = f;
+			}
+			return;
+		}
+	}
+	if (f - V.attack_stamp[size_t(a)] > 300) {
+		// A scout hit outside its owner's territory: 2690, else 2691 (TODO(spec): the tribe-specific scout type of
+		// tribe_can_type(types[69]) is taken as type 69).
+		warn((t.type == 69 && owner != whom) ? 2690 : 2691, -1);
+		V.attack_stamp[size_t(a)] = f;
+	}
+}
+
+}  // namespace
+
 void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, int32_t guys, int32_t ammo,
                int32_t mult, bool splash, bool no_react) {
 	// @64a480
@@ -448,8 +546,7 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 	if (att.who != t.who && att.who >= 0 && att.who < 8 && t.who >= 0 && t.who < 8) {
 		g.leaders[size_t(att.who)].treaty(t.who) |= 2;
 		g.leaders[size_t(t.who)].treaty(att.who) |= 2;
-		// TODO(combat-spec 5.3): attack / raid / capital / ally stamps with their 300-frame throttles, city stamps,
-		// Armies::emergency for AI owners.
+		attack_stamps(g, att, t, whom, q);
 	}
 	const bool tgt_was_active_build = is_build_active(t);
 	// local_70: an active city not yet reduced before this hit (the "last reduced" stamp is not throttled then).

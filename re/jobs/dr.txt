@@ -1,0 +1,2 @@
+re/decomp/ui-infra
+IFaceResources::draw_resource$

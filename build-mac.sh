@@ -48,7 +48,7 @@ echo "Building ron-sim..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/sim/main.cpp -lz -o build/ron-sim
 
 echo "Building ron-lan-sim..."
-clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/lan-sim/main.cpp -lz -o build/ron-lan-sim
+clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/lan-sim/main.cpp apps/shared/savegame.cpp -lz -o build/ron-lan-sim
 
 echo "Building ron-script..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/script/main.cpp -lz -o build/ron-script

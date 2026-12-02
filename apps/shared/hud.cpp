@@ -64,6 +64,8 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 	mini_el_ = layout.find("IFACEMINIMAP");
 	rm_el_ = layout.find("IFACERENDERMANAGER");
 	btn_el_ = layout.find("IFACEBUTTONCLASS");
+	ml_el_ = layout.find("IFACEMINILIBRARY");
+	lib_el_ = layout.find("IFACELIBRARY");
 	if (!base_el_ || !res_el_ || !sel_el_ || !opt_el_ || !mini_el_ || !rm_el_ || !btn_el_) {
 		error = "interface.xml lacks a HUD window";
 		return false;
@@ -103,6 +105,7 @@ void Hud::layout(int w, int h) {
 	bar_buttons_.push_back(rect_in(*base_el_, "IFACERECT", "help_button", bw, bh));
 	bar_buttons_.push_back(rect_in(*base_el_, "IFACERECT", "menu_button", bw, bh));
 	minimap_win_ = ron::resolve_iface_rect(*mini_el_, mid_.w(), mid_.h()).offset(mid_.l, mid_.t);
+	if (ml_el_) minilib_win_ = ron::resolve_iface_rect(*ml_el_, w, h);  // top level, centred, top 25
 	map_ = rect_in(*mini_el_, "IFACERECT", "map", minimap_win_.w(), minimap_win_.h()).offset(minimap_win_.l, minimap_win_.t);
 	sel_win_ = ron::resolve_iface_rect(*sel_el_, right_.w(), right_.h()).offset(right_.l, right_.t);
 	opt_win_ = ron::resolve_iface_rect(*opt_el_, left_.w(), left_.h()).offset(left_.l, left_.t);
@@ -174,6 +177,12 @@ ron::IfacePiece Hud::base_piece(const std::string& name) const { return ron::ifa
 bool Hud::captures(int x, int y) const {
 	for (const IfaceRect* r : {&left_, &mid_, &right_, &display_btn_, &res_win_}) {
 		if (r->contains(x, y)) return true;
+	}
+	if (ml_el_ && minilib_button_rect(5).contains(x, y)) return true;
+	if (ml_el_ && minilib_open_) {
+		IfaceRect back = minilib_win_;
+		back.b = back.t + ron::iface_find_piece(*ml_el_, "back").height;
+		if (back.contains(x, y)) return true;
 	}
 	for (const IfaceRect& r : bar_buttons_) {
 		if (r.contains(x, y)) return true;
@@ -264,6 +273,8 @@ void Hud::draw(UiRenderer& ui, const State& s) {
 	ui.next_window();
 	draw_resources(ui, s);
 	ui.next_window();
+	draw_mini_library(ui, s);
+	ui.next_window();
 	draw_tooltip(ui, s);
 }
 
@@ -271,13 +282,51 @@ void Hud::draw(UiRenderer& ui, const State& s) {
 // over a button, a box at x 10 above the HUD (bottom = height - 4 - 198), as wide as its widest line (at most half the
 // screen), on the black-tinted scroll plate, in the helpbox_size1..5 slots.
 void Hud::draw_tooltip(UiRenderer& ui, const State& s) {
-	const int slot = s.selection.empty() ? -1 : card_slot_at(hover_x_, hover_y_);
+	int slot = s.selection.empty() || s.library.shown ? -1 : card_slot_at(hover_x_, hover_y_);
 	const Option* op = nullptr;
 	for (const Option& o : s.options) {
 		if (slot >= 0 && o.grid_x * 4 + o.grid_y == slot) op = &o;
 	}
+	// Resource panel buttons (IFaceResources::on_button_move @0081b720): toggles 315 / 314 / 316, sell 60 and buy 57
+	// with the row's good as the object.
+	Option res_op;
 	if (!op) {
-		tip_slot_ = -1;
+		// IFaceLibrary::on_button_move @008079c0: RESEARCH with the button's type.
+		const int id = library_cell_at(hover_x_, hover_y_, s);
+		if (id >= 0) {
+			res_op.option = kOptResearch;
+			res_op.object = s.library.cell(id).type;
+			op = &res_op;
+			slot = 300 + id;
+		}
+	}
+	if (!op) {
+		// IFaceMiniLibrary::on_button_move: the button's research (RESEARCH with its type).
+		const int id = minilib_button_at(hover_x_, hover_y_, s);
+		if (id >= 0 && id < 5 && s.minilib.type[id] >= 0) {
+			res_op.option = kOptResearch;
+			res_op.object = s.minilib.type[id];
+			op = &res_op;
+			slot = 200 + id;
+		}
+	}
+	if (!op) {
+		const int id = res_button_at(hover_x_, hover_y_);
+		if (id >= 0) {
+			static const int goods[4] = {0, 1, 4, 5};
+			static const int toggles[3] = {kOptToggleMarket, kOptToggleResources, kOptToggleInfra};
+			if (id < 3) {
+				res_op.option = toggles[id];
+			} else {
+				res_op.option = id < 9 ? kOptSell : kOptBuy;
+				res_op.object = goods[(id < 9 ? id - 3 : id - 9)];
+			}
+			op = &res_op;
+			slot = 100 + id;
+		}
+	}
+	if (!op) {
+		if (tip_slot_ != -2) tip_slot_ = -1;  // keep a pending hover_now until something is under it
 		return;
 	}
 	if (tip_slot_ == -2) tip_slot_ = slot, tip_since_ = s.graphic_tick - 2;  // hover_now
@@ -496,6 +545,8 @@ void Hud::draw_resources(UiRenderer& ui, const State& s) {
 				ui.expander(ron::iface_find_piece(r, t + "0"), ron::iface_find_piece(r, t + "1"), ron::iface_find_piece(r, t + "2"), b, c,
 				            UiType::Highlight);
 				ui.next_layer();
+				// update_visibility @0081ba60 sets the price to -1 without a market or the buy / sell right: no digits.
+				if (!s.res.live || !s.res.can_trade) continue;
 				const std::string d = std::to_string(price);
 				const int o = down ? 1 : 0;
 				ui.write_digits(d, float(b.l + (b.w() - ui.digits_width(d, 1)) / 2 + o), float(b.t + (b.h() - ui.digits_height(1)) / 2 + o),
@@ -540,28 +591,264 @@ void Hud::draw_resources(UiRenderer& ui, const State& s) {
 			const int good = order[i];
 			// draw_resource @00818840: plate, icon (first_good_tex + 25 * good) at x + 1, stockpile at x + 29 in digit
 			// set 0, then "/" and "+rate" in grey.
+			// RED for 8 ticks after a failed order (Console::flash_resource), else YELLOW blinking while over cap; the
+			// text turns black on either.
+			const bool red = (s.res.flash >> good) & 1;
+			const bool yellow = !red && ((s.res.over_cap >> good) & 1) && !(s.graphic_tick & 8);
+			const bool hi = red || yellow;
 			ui.next_layer();
-			plate(row, kPlate);
+			plate(row, red ? kRed : yellow ? kYellow : kPlate);
 			ui.next_layer();
 			IfacePiece icon = first;
 			icon.left += (first.width + 4) * good;
 			ui.add(icon, float(row.l + 1), float(row.t + (row.h() - icon.height) / 2));
 			const int dy = row.t + (icon.height - ui.digits_height(0)) / 2 - 1;
 			int x = row.l + 1 + icon.width + 7;
-			x += ui.write_digits(std::to_string(s.res.stock[size_t(good)]), float(x), float(dy), kWhite, 0);
-			x += ui.write_digits("/", float(x), float(dy), kGrey, 0);
+			x += ui.write_digits(std::to_string(s.res.stock[size_t(good)]), float(x), float(dy), hi ? kBlack : kWhite, 0);
+			x += ui.write_digits("/", float(x), float(dy), hi ? kBlack : kGrey, 0);
 			const int rate = s.res.rate[size_t(good)];
-			ui.write_digits(rate > 0 ? "+" + std::to_string(rate) : std::to_string(rate), float(x), float(dy), kGrey, 0);
+			ui.write_digits(rate > 0 ? "+" + std::to_string(rate) : std::to_string(rate), float(x), float(dy), hi ? kBlack : kGrey, 0);
 			if (i < 5) hdivider(ui, row.l, row.b, row.w(), false);
 			row = row.offset(0, row.h() + 3);
 		}
 	}
 	ui.next_layer();
-	// Infrastructure (collapsed).
+	// Infrastructure (draw_infra_area @00818270): toggle at the right; when open a thin divider left of it and a row
+	// per good (draw_infra @00817f30): plate, first_good_cap_tex + 20 * good, "workers" white, "/limit" grey.
 	ui.border(bd, {infra_rect_.l + 1, infra_rect_.r - 1, infra_rect_.t + 1, infra_rect_.b - 1});
-	{
-		vtoggle(res_button_rect(2), (res_flags_ & 6) == 6);
+	vtoggle(res_button_rect(2), (res_flags_ & 6) == 6);
+	if ((res_flags_ & 6) == 6) {
+		const IfaceRect in = infra_rect_;
+		const IfaceRect tb = rect_in(r, "IFACERECT", "infra_button_rect1", w, h).offset(in.l, in.t);
+		vdivider(ui, tb.l - 3, in.t + 1, in.h() - 2, true);
+		IfaceRect row = rect_in(r, "IFACERECT", "infra_item_rect", w, h).offset(in.l, in.t);
+		static const int order[6] = {0, 1, 4, 5, 2, 3};  // good_order
+		const IfacePiece first = ron::iface_find_piece(r, "first_good_cap_tex");
+		for (int i = 0; i < 6; i++) {
+			const int good = order[i];
+			ui.next_layer();
+			plate(row, kPlate);
+			ui.next_layer();
+			IfacePiece icon = first;
+			icon.left += (first.width + 1) * good;
+			ui.add(icon, float(row.l), float(row.t + (row.h() - icon.height) / 2));
+			const int dy = row.t + (row.h() - ui.digits_height(0)) / 2;
+			int x = row.l + icon.width + 2;
+			x += ui.write_digits(std::to_string(s.res.workers[size_t(good)]), float(x), float(dy), kWhite, 0);
+			x += ui.write_digits("/", float(x), float(dy), kGrey, 0);
+			ui.write_digits(std::to_string(s.res.worker_limit[size_t(good)]), float(x), float(dy), kGrey, 0);
+			if (i < 5) hdivider(ui, row.l, row.b, row.w(), false);
+			row = row.offset(0, row.h() + 3);
+		}
 	}
+	ui.next_layer();
+}
+
+void Hud::draw_progress(UiRenderer& ui, const IfaceRect& r, const IfacePiece& bar, float p, uint32_t tint) {
+	if (p <= 0) return;
+	const uint32_t dim = (tint & 0x00FFFFFF) | 0xBA000000;
+	if (p >= 1) {
+		ui.fill(float(r.l), float(r.t), float(r.w()), float(r.h()), dim);
+		return;
+	}
+	const int x = int(float(r.w() + bar.width) * p);
+	if (x < bar.width) {
+		ui.add_sub(bar, float(bar.width - x), 0, float(x), float(bar.height), float(r.l), float(r.t), float(x), float(r.h()), dim, UiType::Alpha);
+	} else {
+		if (x - bar.width > 0) ui.fill(float(r.l), float(r.t), float(x - bar.width), float(r.h()), dim);
+		const int vis = std::min(bar.width, r.w() - (x - bar.width));
+		ui.add_sub(bar, 0, 0, float(vis), float(bar.height), float(r.l + x - bar.width), float(r.t), float(vis), float(r.h()),
+		           tint | 0xFF000000, UiType::Alpha);
+	}
+}
+
+// IFaceLibrary (interface.xml IFACELIBRARY "main", 319 x 168 at the left window's origin) buttons by Library::cell id.
+IfaceRect Hud::library_cell_rect(int id) const {
+	const ron::XmlElement& e = *lib_el_;
+	const int w = left_.w(), h = left_.h();
+	IfaceRect r;
+	if (id < 7) r = rect_in(e, "BUTTON", "age", w, h, id);
+	else if (id < 35) r = rect_in(e, "BUTTON", "tech" + std::to_string((id - 7) / 7), w, h, (id - 7) % 7);
+	else if (id == 35) r = rect_in(e, "BUTTON", "cat_age", w, h);
+	else if (id < 40) r = rect_in(e, "BUTTON", "cat", w, h, id - 36);
+	else r = rect_in(e, "BUTTON", "final_jep", w, h, id - 40);
+	return r.offset(left_.l, left_.t);
+}
+
+int Hud::library_cell_at(int x, int y, const State& s) const {
+	if (!lib_el_ || !s.library.shown || !left_.contains(x, y)) return -1;
+	for (int id = 0; id < Library::kCells; id++) {
+		const LibCell& c = s.library.cell(id);
+		if (c.type >= 0 && library_cell_rect(id).contains(x, y)) return id;
+	}
+	return -1;
+}
+
+// IFaceLibrary::on_redraw @008071d0 (back) and on_button_redraw
+// @00807b00 (the button, unless no_draw; age_overlay / cat_overlay; then the progress sweep in percent_color).
+// TODO(ui): draw_button_underlays (spans other than 0..7) and options_disabled.
+void Hud::draw_library(UiRenderer& ui, const State& s) {
+	const ron::XmlElement& e = *lib_el_;
+	if (s.library.finals) {
+		draw_final_techs(ui, s);
+		return;
+	}
+	// TODO(spec): on_redraw also draws IFACEOPTIONS' misc_tile / misc / blank_button pieces (+3, +3); drawn over the
+	// back they would cut the age grid with the card's 5-column dividers, so their depth order is unresolved: skipped.
+	ui.add(ron::iface_find_piece(e, "back"), float(left_.l), float(left_.t));
+	ui.next_layer();
+	// The category column's own art (BUTTON cat_age / cat > IFACETEX tex).
+	auto button_tex = [&](const std::string& name, int nth) {
+		int k = 0;
+		for (const ron::XmlElement& c : e.children) {
+			if (c.name != "BUTTON" || c.get("name") != name) continue;
+			if (k++ == nth) return ron::iface_find_piece(c, "tex");
+		}
+		return IfacePiece{};
+	};
+	for (int id = 0; id < 40; id++) {
+		const LibCell& c = s.library.cell(id);
+		const IfaceRect r = library_cell_rect(id);
+		const bool hover = r.contains(hover_x_, hover_y_);
+		const bool held = pressed_lib_ == id && hover;
+		const int factor = !c.enabled ? 0x40 : held ? 0x80 : hover ? 0xa4 : 0x80;
+		const uint32_t col = rgb(factor, factor, factor);
+		const bool age_like = id < 7 || id == 35;
+		const IfacePiece overlay = ron::iface_find_piece(e, std::string(age_like ? "age_overlay" : "cat_overlay") + (held ? "1" : "0"));
+		ui.next_layer();
+		if (id >= 35) {
+			ui.add(button_tex(id == 35 ? "cat_age" : "cat", id == 35 ? 0 : id - 36), float(r.l), float(r.t), float(r.w()), float(r.h()), col,
+			       UiType::Highlight);
+			if (c.type >= 0) ui.add(overlay, float(r.l), float(r.t), float(r.w()), float(r.h()), col);
+			continue;
+		}
+		if (c.type < 0 || !c.draw) continue;
+		ui.add(icon_piece(c.icon.tex_id, c.icon.tex_col, c.icon.tex_row, c.icon.tex_x, c.icon.tex_y, false), float(r.l), float(r.t), float(r.w()),
+		       float(r.h()), col, UiType::Highlight);
+		ui.add(overlay, float(r.l), float(r.t), float(r.w()), float(r.h()), col);
+		if (c.progress > 0) {
+			ui.next_layer();
+			draw_progress(ui, r, ron::iface_find_piece(e, id < 7 ? "age_progress" : "tech_progress"), c.progress, c.tint);
+		}
+	}
+	ui.next_layer();
+}
+
+// The final techs view: IFaceLibrary::on_redraw @008071d0 draws only jep_back0; on_button_redraw @00807b00 per
+// "final_jep" button i (type 579 + i), rects relative to the button:
+// - researched: jep_tech_button i lit (the row under it: top + height + 1), jep_star, jep_overlay i at
+//   jep_overlay_complete;
+// - being researched: lit button, jep_overlay i at jep_overlay, jep_bar i, jep_bar_fill cut to the progress and
+//   tinted HOT_RED / CYAN / GREEN / YELLOW by i;
+// - available: lit button and jep_overlay i at jep_overlay;
+// - disabled: the unlit button only under the mouse (passover), else nothing (the back shows it).
+void Hud::draw_final_techs(UiRenderer& ui, const State& s) {
+	const ron::XmlElement& e = *lib_el_;
+	const int w = left_.w(), h = left_.h();
+	ui.add(ron::iface_find_piece(e, "jep_back0"), float(left_.l), float(left_.t));
+	static const uint32_t kTint[4] = {0xFFFF6464, 0xFF00FFFF, 0xFF00FF00, 0xFFFFFF00};
+	auto at = [&](const char* name, const IfaceRect& b) {
+		const IfaceRect r = rect_in(e, "IFACERECT", name, w, h);
+		return IfaceRect{b.l + r.l, b.l + r.r, b.t + r.t, b.t + r.b};
+	};
+	for (int i = 0; i < 4; i++) {
+		const LibCell& c = s.library.fin[i];
+		if (c.type < 0) continue;
+		const IfaceRect b = library_cell_rect(40 + i);
+		IfacePiece btn = ron::iface_find_piece(e, "jep_tech_button", i);
+		const IfacePiece overlay = ron::iface_find_piece(e, "jep_overlay", i);
+		const bool researching = c.progress > 0 && c.progress < 1;
+		ui.next_layer();
+		if (c.progress < 1 && !researching && !c.enabled) {
+			if (b.contains(hover_x_, hover_y_)) ui.add(btn, float(b.l), float(b.t));
+			continue;
+		}
+		btn.top += btn.height + 1;
+		ui.add(btn, float(b.l), float(b.t));
+		ui.next_layer();
+		if (c.progress >= 1) {
+			const IfaceRect st = at("jep_star", b), oc = at("jep_overlay_complete", b);
+			ui.add(ron::iface_find_piece(e, "jep_star"), float(st.l), float(st.t), float(st.w()), float(st.h()));  // NORMAL in the exe; its black is cut there by the alpha test
+			ui.add(overlay, float(oc.l), float(oc.t), float(oc.w()), float(oc.h()));
+			continue;
+		}
+		const IfaceRect o = at("jep_overlay", b);
+		ui.add(overlay, float(o.l), float(o.t), float(o.w()), float(o.h()));
+		if (!researching) continue;
+		const IfaceRect br = at("jep_bar", b), fr = at("jep_bar_fill", b);
+		ui.add(ron::iface_find_piece(e, "jep_bar", i), float(br.l), float(br.t), float(br.w()), float(br.h()));
+		ui.next_layer();
+		const IfacePiece fill = ron::iface_find_piece(e, "jep_bar_fill");
+		const float fw = float(fr.w()) * c.progress, sw = float(fill.width) * c.progress;
+		ui.add_sub(fill, 0, 0, sw, float(fill.height), float(fr.l), float(fr.t), fw, float(fr.h()), kTint[i], UiType::Alpha);
+	}
+	ui.next_layer();
+}
+
+// IFaceMiniLibrary buttons (interface.xml): 0 military, 1 civic, 2 commerce, 3 science, 4 age, 5 toggle (toggle @00813860
+// moves it to max_button_rect while open, min_button_rect while minimised).
+IfaceRect Hud::minilib_button_rect(int id) const {
+	static const char* kNames[5] = {"military_button", "civic_button", "commerce_button", "science_button", "age_button"};
+	const ron::XmlElement& e = *ml_el_;
+	const int w = minilib_win_.w(), h = minilib_win_.h();
+	if (id == 5) {
+		const IfaceRect b = rect_in(e, "BUTTON", "toggle", w, h);
+		const IfaceRect at = rect_in(e, "IFACERECT", minilib_open_ ? "max_button_rect" : "min_button_rect", w, h);
+		return IfaceRect{at.l, at.l + b.w(), at.t, at.t + b.h()}.offset(minilib_win_.l, minilib_win_.t);
+	}
+	return rect_in(e, "BUTTON", kNames[id], w, h).offset(minilib_win_.l, minilib_win_.t);
+}
+
+int Hud::minilib_button_at(int x, int y, const State& s) const {
+	if (!ml_el_) return -1;
+	if (minilib_button_rect(5).contains(x, y)) return 5;
+	if (!minilib_open_ || !s.minilib.valid) return -1;
+	for (int i = 0; i < 5; i++) {
+		if (minilib_button_rect(i).contains(x, y)) return i;
+	}
+	return -1;
+}
+
+// IFaceMiniLibrary::on_redraw @00814210 (back, per-category ticks) and on_button_redraw @00813f90 (toggle tab,
+// progress: the done part tinted with the button colour at alpha 0xBA, then age_progress / tech_progress at its edge).
+void Hud::draw_mini_library(UiRenderer& ui, const State& s) {
+	if (!ml_el_ || !s.minilib.valid) return;
+	const ron::XmlElement& e = *ml_el_;
+	const IfaceRect win = minilib_win_;
+	const int w = win.w(), h = win.h();
+	if (minilib_open_) {
+		ui.add(ron::iface_find_piece(e, "back"), float(win.l), float(win.t));
+		ui.next_layer();
+		static const char* kCats[4] = {"military", "civic", "commerce", "science"};
+		const IfaceRect off = rect_in(e, "IFACERECT", "tick_offset_rect", w, h);
+		for (int c = 0; c < 4; c++) {
+			const IfacePiece tick = ron::iface_find_piece(e, std::string(kCats[c]) + "_tick");
+			const IfaceRect at = rect_in(e, "IFACERECT", std::string(kCats[c]) + "_tick_rect", w, h).offset(win.l, win.t);
+			int x = at.l;
+			for (int k = 0; k < s.minilib.ticks[c]; k++) {
+				ui.add(tick, float(x), float(at.t));
+				x += off.w() + tick.width;
+			}
+		}
+		for (int i = 0; i < 5; i++) {
+			const int t = s.minilib.type[i];
+			if (t < 0) continue;
+			const IfaceRect r = minilib_button_rect(i);
+			const bool hover = r.contains(hover_x_, hover_y_);
+			const bool held = pressed_ml_ == i && hover;
+			const int factor = !s.minilib.enabled[i] ? 0x40 : held ? 0x80 : hover ? 0xa4 : 0x80;
+			const Option& ic = s.minilib.icon[i];
+			ui.next_layer();
+			draw_icon_button(ui, ic.tex_id, ic.tex_col, ic.tex_row, ic.tex_x, ic.tex_y, r, factor, false);
+			// ORANGE for the age; get_tech_color per line: HOT_RED, CYAN, GREEN, YELLOW.
+			static const uint32_t kTint[5] = {rgb(255, 100, 100), rgb(0, 255, 255), rgb(0, 255, 0), rgb(255, 255, 0), rgb(255, 160, 0)};
+			ui.next_layer();
+			draw_progress(ui, r, ron::iface_find_piece(e, i == 4 ? "age_progress" : "tech_progress"), s.minilib.progress[i], kTint[i]);
+		}
+		ui.next_layer();
+	}
+	const IfaceRect tg = minilib_button_rect(5);
+	ui.add(ron::iface_find_piece(e, minilib_open_ ? "min_button_tex" : "max_button_tex"), float(tg.l), float(tg.t));
 	ui.next_layer();
 }
 
@@ -809,6 +1096,10 @@ int Hud::card_slot_at(int x, int y) const {
 // IFaceOptions::on_redraw @00815a50 and the option buttons (IFaceButton::on_redraw).
 void Hud::draw_options(UiRenderer& ui, const State& s) {
 	if (s.selection.empty()) return;
+	if (s.library.shown && lib_el_) {
+		draw_library(ui, s);
+		return;
+	}
 	const ron::XmlElement& e = *opt_el_;
 	const int pw = opt_win_.w(), ph = opt_win_.h();
 	for (int i = 0; i < 8; i++) {
@@ -936,7 +1227,9 @@ Action Hud::mouse_down(int x, int y, bool right, const State& s) {
 		return a;
 	}
 	if (!right) pressed_res_ = res_button_at(x, y);
-	if (!s.selection.empty()) {
+	if (!right) pressed_ml_ = minilib_button_at(x, y, s);
+	if (!right) pressed_lib_ = library_cell_at(x, y, s);
+	if (!s.selection.empty() && !s.library.shown) {
 		const int slot = card_slot_at(x, y);
 		if (slot >= 0) pressed_slot_ = slot;
 	}
@@ -983,6 +1276,41 @@ Action Hud::mouse_up(int x, int y, bool right, const State& s) {
 			pressed_slot_ = -1;
 			return a;
 		}
+	}
+	{
+		// IFaceMiniLibrary::on_button_clicked @00813d10: toggle, or QUEUE_UP the button's type at the first library.
+		const int id = minilib_button_at(x, y, s), was = pressed_ml_;
+		pressed_ml_ = -1;
+		if (!right && id >= 0 && id == was) {
+			if (id == 5) {
+				a.kind = ActionKind::MiniLibToggle;
+			} else if (s.minilib.enabled[id] && s.minilib.type[id] >= 0) {
+				a.kind = ActionKind::MiniLibResearch;
+				a.object = s.minilib.type[id];
+			}
+			pressed_slot_ = -1;
+			return a;
+		}
+	}
+	{
+		// IFaceLibrary::on_button_clicked @00807930: Options::exec(OPTION_RESEARCH, type).
+		const int id = library_cell_at(x, y, s), was = pressed_lib_;
+		pressed_lib_ = -1;
+		if (s.library.shown) {
+			pressed_slot_ = -1;
+			if (!right && id >= 0 && id == was && s.library.cell(id).enabled) {
+				a.kind = ActionKind::Option;
+				a.option = kOptResearch;
+				a.object = s.library.cell(id).type;
+				return a;
+			}
+		}
+	}
+	if (!right && bar_buttons_.size() > 3 && bar_buttons_[3].contains(x, y)) {
+		a.kind = ActionKind::Option;
+		a.option = kOptDiplo;
+		pressed_slot_ = -1;
+		return a;
 	}
 	if (!right && bar_buttons_.size() > 1 && bar_buttons_[1].contains(x, y)) {
 		a.kind = ActionKind::Option;  // OPTION_TOGGLE_ADVANCED: the "Advanced Menu" extra unit orders (ui-spec 6.4)

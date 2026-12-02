@@ -233,7 +233,11 @@ void group_action_trade(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t ox
 struct LeaderEconView {
 	std::array<int32_t, 6> rate{}, income{}, cap{}, over_cap{}, buy{}, sell{};
 	bool can_trade = false;
+	// Infrastructure panel (draw_infra @00817f30): workers per good and their limit (gather_slots +0x8a4, caravans:
+	// get_caravan_limit(who, 1)).
+	std::array<int32_t, 6> workers{}, worker_limit{};
 };
+std::array<int32_t, 6> infra_workers(const Game& g, int32_t who);
 LeaderEconView leader_econ_view(const Game& g, int32_t who);
 
 }  // namespace ron::sim

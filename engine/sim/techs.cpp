@@ -866,8 +866,12 @@ void free_loop_u(Game& g, int32_t who, int32_t t, int32_t lo, int32_t hi) {
 void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notify, bool upgrade_existing) {
 	(void)x;
 	(void)y;
-	(void)notify;  // messages and sounds only
 	if (!valid_who(who) || t < 0 || t >= kNumTypes) return;
+	if (notify) {  // messages and sounds only: a tool-log entry, never read by the simulation
+		GameEvent e;
+		e.frame = g.frame, e.kind = 8, e.who = who, e.value = t, e.x = x, e.y = y;
+		g.events.push_back(e);
+	}
 	Leader& l = L(g, who);
 	const Type& T = g.type(t);
 	// 1-2.

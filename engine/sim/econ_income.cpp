@@ -1044,6 +1044,9 @@ LeaderEconView leader_econ_view(const Game& g, int32_t who) {
 		calc_market_prices(g, who, k, &v.buy[size_t(k)], &v.sell[size_t(k)]);
 	}
 	v.can_trade = can_buy_sell(g, who);
+	v.workers = infra_workers(g, who);
+	for (int32_t k = 0; k < 6; k++) v.worker_limit[size_t(k)] = l.gather_slots[size_t(k)];
+	v.worker_limit[2] = get_caravan_limit(g, who, 1);
 	return v;
 }
 

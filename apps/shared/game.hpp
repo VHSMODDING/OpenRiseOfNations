@@ -3,6 +3,8 @@
 // window through Host (host.hpp). Method names keep the original Objective-C selectors spelled name_part(...).
 #pragma once
 
+#include "assets/strings.hpp"
+#include "savegame.hpp"
 #include <functional>
 #include <algorithm>
 #include <array>
@@ -170,6 +172,12 @@ public:
 
 	// Loads the scenario (path relative to the install or absolute). Returns false and sets `error` on failure.
 	bool init(const std::string& dir, const std::string& scenarioPath, bool simulate, uint32_t seed, std::string* error);
+	// Saved games (savegame.hpp): write the game's start, commands and popup answers; and, right after init with the
+	// save's Setup, execute them again up to the saved frame. false (and `error`) on failure or during a LAN game.
+	bool saveGame(const std::string& path, std::string* error);
+	int simFrame() const { return _game ? _game->frame : 0; }
+	uint32_t stateChecksum() { return _game ? netChecksum() : 0; }
+	bool resumeFrom(const savegame::Save& s, std::string* error);
 	void buildTrees_tileset_files(const ron::Terrain& terrain, const ron::Tileset& ts, const ron::GameFiles& files);
 	rg::TexRef makeTexture(const ron::Image& img);
 	bool placeBuilding_x_y_team(const std::string& name, float x, float y, int team);
@@ -212,6 +220,17 @@ public:
 	void encodeScaffoldOf_type_at_half_progress_encoder(const PlacedBuilding& b, int32_t type, simd_float3 L, float h, float p, rg::Encoder& enc);
 	void lookAtX_y(float x, float y);
 	void hoverNow(int x, int y) { _hud.hover_now(x, y); }  // --hover (snapshots)
+	// --click (headless tests): a left click at UI pixels with the HUD state of a drawn frame.
+	void testClick(int x, int y) {
+		_hudState = makeHudState();
+		_hud.layout(_uiW, _uiH);
+		uiMouseDown_right_modifiers_clicks(Pt(x, y), false, 0, 1);
+		uiMouseUp_right_modifiers(Pt(x, y), false, 0);
+	}
+	// --tech T (headless tests): the local player gains tech T (gain_tech, no notification).
+	void testGrantTech(int32_t t);
+	// --stock N (headless tests): the local player's six goods set to N.
+	void testSetStock(int32_t n);
 	simd_float2 screenOf(simd_float3 p);
 	void selectAll();
 	void selectInRect_add(UiRect r, bool add);
@@ -244,6 +263,14 @@ public:
 	int gameMenuAt(Pt p);
 	void gameMenuChoose(int i);
 	void gameMenuKey(const KeyEvent& e);
+	// The diplomacy window (diplo.cpp).
+	void openDiplo();
+	void testOpenDiplo() { _diploPending = true; }
+	void drawDiplo();
+	bool diploRowShown(int who);
+	int diploAt(Pt p, int* who);
+	void diploClick(int id, int who, uint32_t mods = 0);
+	void drawDiploNeg(const ron::XmlElement& w, int x0, int y0);
 	void startPlacement(int type);
 	void previewPlacementAtWorldX_y(float x, float y);
 	void encodeFootprint(rg::Encoder& enc);
@@ -297,6 +324,7 @@ public:
 	void layoutScriptView();
 	void cameraRequest_x_y_zoom(int kind, int x, int y, int zoom);
 	void cameraStep(double dtMs);
+	int runPopupLive(const ron::sim::ScriptEvent& e);
 	int runPopup(const ron::sim::ScriptEvent& e);
 	bool modalMouse_up(Pt p, bool up);
 	void encodeFlags(rg::Encoder& enc);
@@ -482,13 +510,40 @@ private:
 	double _camAccumMs;
 	int _hiliteOverride;  // highlight_option(name) resolved through option_info, -1 none
 	std::array<uint8_t, 256> _keys;  // Game::keystate by virtual key (bit 7 down)
+	// Console::flash_resource_stamp / flash_resource_flags (LeaderOut::warn_resources): graphic tick and goods.
+	int _flashStamp = 0;
+	uint32_t _flashFlags = 0;
+	void warnResources(int32_t type, int32_t bo);
 	uint32_t _pendingWarnings;       // ScenarioData::user_warnings bits raised by the card since the last frame
 	bool _mouseInside;
 	bool _inPopup;
 	int _popupResult;
 	size_t _gameEventsSeen;
+	std::string _scenarioArg;                       // the scenario path init was given (saves)
+	std::vector<savegame::Save::Popup> _popupLog;   // script popup answers so far (saves)
+	std::vector<savegame::Save::Popup> _replayPopups;  // answers to give back while resuming
+	size_t _replayPopupNext = 0;
+	bool _replaying = false;
+	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
+	const ron::StringTables& locStrings();
+	// Set by techMessage / eventMessage: the SoundGlobal key to play ("" none) and the message's world location
+	// (MessageWin::add_message with a location also calls add_event: minimap ping + ANNOUNCE_CIRCLE), -1 none.
+	std::string _msgSound;
+	void messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb);
+	int _msgX = -1, _msgY = -1;
+	std::string eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink, const scriptview::Env& env);
+	std::string techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env);
 	// The game menu (MainMenuBase in interface.xml MAINMENU look): 0 closed, 1 Esc menu, 2 game over.
 	int _gameMenu;
+	bool _diploOn = false, _diploPending = false;
+	int _diploPress = -1;
+	int _diploWhom = -1;
+	bool _diploReject = false;  // IFaceDiploNeg::reject_concept != 0: clear answers their proposal  // the negotiation window's leader (IFaceDiploNeg::whom), -1 the player list
+	struct DiploHit {
+		ron::IfaceRect rect;
+		int id, who;
+	};
+	std::vector<DiploHit> _diploHits;
 	std::vector<ron::IfaceRect> _gmRects;
 	int _gmHover, _gmPress;
 	double _overMs;  // when the local game-over was first seen (-1 not yet)

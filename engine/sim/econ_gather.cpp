@@ -1233,4 +1233,44 @@ void oil_wells_close(Game& g, int32_t who, int32_t slot) {
 	while (!v.empty() && v.back() < 0) v.pop_back();  // the mark shrinks over trailing unused records
 }
 
+// IFaceResources::draw_infra_area @00818270: the player's workers per good (TypeIndex order), rebuilt every frame.
+// Caravans count as wealth. Citizens / scholars on the map count by the type of their GATHER action's building
+// (FARM 417 .. OILPLATFORM 422); off the map, a scholar inside a university counts as knowledge and a citizen
+// inside a building as oil. TODO(spec): the inside test is the building type's vslot 0x60 (taken as UNIVERSITY for
+// scholars, OILWELL / OILPLATFORM for citizens), and the caravan branch's ptype +0x218 test is not modelled.
+std::array<int32_t, 6> infra_workers(const Game& g, int32_t who) {
+	std::array<int32_t, 6> n{};
+	if (who < 0 || who >= 8) return n;
+	for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
+		const Unit* u = g.unit(who, o);
+		if (!u || !u->alive() || !u->ptype) continue;
+		if (u->ptype->unit_flags2 & 8) {
+			n[2]++;
+			continue;
+		}
+		const bool scholar = is_scholar_t(u->type), peasant = is_peasant_t(u->type);
+		if (!scholar && !peasant) continue;
+		if (!u->on_map()) {
+			const Object* in = g.object(u->inside_up_who, u->inside_up);
+			if (!in) continue;
+			if (scholar && in->type == ptype::kUniversity) n[3]++;
+			else if (peasant && (in->type == ptype::kOilWell || in->type == ptype::kOilPlatform)) n[5]++;
+			continue;
+		}
+		const Order* a = get_action(*u);
+		if (!a || a->type != kGather) continue;
+		const Object* b = g.object(a->whom, a->ox);
+		if (!b) continue;
+		switch (b->type) {
+			case ptype::kFarm: n[0]++; break;
+			case ptype::kWoodcutter: n[1]++; break;
+			case ptype::kMine: n[4]++; break;
+			case ptype::kUniversity: n[3]++; break;
+			case ptype::kOilWell: case ptype::kOilPlatform: n[5]++; break;
+			default: break;
+		}
+	}
+	return n;
+}
+
 }  // namespace ron::sim
