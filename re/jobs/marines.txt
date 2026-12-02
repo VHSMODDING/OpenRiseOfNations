@@ -1,0 +1,4 @@
+re/decomp/marines
+Unit::update_speed
+Unit::update_hits
+UnitData::get_speed

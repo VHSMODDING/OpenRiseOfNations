@@ -7,6 +7,7 @@
 #include "sim/game.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
+#include "sim/movement.hpp"
 #include "sim/orders.hpp"
 #include "sim/placement.hpp"
 #include "sim/production.hpp"
@@ -144,8 +145,13 @@ void cast_transport(Game& g, int32_t o, int32_t who) {
 	if (bo < 0) return;
 	Unit& u = *g.unit(who, o);  // (init_unit may grow the slot list)
 	Unit& boat = *g.unit(who, bo);
-	// (S_TRANSPORTLOAD when on screen and seen.) TODO(marines): units of type 0x77 make the barge a marine barge
-	// (unit_masks2 0x200, vslot 0x15c, update_speed).
+	// (S_TRANSPORTLOAD when on screen and seen.) Marines (is 0x77) make it a marine barge: unit_masks2 0x200, then
+	// update_hits (vslot 0x15c: + americans_marine_hp_bonus) and update_speed (its marine term is still a TODO there).
+	if (unit_is(g, u, 0x77)) {
+		boat.unit_masks2 |= umask2::kMarineBarge;
+		boat.myhits += RON_K(g, "americans_marine_hp_bonus");  // update_hits(0) (other terms TODO)
+		update_speed(g, boat);
+	}
 	unit_same_damage(g, boat, o, who);
 	unit_set_new_location(g, boat, sx, sy, true, true);
 	unit_set_angle(g, boat, u.angle, true);

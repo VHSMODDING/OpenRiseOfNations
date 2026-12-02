@@ -75,7 +75,7 @@ using namespace ron::sim;
 
 struct Script {
 	enum Kind { Move, Halt, Form, Attack, Build, Queue, Rally, Swarm, Disband, Unqueue, Gather, CityGather, Buy, Sell,
-		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm, Guard, Follow, AttackGround, SetTransport, Disembark } kind = Move;
+		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm, Guard, Follow, AttackGround, SetTransport, Disembark, Spawn } kind = Move;
 	int32_t who = 0;
 	std::vector<int32_t> objs;
 	int32_t x = 0, y = 0, frame = 0, form = -1, queue = 2, rotate = 0;
@@ -223,7 +223,7 @@ Script parse_prod(Script::Kind kind, const std::string& a) {
 	};
 	size_t next = 1;
 	switch (kind) {
-	case Script::Build:
+	case Script::Build: case Script::Spawn:
 		if (parts.size() < 3) throw std::runtime_error("bad --build " + a);
 		s.type = parts[1];
 		xy(parts[2]);
@@ -1288,6 +1288,11 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				cm.issue_attack_ground(*g, s.objs, s.x, s.y);
 				if (print) std::printf("  f%-5d ATTACK_GROUND (%d, %d) by %d:%d%s\n", g->frame, s.x, s.y, s.who,
 				                       s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::Spawn) {
+				// Test only (not a command): Objects::init_unit of the type at (x, y).
+				const int32_t t = find_type(*g, s.type);
+				const int32_t o = t >= 0 ? init_unit(*g, s.who, t, s.x, s.y) : -1;
+				if (print) std::printf("  f%-5d SPAWN %s -> %d:%d at (%d, %d)\n", g->frame, s.type.c_str(), s.who, o, s.x, s.y);
 			} else if (s.kind == Script::SetTransport) {
 				cm.issue_set_transport(*g, s.objs, s.action != 0);
 				if (print) std::printf("  f%-5d SET_TRANSPORT %d by %d:%d%s\n", g->frame, s.action, s.who,
@@ -1407,8 +1412,9 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				if (u->alive() && !u->on_map()) {
 					const Unit* c = g->unit(u->inside_up_who, u->inside_up);  // a carrying unit (transport barge)
 					if (c && c->alive())
-						std::printf("         in %d:%-4d %-12s (%6d,%6d) order=%d path=%zu\n", c->who, c->o,
-						            to_utf8(c->ptype->name).c_str(), c->x, c->y, int(c->order_type()), c->path.size());
+						std::printf("         in %d:%-4d %-12s (%6d,%6d) order=%d path=%zu hits=%d speed=%d masks2=%x\n", c->who, c->o,
+						            to_utf8(c->ptype->name).c_str(), c->x, c->y, int(c->order_type()), c->path.size(),
+						            int(c->myhits), int(c->myspeed), unsigned(c->unit_masks2));
 				}
 			}
 		}
@@ -1533,6 +1539,7 @@ int main(int argc, char** argv) {
 			else if (std::strcmp(argv[i], "--guard") == 0) scripts.push_back(parse_prod(Script::Guard, argv[i + 1]));  // WHO:o@TWHO:TO@FRAME
 			else if (std::strcmp(argv[i], "--follow") == 0) scripts.push_back(parse_prod(Script::Follow, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--attack-ground") == 0) scripts.push_back(parse_prod(Script::AttackGround, argv[i + 1]));  // WHO:o@X,Y@FRAME
+			else if (std::strcmp(argv[i], "--spawn") == 0) scripts.push_back(parse_prod(Script::Spawn, argv[i + 1]));  // WHO:0@TYPE@X,Y@FRAME (test only)
 			else if (std::strcmp(argv[i], "--set-transport") == 0) scripts.push_back(parse_prod(Script::SetTransport, argv[i + 1]));  // WHO:o@FRAME/flag
 			else if (std::strcmp(argv[i], "--disembark") == 0) scripts.push_back(parse_prod(Script::Disembark, argv[i + 1]));  // WHO:o@X,Y@FRAME
 			else if (std::strcmp(argv[i], "--alarm") == 0) scripts.push_back(parse_prod(Script::Alarm, argv[i + 1]));  // WHO:o@FRAME

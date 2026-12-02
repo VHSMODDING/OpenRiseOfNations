@@ -135,7 +135,6 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   sorts.
 
 ## Simplifications connues (TODO)
-- Transports : au débarquement, les autres passagers ne sont pas éjectés automatiquement.
 - Garnisons : placement à la sortie, retour au travail, avions sur aérodromes / porte-avions, ville (assimilation).
 - Alertes d'attaque : branche héros CtW (2683) et `Armies::emergency` (local_30) de `do_damage` absentes ; éclaireur
   = type 69 (pas le type de remplacement de la civilisation).
@@ -157,7 +156,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Reste à faire (par priorité)
 
 1. **Interface**
-   - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7),
+   - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7) **en cours, ne compilait pas : deux fautes
+     corrigées le 2026-12-02 (`hud_library` : `_game` -> `g`, `hud.cpp` : `p.x` -> `p.left`), à relire et vérifier**,
      messages de bibliothèque désactivée (`options_disabled`).
    - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
      joueur, gouvernement), les captures de villes, les défaites et les alertes d'attaque (2684..2691) ; rencontres, diplomatie (tiers et coéquipiers), ruines, attrition, carburant, assimilation, croissance des villes et
@@ -173,8 +173,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp) ; restent le chat (popup de guerre fait le
      2026-12-02), le résumé détaillé (draw_summary) et les ressources réellement échangeables. Statistiques, chat.
 2. **Carte de commandes** : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
-   simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK faits (2026-12-02). Restent la barge de
-   marines (type 0x77), vérification des chaînes uber au débarquement, ajout de points de patrouille (QUEUE_LAST), tir au sol des avions
+   simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
+   (2026-12-02 ; reste son bonus de vitesse, lié au terme de niveau de leader encore en TODO dans `update_speed`). Chaînes uber vérifiées. Restent l'ajout de points de patrouille (QUEUE_LAST), tir au sol des avions
    (action_air_attack_ground), dépliage de l'artillerie avant de tirer (packers), messages « hors de portée » /
    « territoire en paix ».
 3. **Héros** : leurres, sorts ciblés (espions), STOP_SPELL, auras d'armure / attaque / soins, apparition et
@@ -186,7 +186,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : routes des caravanes (packers), CTW, terraformation, bonus de leader (techs, raretés, merveilles),
    règles CBP.
-8. **Simplifications à reprendre** : éjection des passagers au débarquement ; garnisons (placement à la sortie,
+8. **Simplifications à reprendre** : garnisons (placement à la sortie,
    retour au travail, avions, assimilation par la ville) ; alarme (bâtiments de ville, sort civil, sons).
 
 ## Outils de test
@@ -447,3 +447,13 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   passage deux fautes qui empêchaient la compilation dans le travail en cours sur la bibliothèque (`hud_library` :
   `_game` -> `g` ; `hud.cpp` sous-couches : `p.x` -> `p.left`). Non faits : capture de la carte, comparaison x86_64,
   exe Windows.
+- 2026-12-02 : barge de marines : quand l'unité qui embarque est des marines (is 0x77), SpellType::cast_transport
+  @670db0 pose `unit_masks2` 0x200 (`umask2::kMarineBarge`) sur la barge, puis update_hits @60e930 (+
+  `americans_marine_hp_bonus`) et update_speed (terme marines toujours en TODO, comme le bonus de transport militaire).
+  `ron-sim --spawn WHO:0@TYPE@X,Y@FRAME` (test seulement, `init_unit` hors commandes) ; le dump des unités
+  embarquées affiche PV, vitesse et masks2 de la barge. Test caribbean : marines et citoyen apparus en (26500, 4500) et
+  envoyés en mer : barges à 120 PV (bit 0x200) contre 50 ; régression `--move 0:16` inchangée (`4aa7f64d`).
+- 2026-12-02 : chaînes uber au débarquement vérifiées : marines apparus (0:7 capitaine, 0:8 et 0:9 suiveurs) envoyés
+  en (48000, 22000) : toute la chaîne embarque, traverse et sort à terre vers f1900 autour de (48086, 22086). Les
+  suiveurs gardent leur ordre 14 tant qu'ils sont à bord (sans effet visible). Simplification « autres passagers non
+  éjectés » retirée : chaque barge ne porte qu'une unité et `transport_unload` vide tout son contenu.
