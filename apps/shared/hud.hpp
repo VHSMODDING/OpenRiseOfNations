@@ -121,8 +121,15 @@ struct Library {
 	LibCell age[7];        // "age" 0..6: CLASSICAL 544 .. INFORMATION 550
 	LibCell tech[4][7];    // "tech<cat>" by column (TechTypeData age): cat 0 military, 1 civic, 2 commerce, 3 science
 	LibCell cat[5];        // "cat_age" then "cat" 0..3: the available age / tech of that line (research shortcut)
-	// Cell ids: 0..6 ages, 7 + 7 * cat + col techs, 35..39 the category column.
-	const LibCell& cell(int id) const { return id < 7 ? age[id] : id < 35 ? tech[(id - 7) / 7][(id - 7) % 7] : cat[id - 35]; }
+	// The final techs ("jeopardy") view: shown instead of the grid once has_preq(BASE_FINALTYPES) holds, unless
+	// game_rules 11 or GameInfo.flags bit 31. "final_jep" 0..3 = types 579..582.
+	bool finals = false;
+	LibCell fin[4];
+	// Cell ids: 0..6 ages, 7 + 7 * cat + col techs, 35..39 the category column, 40..43 the final techs.
+	static constexpr int kCells = 44;
+	const LibCell& cell(int id) const {
+		return id < 7 ? age[id] : id < 35 ? tech[(id - 7) / 7][(id - 7) % 7] : id < 40 ? cat[id - 35] : fin[id - 40];
+	}
 };
 
 struct State {
@@ -214,6 +221,7 @@ private:
 	void draw_tooltip(ron::backend::UiRenderer& ui, const State& s);
 	void draw_mini_library(ron::backend::UiRenderer& ui, const State& s);
 	void draw_library(ron::backend::UiRenderer& ui, const State& s);
+	void draw_final_techs(ron::backend::UiRenderer& ui, const State& s);
 	// The library cell id under (x, y) (UI pixels, Library::cell ids), -1 none; and a cell's screen rect.
 	int library_cell_at(int x, int y, const State& s) const;
 	ron::IfaceRect library_cell_rect(int id) const;

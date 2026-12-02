@@ -118,6 +118,10 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			std::sscanf(spec.c_str(), "%d:%d:%d", &t.option, &t.menu, &t.type);
 			if (at != std::string::npos) t.frame = std::atoi(spec.c_str() + at + 1);
 			o.options.push_back(t);
+		} else if (a == "--stock" && more) {
+			o.stock = std::atoi(argv[++i]);
+		} else if (a == "--tech" && more) {
+			o.techs.push_back(std::atoi(argv[++i]));
 		} else if (a == "--click" && more) {
 			AppOptions::At t;
 			std::sscanf(argv[++i], "%f,%f@%d", &t.x, &t.y, &t.frame);
@@ -248,6 +252,8 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o, bool headless, s
 		r->previewPlacementAtWorldX_y(o.place_x, o.place_y);
 		if (o.place_click) r->placeAtWorldX_y_modifiers(o.place_x, o.place_y, 0);
 	}
+	for (int32_t t : o.techs) r->testGrantTech(t);
+	if (o.stock >= 0) r->testSetStock(o.stock);
 	for (const AppOptions::Queue& q : o.queues) r->queueWho_building_type_count(q.who, q.o, q.type, q.n);
 	for (int f = 0; f <= o.frames && r->simulating(); f++) {
 		for (const AppOptions::Move& m : o.moves) {

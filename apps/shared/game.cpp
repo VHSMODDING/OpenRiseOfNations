@@ -283,6 +283,14 @@ static hud::MiniLib hud_mini_library(const ron::sim::Game* g, int who) {
 
 // IFaceLibrary::update_visibility @008081e0 for the console player `who` with the Library `sel` selected. Progress comes
 // from the player's first library (else the selection), as in the original.
+void MapRenderer::testGrantTech(int32_t t) {
+	if (_game) ron::sim::gain_tech(*_game, localPlayer(), t, -1, -1, false, false);
+}
+
+void MapRenderer::testSetStock(int32_t n) {
+	if (_game) _game->leaders[size_t(localPlayer())].bucket.fill(n);
+}
+
 static hud::Library hud_library(const ron::sim::Game* g, int who, int32_t sel) {
 	namespace sim = ron::sim;
 	hud::Library L;
@@ -304,6 +312,23 @@ static hud::Library hud_library(const ron::sim::Game* g, int who, int32_t sel) {
 		}
 		return -1;
 	};
+	// update_visibility @008081e0: the final techs view replaces the grid (types BASE_FINALTYPES 579 + i; researched =
+	// disabled at 1, queued at the library = disabled with job_counter / train_time, else enabled).
+	if (sim::has_preq(*g, who, 579) && g->info.game_rules != 11 && !(g->info.flags & 0x80000000u)) {
+		L.finals = true;
+		for (int i = 0; i < 4; i++) {
+			hud::LibCell& c = L.fin[i];
+			c.type = 579 + i;
+			if (sim::has_tech(*g, who, c.type)) {
+				c.progress = 1;
+				continue;
+			}
+			const float q = queued(c.type);
+			if (q >= 0) c.progress = q;  // at 0 it draws like a disabled button
+			else c.enabled = true;
+		}
+		return L;
+	}
 	static const uint32_t kOrange = 0xFFFFA000;
 	static const uint32_t kTechColor[4] = {0xFFFF6464, 0xFF00FFFF, 0xFF00FF00, 0xFFFFFF00};  // get_tech_color
 	auto icon = [&](hud::LibCell& c, int t) {
