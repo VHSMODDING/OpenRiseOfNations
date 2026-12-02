@@ -1,4 +1,5 @@
 #include "sim/commands.hpp"
+#include "sim/ai.hpp"
 #include "sim/alarm.hpp"
 #include "sim/patrol.hpp"
 
@@ -179,6 +180,15 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		return;
 	case Verb::DemandTribute:
 		action_offer(g, c.who, c.whom, c.good, -c.amount);  // process_demand_tribute @946c50
+		return;
+	case Verb::Treaty:
+		if (c.who >= 0 && c.who < 8) leader_action_treaty(g, c.who, c.whom, c.good);  // process_treaty @9473c0
+		return;
+	case Verb::Declare:
+		if (c.who >= 0 && c.who < 8) leader_action_declare(g, c.who, c.whom, c.good, 0, 0);  // process_declare @9472b0
+		return;
+	case Verb::ClearAll:
+		if (c.who >= 0 && c.who < 8) leader_action_clear_all(g, c.who, c.whom);  // process_clear_all @9470b0
 		return;
 	case Verb::ClearTributes:
 		action_clear_tributes(g, c.who, c.whom);  // @9471b0
@@ -547,6 +557,25 @@ bool CommandManager::issue_tribute(int32_t whom, int32_t good, int32_t amount, b
 bool CommandManager::issue_clear_tributes(int32_t whom) {
 	Command c;
 	c.verb = Verb::ClearTributes;
+	c.who = play_who;
+	c.whom = whom;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_treaty(int32_t whom, int32_t treaty, bool declare) {
+	Command c;
+	c.verb = declare ? Verb::Declare : Verb::Treaty;
+	c.who = play_who;
+	c.whom = whom;
+	c.good = treaty;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_clear_all(int32_t whom) {
+	Command c;
+	c.verb = Verb::ClearAll;
 	c.who = play_who;
 	c.whom = whom;
 	local_.push_back(c);

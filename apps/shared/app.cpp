@@ -130,6 +130,8 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			o.saves.push_back(t);
 		} else if (a == "--stock" && more) {
 			o.stock = std::atoi(argv[++i]);
+		} else if (a == "--diplo") {
+			o.diplo = true;
 		} else if (a == "--tech" && more) {
 			o.techs.push_back(std::atoi(argv[++i]));
 		} else if (a == "--click" && more) {
@@ -277,6 +279,7 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 		if (o.place_click) r->placeAtWorldX_y_modifiers(o.place_x, o.place_y, 0);
 	}
 	for (int32_t t : o.techs) r->testGrantTech(t);
+	if (o.diplo) r->testOpenDiplo();
 	if (o.stock >= 0) r->testSetStock(o.stock);
 	for (const AppOptions::Queue& q : o.queues) r->queueWho_building_type_count(q.who, q.o, q.type, q.n);
 	for (int f = 0; f <= o.frames && r->simulating(); f++) {

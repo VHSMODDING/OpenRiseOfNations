@@ -275,7 +275,8 @@ enum : int {
 	kOptAirstrike = 36, kOptAirPatrol = 37, kOptRecall = 46, kOptCancel = 67, kOptGuard = 6, kOptAdvance = 24, kOptAlarm = 28, kOptAllClear = 29,
 	kOptBuy = 57, kOptSell = 60,  // object = the good; Shift = x5 (500), Alt = all
 	kOptToggleResources = 314, kOptToggleMarket = 315, kOptToggleInfra = 316,
-	kOptToggleAdvanced = 128,  // the bar's advanced_options button (player_profile.prefs bit 2)
+	kOptToggleAdvanced = 128,
+	kOptDiplo = 163,  // OPTION_DIPLO: the bar's diplo button opens IFaceDiplo  // the bar's advanced_options button (player_profile.prefs bit 2)
 };
 
 }  // namespace hud

@@ -164,7 +164,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Mode HUD réduit (streamlined).
    - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
    - Infobulles sur les objets de la carte, les panneaux et la minicarte ; raccourcis clavier, texte help.xml.
-   - Fenêtres diplomatie, statistiques, chat.
+   - Diplomatie : fenêtre principale faite (diplo.cpp) ; restent la négociation (IFaceDiploNeg), le chat et le popup de confirmation de guerre. Statistiques, chat.
 2. **Carte de commandes** : ADVANCE, GUARD, ATTACK_GROUND, TRANSPORT, DISEMBARK ; ajout de points de patrouille
    (QUEUE_LAST) ; curseur de patrouille.
 3. **Héros** : leurres, sorts ciblés (espions), STOP_SPELL, auras d'armure / attaque / soins, apparition et
@@ -324,3 +324,11 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   `build-mac.sh` OK ; tests sim non lancés : l'install du jeu (`~/Games/RiseOfNations`) est absente de ce Mac.
 - 2026-12-01 : `docs/STATUS.md` fusionné dans ce fichier, devenu le suivi unique (CLAUDE.md et README mis à jour).
 - 2026-12-01 : aviation (bases, patrouille, frappes, carburant), correctif des rivages du générateur de cartes.
+- 2026-12-02 : diplomatie : verbes TREATY (37), DECLARE (38), CLEAR_ALL (40) (`issue_treaty`, `issue_clear_all`,
+  traitements `process_treaty` @9473c0 / `process_declare` @9472b0 / `process_clear_all` @9470b0 vers
+  `leader_action_*`) ; fenêtre IFaceDiplo (`apps/shared/diplo.cpp`, DIPLOWIN d'interface.xml) : titres, une ligne par
+  leader (statut allié / paix / guerre, contact avec drapeau en couleur d'équipe, « Computer » / « Not Encountered »
+  tant que non rencontré, bouton déclarer, nation, icône d'âge), Fermer ; ouverte par le bouton diplo de la barre
+  (OPTION_DIPLO 163), Échap ferme ; option de test `--diplo`. Statut / déclarer envoient DECLARE directement (le
+  popup de coût de `Options::do_declare_war` reste à faire), ainsi que la négociation, le chat et les clous décoratifs.
+  Capture vérifiée, exe Windows compilé.
