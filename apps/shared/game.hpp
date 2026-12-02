@@ -263,6 +263,13 @@ public:
 	int gameMenuAt(Pt p);
 	void gameMenuChoose(int i);
 	void gameMenuKey(const KeyEvent& e);
+	// The diplomacy window (diplo.cpp).
+	void openDiplo();
+	void testOpenDiplo() { _diploPending = true; }
+	void drawDiplo();
+	bool diploRowShown(int who);
+	int diploAt(Pt p, int* who);
+	void diploClick(int id, int who);
 	void startPlacement(int type);
 	void previewPlacementAtWorldX_y(float x, float y);
 	void encodeFootprint(rg::Encoder& enc);
@@ -527,6 +534,13 @@ private:
 	std::string techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env);
 	// The game menu (MainMenuBase in interface.xml MAINMENU look): 0 closed, 1 Esc menu, 2 game over.
 	int _gameMenu;
+	bool _diploOn = false, _diploPending = false;
+	int _diploPress = -1;
+	struct DiploHit {
+		ron::IfaceRect rect;
+		int id, who;
+	};
+	std::vector<DiploHit> _diploHits;
 	std::vector<ron::IfaceRect> _gmRects;
 	int _gmHover, _gmPress;
 	double _overMs;  // when the local game-over was first seen (-1 not yet)

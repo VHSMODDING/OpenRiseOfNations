@@ -1306,6 +1306,12 @@ Action Hud::mouse_up(int x, int y, bool right, const State& s) {
 			}
 		}
 	}
+	if (!right && bar_buttons_.size() > 3 && bar_buttons_[3].contains(x, y)) {
+		a.kind = ActionKind::Option;
+		a.option = kOptDiplo;
+		pressed_slot_ = -1;
+		return a;
+	}
 	if (!right && bar_buttons_.size() > 1 && bar_buttons_[1].contains(x, y)) {
 		a.kind = ActionKind::Option;  // OPTION_TOGGLE_ADVANCED: the "Advanced Menu" extra unit orders (ui-spec 6.4)
 		a.option = kOptToggleAdvanced;

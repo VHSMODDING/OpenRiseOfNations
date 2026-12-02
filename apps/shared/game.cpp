@@ -1824,6 +1824,10 @@ void MapRenderer::handleKey(const KeyEvent& event) {
 		gameMenuKey(event);
 		return;
 	}
+	if (_diploOn) {
+		if (event.keyCode == 53 || event.ch == '\r' || event.ch == 3) _diploOn = false;  // Esc / Enter: close
+		return;
+	}
 	if (event.keyCode == 109 && !_inPopup) {  // F10: the game menu
 		openGameMenu(1);
 		return;
@@ -2525,6 +2529,7 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 	_hud.layout(_uiW, _uiH);
 	if (!hudVisible()) {  // ui_hide (or H): only the script layers
 		if (_sviewOn) _sview.draw(_ui, pres(), scriptEnv());
+		drawDiplo();
 		drawGameMenu();
 		_ui.encode(int(w), int(h));
 		return;
@@ -2537,6 +2542,7 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 	_hud.draw(_ui, _hudState);
 	// MessageWin, AnimNotice, ScreenArrowSpline, the modal windows (docs/ui-port.md "Script UI").
 	if (_sviewOn) _sview.draw(_ui, pres(), scriptEnv());
+	drawDiplo();
 	drawGameMenu();
 	_ui.encode(int(w), int(h));
 }
@@ -2791,6 +2797,9 @@ void MapRenderer::runOption_object_modifiers(int option, int object, uint32_t m)
 			else issueAs_block(me, [&]() -> bool { return _cm.issue_sell(good, fl); });
 			break;
 		}
+		case hud::kOptDiplo:
+			openDiplo();
+			break;
 		case hud::kOptToggleAdvanced:
 			_advancedMenu = !_advancedMenu;
 			prefs::set_int("AdvancedMenu", _advancedMenu ? 1 : 0);
@@ -3100,6 +3109,10 @@ void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t 
 		_gmPress = right ? -1 : gameMenuAt(p);
 		return;
 	}
+	if (_diploOn) {
+		_diploPress = right ? -1 : diploAt(p, nullptr);
+		return;
+	}
 	if (_sviewOn && modalMouse_up(p, false)) return;
 	if (hudVisible() && _hud.captures(int(p.x), int(p.y))) {
 		_hudPress = true;
@@ -3122,6 +3135,7 @@ void MapRenderer::uiMouseDragged_right_delta(Pt p, bool right, Pt d) {
 		_gmHover = gameMenuAt(p);
 		return;
 	}
+	if (_diploOn) return;
 	if (_hudPress) {
 		handleHudAction_modifiers(_hud.mouse_drag(int(p.x), int(p.y), _hudState), 0);
 		return;
@@ -3145,6 +3159,13 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 		const int pressed = _gmPress;
 		_gmPress = -1;
 		if (!right && i >= 0 && i == pressed) gameMenuChoose(i);
+		return;
+	}
+	if (_diploOn) {
+		int who = -1;
+		const int i = diploAt(p, &who), pressed = _diploPress;
+		_diploPress = -1;
+		if (!right && i >= 0 && i == pressed) diploClick(i, who);
 		return;
 	}
 	if (_sviewOn && (_sview.modal()) && modalMouse_up(p, true)) return;
