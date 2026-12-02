@@ -405,7 +405,8 @@ struct Heights {
 // captured (who = new owner, other = old owner, o / o2 = old / new city object, value = new city index, goods = plunder
 // paid to the captor, goods2 = to the victim, n_* = buildings / units handled), 2 leader defeated (who, other = the
 // conqueror or -1, value = defeat type), 3 victory (who, value = victory type), 4 game over, 5 capital lost (who, other =
-// holder), 6 capital recaptured (who), 7 building captured (who = new owner, other = old owner, o / o2).
+// holder), 6 capital recaptured (who), 7 building captured (who = new owner, other = old owner, o / o2), 8 tech gained with
+// notification (Leader::gain_tech param_4: who, value = the type; the front end turns it into MessageWin lines).
 struct GameEvent {
 	int32_t frame = 0, kind = 0, who = -1, other = -1, o = -1, o2 = -1, value = 0;
 	std::array<int32_t, 6> goods{}, goods2{};

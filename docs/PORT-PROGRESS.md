@@ -156,7 +156,9 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 1. **Interface**
    - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7),
      messages de bibliothèque désactivée (`options_disabled`).
-   - Messages et alertes du jeu hors scripts (MessageWin), minuteries.
+   - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
+     joueur, gouvernement) ; restent les ~80 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
+     formées, captures, défaites, sorts, attrition, carburant...), les sons et `do_notice` ; minuteries.
    - Mode HUD réduit (streamlined).
    - Minicarte : couleurs de relation (pref 0x100), filtre d'alpha par onglet.
    - Infobulles sur les objets de la carte, les panneaux et la minicarte ; raccourcis clavier, texte help.xml.
@@ -185,6 +187,13 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Journal
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
+
+- 2026-12-02 : interface, messages du jeu (1re tranche) : `gain_tech` notifié consigne un `GameEvent` kind 8 (journal
+  outil, hors simulation) ; `MapRenderer::techMessage` (d'après `Leader::gain_tech` @006dcb60) : 2295 « research
+  complete » (néon du joueur), 2298 âge d'un autre (rouge), 2299 / 2300 gouvernement ; `View::game_message` (durée
+  standard), `MapRenderer::locStrings` partagé. Appelants de MessageWin listés par Ghidra (`re/jobs/callers_msgwin.txt`).
+  Test : ceaging1, Written Word fini à f201, ligne affichée (capture vérifiée) ; cemicrowars 3000 frames self-check OK ; exe Windows compilé.
+  Non faits : nom complet / « Computer », sons, `do_notice`.
 
 - 2026-12-02 : interface, bibliothèque, vue des techs finales (exe Windows compilé) (« jeopardy ») : `Library.finals / fin[4]` (cellules
   40..43, types 579..582) dans `hud_library` (condition de `update_visibility` @008081e0 : `has_preq(579)`, pas de
