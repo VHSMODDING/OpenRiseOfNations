@@ -171,8 +171,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    réapparition des héros de gouvernement, IA qui lance des sorts.
 4. **Aviation** : projectiles visibles, missiles et nucléaire, IA aérienne, roulis / tangage.
 5. **Sauvegardes / chargement** : faits en format « rejeu » (`apps/shared/savegame.*`). Restent : les scripts qui
-   lisent l'interface (tutoriels : sélection, curseur) ne sont pas rejoués à l'identique ; parties LAN non
-   sauvegardables ; temps de chargement proportionnel à la durée de la partie ; format natif `.rsv` non lu.
+   lisent l'interface (tutoriels : sélection, curseur) ne sont pas rejoués à l'identique ; réponses aux popups de
+   script non rejouées en LAN ; temps de chargement proportionnel à la durée de la partie ; format natif `.rsv` non lu.
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : routes des caravanes (packers), CTW, terraformation, bonus de leader (techs, raretés, merveilles),
    règles CBP.
@@ -332,3 +332,10 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   (OPTION_DIPLO 163), Échap ferme ; option de test `--diplo`. Statut / déclarer envoient DECLARE directement (le
   popup de coût de `Options::do_declare_war` reste à faire), ainsi que la négociation, le chat et les clous décoratifs.
   Capture vérifiée, exe Windows compilé.
+- 2026-12-02 : sauvegardes en LAN : « Save Game » disponible en LAN (setup de l'hôte : sièges et joueurs, commandes
+  de tous les sièges) ; reprise : l'hôte en lobby choisit « Load Game », le nombre de joueurs doit être celui de la
+  sauvegarde ; `Setup.resume` transporte le fichier `.ronsave` entier dans WELCOME (protocole 6, absent des anciens
+  fichiers), les clients le gardent sous `Saves/LAN game.ronsave` et chaque pair rejoue jusqu'à l'image sauvegardée
+  puis relance le lockstep (`Lan::begin`). `savegame::parse / read_file`. `ron-lan-sim` : `--save FILE`,
+  `--load FILE`, ordres de test dérivés de l'image (reprenables). Test : 1200 images d'affilée et 600 + sauvegarde +
+  reprise + 600 donnent le même état (`1ef3529e`), hôte et client synchronisés. Exe Windows compilé.

@@ -2551,7 +2551,6 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 
 std::vector<std::string> MapRenderer::gameMenuItems() {
 	if (_gameMenu == 2) return {"Return to Main Menu", "Keep Watching", "Quit"};
-	if (g_lan) return {"Resume Game", "Return to Main Menu", "Quit"};
 	return {"Resume Game", "Save Game", "Return to Main Menu", "Quit"};
 }
 
@@ -3752,12 +3751,13 @@ void MapRenderer::messageExtras(uint32_t color, const scriptview::Env& env, cons
 }
 
 bool MapRenderer::saveGame(const std::string& path, std::string* error) {
-	if (!_game || g_lan) {
-		if (error) *error = g_lan ? "LAN games cannot be saved" : "no game";
+	if (!_game) {
+		if (error) *error = "no game";
 		return false;
 	}
 	savegame::Save s;
-	s.setup = g_setup;
+	s.setup = g_lan ? g_lan->setup() : g_setup;  // LAN: the seats and players as the host sent them
+	s.setup.resume.clear();
 	s.setup.scenario = _scenarioArg;
 	s.setup.seed = _simSeed;
 	s.setup.difficulty = g_difficulty;
@@ -3784,7 +3784,7 @@ bool MapRenderer::resumeFrom(const savegame::Save& s, std::string* error) {
 		if (error) *error = "no game";
 		return false;
 	}
-	_game->local_play = s.local_play;
+	if (!g_lan) _game->local_play = s.local_play;  // LAN: the seat this peer was given
 	_replayPopups = s.popups, _replayPopupNext = 0;
 	_replaying = true;
 	size_t k = 0;
@@ -3799,6 +3799,10 @@ bool MapRenderer::resumeFrom(const savegame::Save& s, std::string* error) {
 	}
 	run_cmds();
 	_replaying = false;
+	if (g_lan) {  // the lockstep starts again at the saved frame on every peer
+		g_lan->begin(_game->frame);
+		_netSent = _game->frame - 1;
+	}
 	_gameEventsSeen = _game->events.size();
 	if (const ron::sim::ScriptPresentation* p = pres()) _sview.skip_events(*p);
 	_curView = ron::sim::make_view(*_game);

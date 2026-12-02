@@ -35,6 +35,9 @@ struct Save {
 std::string folder();
 bool write(const std::string& path, const Save& s, std::string* error);
 bool read(const std::string& path, Save& s, std::string* error);
+// The same from the file's bytes (a LAN host sends them in Setup.resume).
+bool parse(const std::vector<uint8_t>& bytes, Save& s, std::string* error);
+bool read_file(const std::string& path, std::vector<uint8_t>& bytes);
 
 struct Entry {
 	std::string path, title, detail;

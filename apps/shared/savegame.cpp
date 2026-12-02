@@ -84,7 +84,9 @@ bool write(const std::string& path, const Save& s, std::string* error) {
 	w.u32(kVersion);
 	w.str(s.title);
 	std::vector<uint8_t> setup;
-	ron::net::encode_setup(s.setup, setup);
+	ron::net::Setup st = s.setup;
+	st.resume.clear();
+	ron::net::encode_setup(st, setup);
 	w.bytes(setup);
 	w.i32(s.local_play);
 	w.i32(s.frame);
@@ -114,13 +116,23 @@ bool write(const std::string& path, const Save& s, std::string* error) {
 	return true;
 }
 
-bool read(const std::string& path, Save& s, std::string* error) {
+bool read_file(const std::string& path, std::vector<uint8_t>& bytes) {
 	std::ifstream f(path, std::ios::binary);
-	if (!f) {
+	if (!f) return false;
+	bytes.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+	return true;
+}
+
+bool read(const std::string& path, Save& s, std::string* error) {
+	std::vector<uint8_t> b;
+	if (!read_file(path, b)) {
 		if (error) *error = "cannot open " + path;
 		return false;
 	}
-	const std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	return parse(b, s, error);
+}
+
+bool parse(const std::vector<uint8_t>& b, Save& s, std::string* error) {
 	if (b.size() < 12 || std::memcmp(b.data(), kMagic, 8) != 0) {
 		if (error) *error = "not a saved game";
 		return false;

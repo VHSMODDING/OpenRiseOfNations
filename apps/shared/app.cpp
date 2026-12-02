@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <random>
 
 #include "assets/mods.hpp"
@@ -419,6 +420,13 @@ float App::uiScale() {
 }
 
 void App::frontEndLoad(const std::string& path) {
+	if (g_lan && g_lan->is_host() && !g_lan->setup_received()) {  // hosting: resume the save with the LAN players
+		g_setup = ron::net::Setup();
+		lobbyLoad_ = path;
+		lanState_ = Lan::Lobby;
+		menu_->openDialog(lobbyText(), {"Start", "Cancel"}, [this](int b, const std::string&) { lobbyChoice(b); });
+		return;
+	}
 	g_lan.reset();
 	startGame({}, -1, 0, path);  // makeGame takes the scenario, seed, difficulty and setup from the save
 }
@@ -562,6 +570,7 @@ void App::frontEndMultiplayer() {
 void App::frontEndPlay(const std::string& scenario, int difficulty) {
 	g_setup = ron::net::Setup();
 	if (g_lan && g_lan->is_host() && !g_lan->setup_received()) {
+		lobbyLoad_.clear();
 		lobbyScenario_ = scenario;
 		lobbyDifficulty_ = difficulty;
 		lanState_ = Lan::Lobby;
@@ -595,12 +604,44 @@ std::string App::lobbyText() const {
 void App::lobbyChoice(int b) {
 	lanState_ = Lan::None;
 	if (b != 0 || !g_lan) {
+		lobbyLoad_.clear();
 		g_lan.reset();
 		return;
 	}
 	const std::string scenario = lobbyScenario_;
 	const int difficulty = lobbyDifficulty_;
 	const int peers = g_lan->clients() + 1;
+	if (!lobbyLoad_.empty()) {
+		// A saved game: as many players as when it was saved; every peer gets the file and replays it.
+		const std::string path = lobbyLoad_;
+		lobbyLoad_.clear();
+		if (peers == 1) {  // nobody joined: a normal load
+			g_lan.reset();
+			startGame({}, -1, 0, path);
+			return;
+		}
+		std::vector<uint8_t> bytes;
+		savegame::Save save;
+		std::string err;
+		if (!savegame::read_file(path, bytes) || !savegame::parse(bytes, save, &err)) {
+			g_lan.reset();
+			menu_->showError("Could not load the saved game: " + (err.empty() ? path : err));
+			return;
+		}
+		int need = 1;
+		for (const ron::net::Setup::Player& pl : save.setup.players) need = std::max(need, pl.peer + 1);
+		if (need != peers) {
+			g_lan.reset();
+			menu_->showError(strf("This game was saved with %d players; %d are connected.", need, peers));
+			return;
+		}
+		ron::net::Setup s = save.setup;
+		s.seats.assign(size_t(peers), -1);
+		s.resume = std::move(bytes);
+		g_lan->start(s);
+		startGame({}, -1, 0, path);
+		return;
+	}
 	if (peers == 1) {
 		g_lan.reset();
 		frontEndPlay(scenario, difficulty);  // nobody joined: a normal game
@@ -672,6 +713,14 @@ void App::lanTick() {
 			lanState_ = Lan::None;
 			menu_->closeDialog();
 			const ron::net::Setup s = g_lan->setup();
+			if (!s.resume.empty()) {  // the host resumes a save: keep a copy and load it
+				const std::string path = savegame::folder() + "/LAN game.ronsave";
+				std::ofstream f(path, std::ios::binary | std::ios::trunc);
+				f.write(reinterpret_cast<const char*>(s.resume.data()), std::streamsize(s.resume.size()));
+				f.close();
+				startGame({}, -1, 0, path);
+				return;
+			}
 			startGame(s.scenario, s.difficulty, s.seed);
 		} else if (g_lan->failed()) {
 			menu_->setDialogText(g_lan->error());
