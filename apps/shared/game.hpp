@@ -269,7 +269,8 @@ public:
 	void drawDiplo();
 	bool diploRowShown(int who);
 	int diploAt(Pt p, int* who);
-	void diploClick(int id, int who);
+	void diploClick(int id, int who, uint32_t mods = 0);
+	void drawDiploNeg(const ron::XmlElement& w, int x0, int y0);
 	void startPlacement(int type);
 	void previewPlacementAtWorldX_y(float x, float y);
 	void encodeFootprint(rg::Encoder& enc);
@@ -536,6 +537,8 @@ private:
 	int _gameMenu;
 	bool _diploOn = false, _diploPending = false;
 	int _diploPress = -1;
+	int _diploWhom = -1;
+	bool _diploReject = false;  // IFaceDiploNeg::reject_concept != 0: clear answers their proposal  // the negotiation window's leader (IFaceDiploNeg::whom), -1 the player list
 	struct DiploHit {
 		ron::IfaceRect rect;
 		int id, who;

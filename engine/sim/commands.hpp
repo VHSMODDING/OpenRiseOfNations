@@ -33,7 +33,7 @@ enum class Verb : uint8_t {
 	Spell = 23, StopSpell = 29,
 	// economy (docs/economy-spec.md section 11)
 	Trade = 17, CityGather = 18, Gather = 19, Treaty = 37, Declare = 38, ClearTributes = 39, ClearAll = 40, Accept = 41, Reject = 42, Tribute = 43,
-	DemandTribute = 44, Buy = 46, Sell = 47, LeaderOptions = 73
+	DemandTribute = 44, ProposeAttack = 45, Buy = 46, Sell = 47, LeaderOptions = 73
 };
 
 // One decoded command (the package payload of one verb).
@@ -157,6 +157,8 @@ public:
 	// TREATY / DECLARE (13): i32 who, whom, treaty (in `good`): propose a treaty, declare war. CLEAR_ALL (9): who, whom.
 	bool issue_treaty(int32_t whom, int32_t treaty, bool declare);
 	bool issue_clear_all(int32_t whom);
+	// PROPOSE_ATTACK (17): i32 who, whom, whose (in `good`), onoff (in `amount`): a mutual attack on leader `whose`.
+	bool issue_propose_attack(int32_t whom, int32_t whose, int32_t onoff);
 	bool issue_respond(int32_t whom, bool accept);
 	// LEADER_OPTIONS: the auto-gather delay (peasants 0..5), the caravan delay and the building option.
 	bool issue_leader_options(int32_t peasants, int32_t peasants_wait, int32_t buildings, uint32_t flags);
