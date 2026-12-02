@@ -96,6 +96,22 @@ void MapRenderer::drawDiplo() {
 		_diploPending = false;
 		openDiplo();
 		if (const char* t = std::getenv("RON_DIPLO_WHOM")) _diploWhom = std::atoi(t);  // test: open the negotiation
+		// test (snapshots only, outside the command stream): RON_DIPLO_DEAL=GOOD:N,... puts N of GOOD on the table
+		// (N < 0 a demand), T:n the treaty, A:who a joint attack, Y / Z our / their agree flag.
+		if (const char* t = std::getenv("RON_DIPLO_DEAL"); t && _diploWhom >= 0 && _diploWhom < 8) {
+			const int me = localPlayer();
+			auto& d = _game->leaders[size_t(me)].dip[size_t(_diploWhom)];
+			for (const char* c = t; *c;) {
+				int a = 0, n = 0;
+				if (*c == 'T' && std::sscanf(c, "T:%d", &n) == 1) d.treaty = n;
+				else if (*c == 'A' && std::sscanf(c, "A:%d", &n) == 1 && n >= 0 && n < 8) d.attacks[size_t(n)] = 1;
+				else if (*c == 'Y') d.agree = 1;
+				else if (*c == 'Z') _game->leaders[size_t(_diploWhom)].dip[size_t(me)].agree = 1;
+				else if (std::sscanf(c, "%d:%d", &a, &n) == 2 && a >= 0 && a < 6) d.offers[size_t(a)] = n;
+				while (*c && *c != ',') c++;
+				if (*c == ',') c++;
+			}
+		}
 	}
 	if (!_diploOn || !_layout || !_game) return;
 	const int W = 800, H = 675;
@@ -390,21 +406,22 @@ void MapRenderer::drawDiploNeg(const ron::XmlElement& w, int x0, int y0) {
 	_ui.next_layer();
 	// Goods rows: demand button, the good with our stock and the amount on the table, offer button.
 	static const int kGoods[5] = {0, 1, 2, 4, 5};  // food, timber, wealth, metal, oil (knowledge is not traded)
-	static const char* const kGoodNames[6] = {"Food", "Timber", "Wealth", "Knowledge", "Metal", "Oil"};
+	// draw_current_resources @00802e10: the goods both leaders can have (type_avail; the list stops at the first one
+	// that is not), and our stock less what we offer while our side has not agreed.
 	for (int k = 0; k < 5; k++) {
 		const int good = kGoods[k];
+		if (!ron::sim::type_avail(*_game, me, good, 1) || !ron::sim::type_avail(*_game, whom, good, 1)) break;
 		const ron::IfaceRect rd = R("BUTTON", "demand", k), ro = R("BUTTON", "offer", k), rr = R("IFACERECT", "resource", k);
+		const int32_t on = d.offers[size_t(good)];
+		int32_t stock = M.bucket[size_t(good)];
+		if (d.agree != 1) stock = std::max<int32_t>(0, stock - std::max<int32_t>(0, on));
 		button(rd, 200 + k, "Demand", true);
 		_diploHits.back().who = good;
-		button(ro, 210 + k, "Offer", M.bucket[size_t(good)] > 0);
+		button(ro, 210 + k, "Offer", stock > 0);
 		if (_diploHits.back().id == 210 + k) _diploHits.back().who = good;
 		const ron::IfacePiece icon = ron::iface_find_piece(w, "resource", good);
-		_ui.add(icon, float(rr.l + 2), float(rr.t), float(icon.width), float(icon.height));
-		const int32_t on = d.offers[size_t(good)];
-		std::string t = std::to_string(M.bucket[size_t(good)]);
-		if (on > 0) t += "  (give " + std::to_string(on) + ")";
-		else if (on < 0) t += "  (ask " + std::to_string(-on) + ")";
-		_ui.text(f12, t, float(rr.l + 26), float(rr.t + 2), on > 0 ? rg::argb(255, 255, 255, 0) : on < 0 ? rg::argb(255, 255, 128, 0) : kWhite, kBlack);
+		_ui.add(icon, float(rr.l + 1), float(rr.t + 1), float(icon.width), float(icon.height));
+		_ui.write_digits(std::to_string(stock), float(rr.l + 1 + icon.width + 9), float(rr.t + 1 + (rr.h() - 2 - _ui.digits_height(0)) / 2), kWhite, 0);
 	}
 	_ui.next_layer();
 	// Proposals: peace / alliance check boxes, status (declare war) button.
@@ -438,30 +455,82 @@ void MapRenderer::drawDiploNeg(const ron::XmlElement& w, int x0, int y0) {
 		        float(rs.w()), float(rs.h()), war ? kGrey : kWhite);
 		if (!war) _diploHits.push_back({rs, 240, -1});
 	}
-	// The deal summary.
+	// The deal summary: IFaceDiploNeg::draw_summary @00801e30. Font 12, grey (188,188,188) without shadow; a heading
+	// centred one line below the rect's top, a blank line, one line per good on the table (knowledge skipped) with the
+	// giver's corruption, one per joint attack, then the footer at max(bottom - 2 lines, after the list). Headings
+	// and footers in state 1 / 2 blink between RED / GREEN and WHITE every 8 graphic ticks (click_stamp is never set:
+	// update_click_stamp @00803520 is empty).
 	{
 		const ron::IfaceRect r = R("IFACERECT", "summary");
-		int y = r.t + 6;
-		auto line = [&](const std::string& t, uint32_t c) {
-			_ui.text(f12, t, float(r.l + 8), float(y), c, kBlack);
-			y += 18;
-		};
-		line("Summary", kWhite);
-		std::string give, ask;
+		const auto* fm = _ui.font_metrics(f12);
+		const int lh = fm && fm->line_height > 0 ? fm->line_height : 14;
+		bool gives = false, demands = false, attacks = false;
 		for (int k = 0; k < 6; k++) {
-			const int32_t v = d.offers[size_t(k)];
-			if (v > 0) give += (give.empty() ? "" : ", ") + std::to_string(v) + " " + kGoodNames[k];
-			if (v < 0) ask += (ask.empty() ? "" : ", ") + std::to_string(-v) + " " + kGoodNames[k];
+			if (k == 3) continue;
+			gives |= d.offers[size_t(k)] > 0, demands |= d.offers[size_t(k)] < 0;
 		}
-		if (!give.empty()) line(M.name + " gives " + give, rg::argb(255, 255, 255, 0));
-		if (!ask.empty()) line(T.name + " gives " + ask, rg::argb(255, 255, 128, 0));
-		if (d.treaty == 1) line("Peace treaty", kWhite);
-		if (d.treaty == 2) line("Alliance", kWhite);
-		for (int k = 0; k < 8; k++) {
-			if (d.attacks[size_t(k)] != 0) line("Joint attack on " + _game->leaders[size_t(k)].name, kWhite);
+		for (int k = 0; k < 8; k++) attacks |= d.attacks[size_t(k)] != 0;
+		const bool goods = gives || demands;
+		const bool mine = d.agree == 1, their = theirs.agree == 1;
+		uint32_t head = 0, foot = 0;
+		int state = 0;  // local_18: 0 grey, 1 red, 2 green
+		if (!goods && !attacks && d.treaty == -1) {
+			head = 0x8b4c;  // - NO PROPOSAL -
+		} else if (!gives && demands && !attacks && d.treaty == -1) {
+			if (!mine) head = 0x8bb0, foot = 0x8bc4;            // You are DEMANDING TRIBUTE
+			else head = 0x8bd8, foot = 0x8bec, state = 2;       // You have DEMANDED TRIBUTE / AWAITING RESPONSE
+		} else if (gives && !demands && !attacks && d.treaty == -1) {
+			if (!their) head = 0x8b60, foot = 0x8b74;           // You are OFFERING A GIFT
+			else head = 0x8b88, foot = 0x8b9c, state = 1;       // THEY have demanded TRIBUTE
+		} else if (!mine && !their) {
+			head = d.treaty == 1 ? 0x8c00 : d.treaty == 2 ? 0x8c14 : 0x8c28, foot = 0x8c3c;
+		} else if (!mine) {
+			head = d.treaty == -1 ? 0x8c78 : d.treaty == 1 ? 0x8c50 : 0x8c64, foot = 0x8c8c, state = 1;
+		} else if (!their) {
+			head = d.treaty == -1 ? 0x8cc8 : d.treaty == 1 ? 0x8ca0 : 0x8cb4, foot = 0x8bec, state = 2;
 		}
-		if (d.agree == 1) line(M.name + " has proposed this deal.", rg::argb(255, 160, 255, 160));
-		if (theirs.agree == 1) line(T.name + " has proposed this deal.", rg::argb(255, 160, 255, 160));
+		const uint32_t kGreyText = rg::argb(255, 188, 188, 188);
+		const uint32_t blink = state == 0 ? kGreyText
+		                       : (_hudState.graphic_tick & 8) ? kWhite
+		                       : state == 2              ? rg::argb(255, 0, 255, 0)
+		                                                 : rg::argb(255, 255, 0, 0);
+		auto centred = [&](const std::string& t, int y, uint32_t c) {
+			_ui.text(f12, t, float(r.l + (r.w() - _ui.text_width(f12, t)) / 2), float(y), c);
+		};
+		auto subst = [](std::string t, const char* key, const std::string& v) {
+			for (size_t k = t.find(key); k != std::string::npos; k = t.find(key, k + v.size())) t.replace(k, std::strlen(key), v);
+			return t;
+		};
+		// LeaderData::scale_tribute's percentage on the giver, shown as corruption 100 - clamp(p, 1, 100).
+		auto corruption = [&](int giver) {
+			auto K = [&](const char* n) {
+				const int off = ron::sim::constant_offset(n);
+				return off < 0 ? -1 : _game->rules->constants.at(uint32_t(off));
+			};
+			const int32_t p = _game->leaders[size_t(giver)].epoch[2] * K("commerce_tribute") + K("base_tribute");
+			return 100 - std::clamp<int32_t>(p, 1, 100);
+		};
+		int y = r.t + lh;
+		if (head) centred(loc.translated_at_offset(head), y, blink);
+		y += 2 * lh;
+		if (goods) {
+			for (int k = 0; k < 6; k++) {
+				const int32_t v = d.offers[size_t(k)];
+				if (k == 3 || v == 0) continue;
+				std::string t = loc.translated_at_offset(v > 0 ? 0x8d18 : 0x8d68);
+				t = subst(t, "$GOODNAME0", typeName(k));
+				t = subst(t, "$NUMBER0", std::to_string(v > 0 ? v : -v));
+				t = subst(t, "$NUMBER1", std::to_string(corruption(v > 0 ? me : whom)));
+				centred(t, y, kGreyText);
+				y += lh;
+			}
+		}
+		for (int k = 0; attacks && k < 8; k++) {
+			if (!d.attacks[size_t(k)]) continue;
+			centred(subst(loc.translated_at_offset(0x8d7c), "$EMPERORPANTSPANTS0", _game->leaders[size_t(k)].name), y, kGreyText);
+			y += lh;
+		}
+		if (foot) centred(loc.translated_at_offset(foot), std::max(r.b - 2 * lh, y + lh), blink);
 	}
 	_ui.next_layer();
 	// Accept / clear captions (update_visibility).

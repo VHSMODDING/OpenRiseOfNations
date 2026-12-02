@@ -149,6 +149,10 @@ struct State {
 	Resources res;
 	MiniLib minilib;
 	Library library;
+	// options_disabled @00817990 / @00806b50 for the selection (0 none, 1 assimilating, 2 / 3 stranded, 4 neutralised,
+	// 5 needs a city) and its message: the card (or the library, which then draws as an empty card) shows only it.
+	int disabled = 0;
+	std::string disabled_msg;
 	std::string caption;  // nation name and age
 	int frame = 0;        // simulation frame (the clock: 900 frames per minute... 15 per second)
 	bool paused = false;

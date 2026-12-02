@@ -1228,7 +1228,7 @@ int Hud::card_slot_at(int x, int y) const {
 // IFaceOptions::on_redraw @00815a50 and the option buttons (IFaceButton::on_redraw).
 void Hud::draw_options(UiRenderer& ui, const State& s) {
 	if (s.selection.empty()) return;
-	if (s.library.shown && lib_el_) {
+	if (s.library.shown && lib_el_ && !s.disabled) {
 		draw_library(ui, s);
 		return;
 	}
@@ -1302,6 +1302,38 @@ void Hud::draw_options(UiRenderer& ui, const State& s) {
 			const float uv[8] = {0, 0, float(t->w), 0, float(t->w), float(t->h), 0, float(t->h)};
 			ui.add_quad(s.highlight_tex, xy, uv, kWhite, UiType::Alpha);
 			ui.next_layer();
+		}
+	}
+	if (s.disabled && !s.disabled_msg.empty()) {
+		// on_redraw: the message in font 18, WHITE with a BLACK shadow, wrapped to the rect inset by 10 and centred
+		// vertically (Buffer::wrap_height / wrap_cent); the rect ends at row 2's bottom (row 3 keeps the buttons).
+		IfaceRect r{opt_win_.l + 10, opt_win_.r - 10, opt_win_.t + 10, card_[0][2].b - 10};
+		const int f = ui.font(18);
+		if (f >= 0) {
+			std::vector<std::string> lines;
+			std::string line, word;
+			auto flush_word = [&]() {
+				if (word.empty()) return;
+				const std::string cand = line.empty() ? word : line + " " + word;
+				if (!line.empty() && ui.text_width(f, cand) > r.w()) lines.push_back(line), line = word;
+				else line = cand;
+				word.clear();
+			};
+			for (char c : s.disabled_msg) {
+				if (c == ' ') flush_word();
+				else if (c == '\n') flush_word(), lines.push_back(line), line.clear();
+				else word += c;
+			}
+			flush_word();
+			if (!line.empty()) lines.push_back(line);
+			const auto* m = ui.font_metrics(f);
+			const int lh = m && m->line_height > 0 ? m->line_height : 18;
+			int y = r.t + (r.h() - lh * int(lines.size())) / 2;
+			ui.next_layer();
+			for (const std::string& l : lines) {
+				ui.text_centered(f, l, IfaceRect{r.l, r.r, y, y + lh}, 0xFFFFFFFF, 0xFF000000);
+				y += lh;
+			}
 		}
 	}
 }

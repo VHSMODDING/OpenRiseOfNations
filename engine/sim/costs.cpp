@@ -651,6 +651,29 @@ bool is_unassimilated(const Game& g, const Build& b) {
 	return (b.flags & objflag::kCity) || !(b.ptype->build_flags & 0x10);
 }
 
+int build_options_disabled(const Game& g, const Build& b, int32_t* frames_left) {
+	if (frames_left) *frames_left = -1;
+	if (b.who < 0 || b.who >= 8) return 0;
+	const auto& cl = g.cities[size_t(b.who)];
+	const City* C = b.city >= 0 && size_t(b.city) < cl.size() ? &cl[size_t(b.city)] : nullptr;
+	int code = 0;
+	if (type_is(*b.ptype, ptype::kVillage)) {
+		if (C && C->race != b.who) code = 1;
+	} else if (!(b.ptype->build_flags & 0x10)) {
+		if (is_unassimilated(g, b)) code = 1;
+		else if (b.city < 0 && !g.scenario_mode) code = 5;
+	}
+	if (code == 1 && C && (b.flags & objflag::kCity) && frames_left) {
+		// Build::process: elapsed frames scaled by the turk / reassimilation bonuses reach assimilation_timer.
+		int32_t scale = 100;
+		if (tb(g, b.who, 8)) scale = scale * (K("turk_assimilate") + 100) / 100;
+		if (b.who == C->founder) scale = scale * (K("reassimilation") + 100) / 100;
+		const int32_t need = scale > 0 ? (K("assimilation_timer") * 100 + scale - 1) / scale : 0;
+		*frames_left = std::max<int32_t>(0, need - (g.frame - C->assimilation_timer));
+	}
+	return code;
+}
+
 int32_t train_time(const Game& g, int32_t o, int32_t who, int32_t t) {
 	const Type& ty = g.type(t);
 	const Leader& l = LD(g, who);

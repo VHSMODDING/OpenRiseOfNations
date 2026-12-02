@@ -156,9 +156,9 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Reste à faire (par priorité)
 
 1. **Interface**
-   - Bibliothèque : sous-couches d'âges (parties qui ne vont pas de 0 à 7) **en cours, ne compilait pas : deux fautes
-     corrigées le 2026-12-02 (`hud_library` : `_game` -> `g`, `hud.cpp` : `p.x` -> `p.left`), à relire et vérifier**,
-     messages de bibliothèque désactivée (`options_disabled`).
+   - Bibliothèque : faite (sous-couches d'âges et messages « désactivée » vérifiés le 2026-12-02). Restent les codes
+     2 à 4 d'`options_disabled` (unités isolées en territoire contesté / ennemi, neutralisées : état d'unité vslot 0x60
+     non porté) et la vérification que les techs au-delà de l'âge de fin sont bien cachées.
    - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
      joueur, gouvernement), les captures de villes, les défaites et les alertes d'attaque (2684..2691) ; rencontres, diplomatie (tiers et coéquipiers), ruines, attrition, carburant, assimilation, croissance des villes et
      caravanes faites (2026-12-02) ; restent les ~65 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
@@ -170,8 +170,9 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
      niveaux de verbosité. Raccourcis : table par
      défaut faite (2026-12-02) ; restent la personnalisation (playerprofile.xml), chat, ping, messages, statistiques,
      CYCLE_PATRIOT, OPTION_LEFT / RIGHT, QUEUE, rotation des bâtiments.
-   - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp) ; restent le chat (popup de guerre fait le
-     2026-12-02), le résumé détaillé (draw_summary) et les ressources réellement échangeables. Statistiques, chat.
+   - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp), résumé (draw_summary) et biens
+     échangeables (draw_current_resources) faits le 2026-12-02 ; restent le chat, le verrou des équipes
+     (team_style de draw_current_resources et 0xe740) et l'art des en-têtes. Statistiques.
 2. **Carte de commandes** : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
    simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
    (2026-12-02 ; reste son bonus de vitesse, lié au terme de niveau de leader encore en TODO dans `update_speed`). Chaînes uber vérifiées. Restent l'ajout de points de patrouille (QUEUE_LAST), tir au sol des avions
@@ -199,6 +200,27 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Ghidra : `re/tools/ghidra-run.sh DecompileFunctions.java re/jobs/<args>.txt`.
 
 ## Journal
+- 2026-12-02 : diplomatie, négociation : résumé d'après `IFaceDiploNeg::draw_summary` @00801e30 (en-tête selon
+  l'état : rien / don / exigence / proposition, entrante ou envoyée, chaînes 0x8b4c..0x8cc8 ; une ligne par bien
+  hors connaissance « You give them / They give you N bien (Corruption: P%) », P = 100 − clamp(epoch[2] ×
+  commerce_tribute + base_tribute, 1, 100) du donneur ; « Everyone declare war on X » par attaque commune ; pied en
+  bas ; états 1 / 2 clignotants rouge / vert ↔ blanc toutes les 8 graphic ticks ; police 12 gris 188). Biens d'après
+  `draw_current_resources` @00802e10 : lignes arrêtées au premier bien non disponible aux deux (type_avail), stock
+  moins notre offre tant que nous n'avons pas accepté, chiffres bitmap. `update_click_stamp` @00803520 est vide (pas
+  de flash au clic). Test : `RON_DIPLO_DEAL=0:100,1:-200,T:1,Z` (offres / traité / accords posés directement, test
+  seulement) avec `RON_DIPLO_WHOM=1 --diplo` : capture vérifiée (« Incoming PEACE Proposal » en rouge, deux lignes à
+  49 %, nourriture 300 → 200, ACCEPT / REJECT ; métal et pétrole masqués à l'âge 1). Non fait : verrou de
+  team_style, exe Windows.
+- 2026-12-02 : bibliothèque terminée. `draw_button_underlays` @00806960 relu : conforme (bande décalée selon le type
+  d'âge, −4 px aux extrémités). Messages `options_disabled` (@00817990 carte, @00806b50 bibliothèque), partie
+  bâtiments : `sim::build_options_disabled` (`costs.cpp`) : 1 « Captured! Assimilating » (+ m:ss restant pour une
+  ville, d'après Build::process), 5 « Needs Nearby City » (hors `scenario_mode`) ; `State.disabled / disabled_msg`,
+  la bibliothèque s'affiche alors en carte vide, message en police 18 blanc ombré noir centré sur les rangées 0-2,
+  seuls EJECT_ALL / ALARM / ALL_CLEAR / BACK_TO_WORK / GATHER / DISBAND restent, rangée 3. Outils de test de l'appli :
+  `--spawn-build WHO@TYPE@X,Y` (bâtiment fini, affiche son o) et `--end-tech N`. Captures : bibliothèque hors ville
+  (carte aléatoire AFRICA et ceaging1) → « Needs Nearby City » + bouton Dissoudre ; bibliothèque dans la ville de
+  ceaging1 avec `--end-tech 5` → âges II-VI éclairés, VII-VIII sombres. Format exact de `say_short_timer` supposé
+  (m:ss), non vérifié en image. Exe Windows non recompilé.
 - 2026-12-02 : bibliothèque, `draw_button_underlays` (@00806960, `re/decomp/library2`) : si la partie ne couvre pas
   les 8 âges (starting_technology ≠ 0 ou ending_technology ≠ 7), `hud::Library::partial_span` fait dessiner sous chaque
   bouton d'âge visible sa bande 46×39 de `age_underlay` (décalée de 47 px par âge, à rect − (5, 1), −4 px à gauche du

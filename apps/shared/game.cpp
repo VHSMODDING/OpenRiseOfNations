@@ -294,6 +294,18 @@ void MapRenderer::testGrantTech(int32_t t) {
 	if (_game) ron::sim::gain_tech(*_game, localPlayer(), t, -1, -1, false, false);
 }
 
+void MapRenderer::testSetEndTech(int32_t n) {
+	if (_game) _game->info.ending_technology = decltype(_game->info.ending_technology)(n);
+}
+
+int32_t MapRenderer::testSpawnBuild(int32_t who, int32_t type, int32_t x, int32_t y) {
+	// Test only (outside the command stream): Objects::init_build, then a finished Build::activate, as the AI places.
+	if (!_game) return -1;
+	const int32_t o = ron::sim::init_build_site(*_game, who, type, x, y, false, -1);
+	if (o >= 0) ron::sim::build_activate_full(*_game, *_game->build(who, o), false, true, false);
+	return o;
+}
+
 void MapRenderer::testSetStock(int32_t n) {
 	if (_game) _game->leaders[size_t(localPlayer())].bucket.fill(n);
 }
@@ -2580,6 +2592,39 @@ hud::State MapRenderer::makeHudState() {
 		// IFaceMain: a finished own Library replaces the command card with IFaceLibrary.
 		const ron::sim::BuildView* v = buildView_o(me, _selectedBuilds.front().second);
 		if (v && v->type == 435 && v->active) s.library = hud_library(_game.get(), me, _selectedBuilds.front().second);
+	}
+	if (_game && _selectedBuilds.size() == 1) {
+		// options_disabled (building half): the message replaces the card / library; only EJECT_ALL, ALARM, ALL_CLEAR,
+		// BACK_TO_WORK, GATHER and DISBAND stay, forced into row 3.
+		const auto [bw, bo] = _selectedBuilds.front();
+		int32_t left = -1;
+		if (const ron::sim::Build* b = _game->build(bw, bo)) s.disabled = ron::sim::build_options_disabled(*_game, *b, &left);
+		if (s.disabled) {
+			// IFaceOptions strings (IFaceLibrary has its own copies with the same text at 0x9cb8..0x9d08).
+			static const uint32_t kMsg[6] = {0, 0xa0c8, 0xa0a0, 0xa0b4, 0xa08c, 0xa0dc};
+			s.disabled_msg = locStrings().translated_at_offset(kMsg[s.disabled]);
+			if (s.disabled == 1 && left >= 0) {
+				// say_short_timer: m:ss (15 frames per second).
+				const int secs = (left + 14) / 15;
+				s.disabled_msg += strf(" %d:%02d", secs / 60, secs % 60);
+			}
+			std::vector<hud::Option> keep;
+			bool used[5] = {};
+			for (hud::Option o : s.options) {
+				const int k = o.option;
+				if (k != hud::kOptEjectAll && k != hud::kOptAlarm && k != hud::kOptAllClear && k != hud::kOptBackToWork &&
+				    k != hud::kOptGather && k != hud::kOptDisband)
+					continue;
+				int x = o.grid_x >= 0 && o.grid_x < 5 && !used[o.grid_x] ? o.grid_x : -1;
+				for (int i = 0; x < 0 && i < 5; i++)
+					if (!used[i]) x = i;
+				if (x < 0) break;
+				used[x] = true;
+				o.grid_x = x, o.grid_y = 3;
+				keep.push_back(o);
+			}
+			s.options = keep;
+		}
 	}
 	s.object_tip = [this](int x, int y, hud::Tip& tip, int& id) -> bool {
 		// OPTION_MOUSEOVER_OBJECT: name, owner, hit points of the visible unit or building under the mouse.
