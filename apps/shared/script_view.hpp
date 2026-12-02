@@ -55,6 +55,8 @@ public:
 
 	// Consumes the events posted since the last call (ScriptEvent::seq cursor).
 	void consume(const ron::sim::ScriptPresentation& p, const Env& env, const Callbacks& cb);
+	// Marks every event posted so far as seen (a resumed save: the replayed frames' events are not shown).
+	void skip_events(const ron::sim::ScriptPresentation& p) { last_seq_ = p.next_seq - 1; }
 	// Game over from the simulation's event log (victory / defeat of the local leader): the AnimNotice, YOU_WIN /
 	// YOU_LOSE and the game-over line.
 	// A game message (MessageWin::add_message, duration -1 = message_length * 45) from the simulation's event log.

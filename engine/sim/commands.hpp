@@ -171,8 +171,11 @@ public:
 	struct Record {
 		int32_t frame = 0;
 		Command cmd;
+		int32_t play = 0, play_who = 0;  // the seat that issued it (CommandPackage::process arguments)
 	};
 	std::vector<Record> recorded;  // everything executed, with the frame it was recorded at
+	// Executes a recorded command again (save games): as process_turn / execute did, and records it.
+	void replay(Game& g, const Record& r);
 
 private:
 	CommandPackage package_;

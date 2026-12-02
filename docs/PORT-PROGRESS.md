@@ -170,7 +170,9 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 3. **Héros** : leurres, sorts ciblés (espions), STOP_SPELL, auras d'armure / attaque / soins, apparition et
    réapparition des héros de gouvernement, IA qui lance des sorts.
 4. **Aviation** : projectiles visibles, missiles et nucléaire, IA aérienne, roulis / tangage.
-5. **Sauvegardes / chargement** de parties (pas commencé), y compris l'état des scripts.
+5. **Sauvegardes / chargement** : faits en format « rejeu » (`apps/shared/savegame.*`). Restent : les scripts qui
+   lisent l'interface (tutoriels : sélection, curseur) ne sont pas rejoués à l'identique ; parties LAN non
+   sauvegardables ; temps de chargement proportionnel à la durée de la partie ; format natif `.rsv` non lu.
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : routes des caravanes (packers), CTW, terraformation, bonus de leader (techs, raretés, merveilles),
    règles CBP.
@@ -189,6 +191,16 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Journal
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
+
+- 2026-12-02 : sauvegardes : format « rejeu » (`apps/shared/savegame.{hpp,cpp}`, `.ronsave` : Setup, siège local,
+  image, commandes avec image et siège, réponses aux popups de script) rangé dans Application Support /
+  %APPDATA% / ~/.local/share `OpenRiseOfNations/Saves`. `CommandManager::Record` garde le siège, `replay()` ;
+  `net::encode_setup / decode_setup` factorisés (WELCOME du LAN inchangé) ; `MapRenderer::saveGame / resumeFrom`
+  (rejeu image par image sans présentation, puis messages et événements de script ignorés) ; menu en jeu « Save
+  Game » (hors LAN), menu principal « Load Game » (écran de liste `load`), `App::frontEndLoad`, options `--save
+  PATH@F` / `--load FILE`, somme de contrôle affichée. Test : cemicrowars avec 3 déplacements, sauvé à f600 :
+  partie continue et partie rechargée identiques à f1200 (`83315c30`) ; captures du menu principal (7 boutons) et de
+  l'écran Load Game vérifiées. Exe Windows compilé.
 
 - 2026-12-02 : interface, pings et sons des messages du jeu : `View::add_event` (ping minicarte dans la couleur du
   message, 180 ticks supposés, ANNOUNCE_CIRCLE ; jusqu'à 200, sans effacer les autres) et `View::play_global`

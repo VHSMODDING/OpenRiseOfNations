@@ -1,9 +1,7 @@
 re/decomp/diplo
-Leader::set_diplo
-Leaders::clear
-Leaders::init
-Leader::init
-LeaderData::is_peace
-Leader::treaty_on
-Leader::ally_diplo
-Leader::diplomacy$
+CommandPackage::process_treaty
+CommandPackage::process_declare
+CommandPackage::process_clear_all
+CommandManager::issue_treaty
+CommandManager::issue_declare
+CommandManager::issue_clear_all

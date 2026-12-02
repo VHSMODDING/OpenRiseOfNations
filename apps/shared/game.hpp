@@ -4,6 +4,7 @@
 #pragma once
 
 #include "assets/strings.hpp"
+#include "savegame.hpp"
 #include <functional>
 #include <algorithm>
 #include <array>
@@ -171,6 +172,12 @@ public:
 
 	// Loads the scenario (path relative to the install or absolute). Returns false and sets `error` on failure.
 	bool init(const std::string& dir, const std::string& scenarioPath, bool simulate, uint32_t seed, std::string* error);
+	// Saved games (savegame.hpp): write the game's start, commands and popup answers; and, right after init with the
+	// save's Setup, execute them again up to the saved frame. false (and `error`) on failure or during a LAN game.
+	bool saveGame(const std::string& path, std::string* error);
+	int simFrame() const { return _game ? _game->frame : 0; }
+	uint32_t stateChecksum() { return _game ? netChecksum() : 0; }
+	bool resumeFrom(const savegame::Save& s, std::string* error);
 	void buildTrees_tileset_files(const ron::Terrain& terrain, const ron::Tileset& ts, const ron::GameFiles& files);
 	rg::TexRef makeTexture(const ron::Image& img);
 	bool placeBuilding_x_y_team(const std::string& name, float x, float y, int team);
@@ -309,6 +316,7 @@ public:
 	void layoutScriptView();
 	void cameraRequest_x_y_zoom(int kind, int x, int y, int zoom);
 	void cameraStep(double dtMs);
+	int runPopupLive(const ron::sim::ScriptEvent& e);
 	int runPopup(const ron::sim::ScriptEvent& e);
 	bool modalMouse_up(Pt p, bool up);
 	void encodeFlags(rg::Encoder& enc);
@@ -503,6 +511,11 @@ private:
 	bool _inPopup;
 	int _popupResult;
 	size_t _gameEventsSeen;
+	std::string _scenarioArg;                       // the scenario path init was given (saves)
+	std::vector<savegame::Save::Popup> _popupLog;   // script popup answers so far (saves)
+	std::vector<savegame::Save::Popup> _replayPopups;  // answers to give back while resuming
+	size_t _replayPopupNext = 0;
+	bool _replaying = false;
 	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
 	const ron::StringTables& locStrings();
 	// Set by techMessage / eventMessage: the SoundGlobal key to play ("" none) and the message's world location
