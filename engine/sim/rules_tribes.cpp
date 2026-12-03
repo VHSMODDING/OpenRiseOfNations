@@ -205,6 +205,8 @@ void load_tribes(Loader& L) {
 		t.build_continent = xml::get_text_num(f.root, u"BUILD_CONTINENT", -1);
 		t.backup_build_continent = xml::get_text_num(f.root, u"BACKUP_BUILD_CONTINENT", -1);
 		t.text_substitute = xml::get_attrib_num(f.root, u"substitute", 0);
+		if (const XNode* cl = xml::child(f.root, u"CITIES", false))
+			for (const XNode* c : xml::children(cl, u"CITY")) t.cities.push_back(trim_right_spaces(xml::text(c)));
 		t.barbarian = 0;
 		t.tribe = i;
 		t.people = i / 3;

@@ -238,7 +238,7 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 	}
 	case Verb::Chat: {
 		GameEvent e;
-		e.frame = g.frame, e.kind = 41, e.who = play_who, e.value = c.num, e.text = c.text;
+		e.frame = g.frame, e.kind = 41, e.who = play_who, e.value = c.num, e.o = c.mask, e.text = c.text;
 		g.events.push_back(e);
 		return;
 	}

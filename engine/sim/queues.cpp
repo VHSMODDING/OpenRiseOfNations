@@ -989,6 +989,7 @@ int32_t build_train(Game& g, Build& b, int32_t t) {
 	}
 	U.unit_masks &= ~umask::kMultimove;
 	carrier_full_wing(g, U);  // Build::train: a new carrier comes with a full wing (sim/air.cpp)
+	if (g.frame > 0) game_notice(g, 23, who, U.type, -1, b.x, b.y);  // "$UNITTYPE0(s) created." + S_CREATED
 	return uo;
 }
 
@@ -1048,7 +1049,25 @@ void build_do_queue(Game& g, Build& b, int32_t slot) {
 		acc = K("accel_construct");
 	} else if (trainable) {
 		acc = K("accel_train");
-		if (check_population(g, who, t)) l.pop_issues++;
+		const uint8_t bit = uint8_t(who >= 0 && who < 8 ? 1u << who : 0u);
+		if (check_population(g, who, t)) {
+			l.pop_issues++;
+			// Build::do_queue @61e410: the first time in the game, "POPULATION LIMIT REACHED!" (+ "Research military
+			// at the library" while the cap is under the game's limit) and S_POP_LIMIT.
+			if (bit && !(g.pop_warned & bit)) {
+				g.pop_warned = uint8_t(g.pop_warned | bit);
+				const CategoryList* pl = g.rules->category_list("pop_limits");
+				const int32_t limit = pl && !pl->items.empty()
+				                          ? pl->items[size_t(std::min<int32_t>(g.info.pop_limit, int32_t(pl->items.size()) - 1))].data[0]
+				                          : 200;
+				game_notice(g, 24, who, 0, l.pop_cap < limit ? 1 : 0, b.x, b.y);
+			}
+		} else if ((g.type(t).unit_flags2 & 8) && get_units(g, who, t, 0) >= get_caravan_limit(g, who, 0)) {
+			if (bit && !(g.caravan_warned & bit)) {
+				g.caravan_warned = uint8_t(g.caravan_warned | bit);
+				game_notice(g, 24, who, 1, 0, b.x, b.y);  // "CARAVAN LIMIT REACHED! Research commerce..."
+			}
+		}
 	} else {
 		acc = K("accel_research");
 	}
@@ -1057,6 +1076,7 @@ void build_do_queue(Game& g, Build& b, int32_t slot) {
 	const int32_t eff = tt == 1 ? 1 : jc;
 	const bool done = eff >= tt;
 	const int32_t nv = std::min(eff + acc, tt);
+	if (jc == 0 && t == ptype::kNuke) game_notice(g, 25, who, t);  // "$CAPTAINKIRK0 is developing NUCLEAR WEAPONS!"
 	if (type_is(*b.ptype, ptype::kLibrary)) {
 		if (slot + 1 < get_building_cities(g, who) && slot + 1 < b.queued) build_do_queue(g, b, slot + 1);
 		if (done) {

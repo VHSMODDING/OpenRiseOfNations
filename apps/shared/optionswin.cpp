@@ -289,7 +289,7 @@ bool OptionsWin::enabled(const Ctl& c) const {
 std::vector<OptionsWin::Choice> OptionsWin::comboChoices(const Ctl& c) const {
 	std::vector<Choice> out;
 	if (c.name == "resolution") {
-		out.push_back({tr("Window"), ""});
+		out.push_back({loc(0x13fc4, "Windowed"), ""});
 		for (const auto& [w, h] : modes_) out.push_back({std::to_string(w) + " x " + std::to_string(h), std::to_string(w) + "x" + std::to_string(h)});
 		const std::string cur = svals_.count("Resolution") ? svals_.at("Resolution") : std::string();
 		if (!cur.empty() && std::none_of(out.begin(), out.end(), [&](const Choice& ch) { return ch.value == cur; })) {
@@ -298,8 +298,8 @@ std::vector<OptionsWin::Choice> OptionsWin::comboChoices(const Ctl& c) const {
 			out.push_back({l, cur});
 		}
 	} else if (c.name == "fullscreen") {
-		out.push_back({tr("Windowed"), "0"});
-		out.push_back({tr("Fullscreen"), "1"});
+		out.push_back({loc(0x13fc4, "Windowed"), "0"});
+		out.push_back({loc(0x13fb0, "Fullscreen"), "1"});
 	} else if (c.name == "language") {
 		for (ron::Language l : langs_) out.push_back({ron::language_name(l), ron::language_code(l)});
 	} else if (c.name == "groups") {
@@ -660,9 +660,9 @@ void OptionsWin::draw(int ui_w, int ui_h) {
 		const ron::XmlElement* e = xml_->find("PLAYERPANE");
 		IfaceRect a, b;
 		if (e && ron::iface_find_rect(*e, "IFACERECT", "profile_title", p.rect.w(), p.rect.h(), a))
-			ui_->text(f14, tr("Profiles"), float(ox_ + p.rect.l + a.l), float(py + p.rect.t + a.t + 8), kGold, kBlack);
+			ui_->text(f14, loc(0xee98, "Profiles"), float(ox_ + p.rect.l + a.l), float(py + p.rect.t + a.t + 8), kGold, kBlack);
 		if (e && ron::iface_find_rect(*e, "IFACERECT", "player_title", p.rect.w(), p.rect.h(), b))
-			ui_->text(f14, tr("Player Names"), float(ox_ + p.rect.l + b.l), float(py + p.rect.t + b.t + 8), kGold, kBlack);
+			ui_->text(f14, loc(0xeeac, "Player Names"), float(ox_ + p.rect.l + b.l), float(py + p.rect.t + b.t + 8), kGold, kBlack);
 	}
 	// Bottom bar: OK / Reset Defaults / Cancel on the large buttons.
 	const IfaceRect BB = bottom_.offset(ox_, oy_ + firstTab_.h() - 2);
