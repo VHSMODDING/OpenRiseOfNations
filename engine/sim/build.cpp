@@ -465,6 +465,7 @@ int32_t init_build_site(Game& g, int32_t who, int32_t type, int32_t x, int32_t y
 	}
 	// ObjectData::can_carry(AIR): buildings holding aircraft. TODO(air): the carry tests of airbases.
 	if (type_is(*b.ptype, ptype::kAirbase)) b.build_masks |= bmask::kHoldsAir | bmask::kRepeatAir;
+	if (type_is(*b.ptype, ptype::kMissileSilo)) b.build_masks |= bmask::kHoldsAir;
 	return o;
 }
 

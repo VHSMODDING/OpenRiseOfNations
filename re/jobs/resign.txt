@@ -1,0 +1,4 @@
+re/decomp/resign
+CommandManager::.*resign.*
+CommandManager::.*leader_options.*
+LeaderOption::synch_with_prefs

@@ -95,6 +95,51 @@ static std::string system_font_path(const std::string& name, const std::string& 
 
 UiFont::~UiFont() { delete static_cast<stbtt_fontinfo*>(stb_); }
 
+// Glyphs the fonts.xml face lacks (the Chinese, Japanese and Korean fonts.xml files still name Georgia: Windows fills
+// the gap by font linking). One shared fallback face per script, loaded on first use from the system fonts.
+namespace {
+struct Fallback {
+	Bytes bytes;
+	stbtt_fontinfo info{};
+	bool ok = false, tried = false;
+};
+bool is_hangul(uint32_t cp) {
+	return (cp >= 0xAC00 && cp <= 0xD7AF) || (cp >= 0x1100 && cp <= 0x11FF) || (cp >= 0x3130 && cp <= 0x318F);
+}
+stbtt_fontinfo* fallback_face(uint32_t cp) {
+	static Fallback fb[2];
+	Fallback& f = fb[is_hangul(cp) ? 1 : 0];
+	if (!f.tried) {
+		f.tried = true;
+		std::vector<std::string> paths;
+#ifdef _WIN32
+		const char* windir = std::getenv("WINDIR");
+		const std::string dir = std::string(windir ? windir : "C:\\Windows") + "\\Fonts\\";
+		if (is_hangul(cp)) paths = {dir + "malgun.ttf", dir + "gulim.ttc"};
+		else paths = {dir + "msjh.ttc", dir + "msyh.ttc", dir + "msgothic.ttc", dir + "simsun.ttc"};
+#else
+		if (is_hangul(cp)) paths = {"/System/Library/Fonts/AppleSDGothicNeo.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"};
+		else paths = {"/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/STHeiti Medium.ttc",
+		              "/System/Library/Fonts/STHeiti Light.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"};
+#endif
+		for (const std::string& p : paths) {
+			if (!file_exists(p)) continue;
+			try {
+				f.bytes = read_file(p);
+			} catch (...) {
+				continue;
+			}
+			const int off = stbtt_GetFontOffsetForIndex(f.bytes.data(), 0);
+			if (off >= 0 && stbtt_InitFont(&f.info, f.bytes.data(), off)) {
+				f.ok = true;
+				break;
+			}
+		}
+	}
+	return f.ok && stbtt_FindGlyphIndex(&f.info, int(cp)) ? &f.info : nullptr;
+}
+}  // namespace
+
 bool UiFont::init(const GameFiles& files, const FontEntry& entry, float scale) {
 	std::string path = entry.file.empty() ? std::string() : files.resolve(entry.file);
 	if (path.empty()) path = system_font_path(entry.name, entry.style);
@@ -119,6 +164,13 @@ bool UiFont::init(const GameFiles& files, const FontEntry& entry, float scale) {
 
 int UiFont::advance(uint32_t cp) const {
 	if (cp < 0x20) return 0;
+	if (cp >= 0x1100 && !face_.glyph_index(cp)) {
+		if (stbtt_fontinfo* fb = fallback_face(cp)) {
+			int adv = 0, lsb = 0;
+			stbtt_GetCodepointHMetrics(fb, int(cp), &adv, &lsb);
+			return int(std::lround(adv * stbtt_ScaleForMappingEmToPixels(fb, float(entry_.size))));
+		}
+	}
 	return ttf_advance(face_, entry_.size, cp) + ((entry_.bits & kFontOutline) ? 1 : 0);
 }
 
@@ -127,7 +179,16 @@ const UiFont::Glyph& UiFont::glyph(uint32_t cp) {
 	if (it != glyphs_.end()) return it->second;
 	Glyph g;
 	auto* info = static_cast<stbtt_fontinfo*>(stb_);
-	const int gi = info && cp >= 0x20 ? stbtt_FindGlyphIndex(info, int(cp)) : 0;
+	int gi = info && cp >= 0x20 ? stbtt_FindGlyphIndex(info, int(cp)) : 0;
+	float sc = stb_scale_;
+	if (!gi && cp >= 0x1100) {
+		if (stbtt_fontinfo* fb = fallback_face(cp)) {
+			info = fb;
+			gi = stbtt_FindGlyphIndex(fb, int(cp));
+			sc = stbtt_ScaleForMappingEmToPixels(fb, float(entry_.size) * scale_);
+		}
+	}
+	const float stb_scale_ = sc;  // the face's scale (the fallback face's for borrowed glyphs)
 	int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 	if (gi) stbtt_GetGlyphBitmapBox(info, gi, stb_scale_, stb_scale_, &x0, &y0, &x1, &y1);
 	if (gi && x1 > x0 && y1 > y0) {
@@ -238,7 +299,7 @@ void UiRenderer::begin(int ui_w, int ui_h, float scale, int font_res_w) {
 	seq_ = 0;
 	const int res_w = font_res_w > 0 ? font_res_w : ui_w;
 	if (fonts_res_width_ != res_w || fonts_scale_ != scale) {
-		const FontsXml fx = load_fonts_xml(*files_, Language::English, res_w);
+		const FontsXml fx = load_fonts_xml(*files_, current_language(), res_w);
 		if (fx.res != fonts_xml_.res || fonts_scale_ != scale || fonts_.empty()) {
 			fonts_xml_ = fx;
 			fonts_.clear();

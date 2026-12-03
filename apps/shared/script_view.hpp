@@ -61,6 +61,9 @@ public:
 	// YOU_LOSE and the game-over line.
 	// A game message (MessageWin::add_message, duration -1 = message_length * 45) from the simulation's event log.
 	void game_message(const std::string& text, uint32_t color, const Env& env, int ticks = -1, bool blink = false);
+	// MessageWin::add_instructions / add_feedback from the console (empty clears the instructions).
+	void set_instructions(const std::string& text) { instructions_ = text; }
+	void set_feedback(const std::string& text, const Env& env) { feedback_ = text, feedback_start_ = env.tick; }
 	// MessageWin::add_event @007e9b70 for a located message: a minimap ping in its colour (ping_times: the
 	// profile default, 180 ticks taken as for script pings) and the ANNOUNCE_CIRCLE; the older pings stay.
 	void add_event(float x, float y, uint32_t color, const Env& env);

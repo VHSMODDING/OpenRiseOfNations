@@ -1277,7 +1277,15 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 			} else if (s.kind == Script::Disband) {
 				cm.issue_disband(*g, s.objs, s.objs.size() > 1);
 			} else if (s.kind == Script::Patrol || s.kind == Script::AttackTo) {
-				if (s.kind == Script::Patrol) cm.issue_patrol(*g, s.objs, s.x, s.y);
+				// Aircraft and their bases patrol with LAUNCH_PATROL (opcode 11), as the interface sends it.
+				bool air = false;
+				for (int32_t o : s.objs) {
+					const Object* ob = g->object(s.who, o);
+					if (ob && ((ob->is_unit && unit_is_plane(*static_cast<const Unit*>(ob))) || (!ob->is_unit && num_aircraft_limit(*g, *ob) > 0)))
+						air = true;
+				}
+				if (s.kind == Script::Patrol && air) cm.issue_launch_patrol(*g, s.objs, s.x, s.y);
+				else if (s.kind == Script::Patrol) cm.issue_patrol(*g, s.objs, s.x, s.y);
 				else cm.issue_move_to(*g, s.objs, s.x, s.y, kQueueNew, -1, false, 0, kAttackTo);
 				if (print) std::printf("  f%-5d %s (%d, %d) by %d:%d%s\n", g->frame, s.kind == Script::Patrol ? "PATROL" : "ATTACK_TO",
 				                       s.x, s.y, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
@@ -1311,6 +1319,7 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 					}
 				}
 				if (print) std::printf("  f%-5d SPAWN %s -> %d:%d at (%d, %d)\n", g->frame, s.type.c_str(), s.who, o, s.x, s.y);
+				if (t >= 0 && t < kBuilds && o >= 0) rr.tracked.push_back({s.who, o, s.x, s.y, s.x, s.y, -1, s.frame, 0, s.x, s.y, 0});
 			} else if (s.kind == Script::SetTransport) {
 				cm.issue_set_transport(*g, s.objs, s.action != 0);
 				if (print) std::printf("  f%-5d SET_TRANSPORT %d by %d:%d%s\n", g->frame, s.action, s.who,
@@ -1427,10 +1436,15 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				const Unit* u = g->unit(t.who, t.o);
 				if (!u) continue;
 				const Order* f0 = u->front();
-				std::printf("  f%-5d %d:%-4d (%6d,%6d) a=%08x order=%d tgt=%d:%d path=%zu anim=%d collide=%d dmg=%d%s\n",
+				std::printf("  f%-5d %d:%-4d (%6d,%6d) a=%08x order=%d tgt=%d:%d path=%zu anim=%d collide=%d dmg=%d%s",
 				            g->frame, t.who, t.o, u->x, u->y, u->angle, int(u->order_type()), f0 ? f0->whom : -1,
 				            f0 ? f0->ox : -1, u->path.size(), u->guys.empty() ? -1 : int(u->guys[0].cur_anim),
 				            int(u->collide), u->damage, !u->alive() ? " DEAD" : u->on_map() ? "" : " inside");
+				if (u->ptype->domain == 2)  // aircraft: height, bank / pitch, fuel used, returning
+					std::printf(" z=%d roll=%.0f pitch=%.0f fuel=%d%s", u->guys.empty() ? u->z : u->guys[0].z,
+					            u->guys.empty() ? 0.0 : double(u->guys[0].roll), u->guys.empty() ? 0.0 : double(u->guys[0].pitch),
+					            int(u->mana_burn), f0 && f0->started && (f0->type == kAirPatrol || f0->type == kStrafe) ? " RTB" : "");
+				std::printf("\n");
 				if (u->alive() && !u->on_map()) {
 					const Unit* c = g->unit(u->inside_up_who, u->inside_up);  // a carrying unit (transport barge)
 					if (c && c->alive())

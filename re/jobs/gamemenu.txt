@@ -1,0 +1,4 @@
+re/decomp/gamemenu
+MainMenu::.*
+MainMenuBase::.*
+GameMenu::.*

@@ -1,5 +1,6 @@
 #define _USE_MATH_DEFINES
 #include "hud.hpp"
+#include "assets/strings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -71,7 +72,7 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 		return false;
 	}
 	// options.xml: one OPTION per OptionIndex, with its command-card icon.
-	const ron::XmlElement doc = ron::parse_xml(files.read_text("Data/options.xml"));
+	const ron::XmlElement doc = ron::parse_xml(ron::read_localised(files, "options.xml", ron::current_language()));
 	ron::for_each_element(doc, "OPTION", [&](const ron::XmlElement& e) {
 		OptionInfo o;
 		o.tex_id = e.get("tex_id");
@@ -84,7 +85,7 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 	});
 	// help.xml: ENTRY name -> STRING, mixed content kept in order (<BULLET/> starts a bulleted line).
 	{
-		const std::string t = files.read_text("Data/help.xml");
+		const std::string t = ron::read_localised(files, "help.xml", ron::current_language());
 		size_t i = 0;
 		while ((i = t.find("<ENTRY name=\"", i)) != std::string::npos) {
 			const size_t n0 = i + 13, n1 = t.find('"', n0);
@@ -329,11 +330,14 @@ void Hud::draw(UiRenderer& ui, const State& s) {
 
 bool Hud::help_key(const std::string& key, Tip& tip) const {
 	bool any = false;
-	for (const std::string& k : {key, key + "MV", key + "NV"}) {
+	// Scene::load_help_key @8bd7f0: the key, then key+LV (verbosity < 2) or key+MV, then key+NV (< 3) or key+V.
+	// Verbosity 0 (Options > Game > Help Message Detail "None") shows no help text.
+	if (verbosity_ <= 0) return false;
+	for (const std::string& k : {key, key + (verbosity_ < 2 ? "LV" : "MV"), key + (verbosity_ < 3 ? "NV" : "V")}) {
 		auto it = help_.find(k);
 		if (it == help_.end()) continue;
 		std::string text = it->second;
-		for (size_t p; (p = text.find("$HOTKEYSTRING")) != std::string::npos;) text.erase(p, 14);
+		for (size_t p; (p = text.find("$HOTKEYSTRING")) != std::string::npos;) text.replace(p, 13, hotkey_);
 		size_t a = 0;
 		while (a <= text.size()) {
 			size_t b = text.find('\n', a);

@@ -119,7 +119,8 @@ int32_t do_patrol(Game& g, Unit& u, Order& o) {
 	} else {
 		unit_set_anim(g, u, kCharDefault, 0, 1);
 	}
-	// TODO(air): a carrier (type 0x15f) with planes inside scrambles them (Group::action_scramble).
+	// A carrier (type 0x15f) with planes inside scrambles them (Group::action_scramble over the carrier alone).
+	if (u.inside_down >= 0 && unit_is(g, u, ptype::kCarrier, true)) action_scramble(g, u);
 	return 0;
 }
 

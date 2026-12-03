@@ -425,6 +425,7 @@ struct GameEvent {
 	int32_t x = -1, y = -1, city = -1;
 	std::array<int32_t, 6> goods{}, goods2{};
 	int32_t n_swapped = 0, n_closed = 0, n_disbanded = 0, n_units = 0;
+	std::string text;  // 41 chat
 };
 
 // ---------------------------------------------------------------- the game

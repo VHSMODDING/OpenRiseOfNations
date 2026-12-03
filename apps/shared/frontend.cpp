@@ -1,10 +1,12 @@
 // The front end shared by the Mac (Metal) and SDL (OpenGL) editions; see frontend.hpp.
 #include "frontend.hpp"
+#include "assets/strings.hpp"
 #include "savegame.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 
@@ -36,27 +38,12 @@ constexpr uint32_t kWhite = 0xFFFFFFFF, kBlack = 0xFF000000;
 const uint32_t kLabel = rgb(212, 212, 212), kSecondary = rgb(189, 205, 216), kButtonShadow = rgb(64, 64, 64);
 
 const char* const kDifficulty[6] = {"Easiest", "Easy", "Moderate", "Tough", "Tougher", "Toughest"};
-struct MainItem {
-	const char* label;
-	const char* help;
-	bool enabled;
-};
-const MainItem kMainItems[7] = {
-    {"Tutorials", "Learn to play, step by step. Start with Tutorial 1.", true},
-    {"Skirmish", "Battle computer opponents on a ready-made map.", true},
-    {"Scenarios", "Chess exercises and the battle maps of the Conquer the World campaigns.", true},
-    {"Multiplayer", "LAN: host a game on a skirmish map, or join a game on your network.", true},
-    {"Mods", "Turn Steam Workshop mods on or off. Every LAN player needs the same mods.", true},
-    {"Load Game", "Resume a game saved from the game menu (Esc during a game).", true},
-    {"Quit", "Leave Rise of Nations and return to the desktop.", true},
-};
-
-const char* const kScreenNames[7] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods", "load"};
+const char* const kScreenNames[9] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods", "load", "options", "credits"};
+constexpr int kOptionsScreen = 7, kCreditsScreen = 8;
 constexpr int kModsScreen = 5;
-constexpr int kNumMain = 7;
 constexpr int kSetupScreen = 4;
 constexpr int kSetupCell = 1000;  // + row * 8 + cell
-const char* const kListTitles[7] = {"Main Menu", "Tutorials", "Skirmish", "Scenarios", "", "", "Load Game"};
+const char* const kListTitles[7] = {"Main Menu", "Learn to Play", "Quick Battle", "Load a Scenario", "", "", "Load Saved Game"};
 const char* const kListNotes[7] = {
     "",
     "Start with Tutorial 1. The tutorials guide you with voice-overs, arrows and objectives.",
@@ -223,7 +210,7 @@ bool FrontEnd::init(const std::string& dir, std::string* error) {
 		std::fprintf(stderr, "menu sounds: %s\n", e.what());
 	}
 	_difficulty = prefs::has(launcher::kDefDifficulty) ? std::clamp(prefs::get_int(launcher::kDefDifficulty), 0, 5) : 2;
-	_help = kMainItems[0].help;
+	loadStrings();
 	_animT = 0;
 	if (const char* a = getenv("RON_MENU_ANIM")) {  // "N,T": animation N at T seconds (snapshot checks)
 		std::sscanf(a, "%d,%lf", &_anim, &_animT);
@@ -232,6 +219,7 @@ bool FrontEnd::init(const std::string& dir, std::string* error) {
 		_animT = 6.0;  // headless renders show the picture after its fade-in; startInteractive restarts it
 	}
 	_mouse = Pt(300, 250);  // a light from the menu side until the mouse moves
+	loadPage("MAINMENU");
 	showScreen(kScreenNames[0]);
 	return true;
 }
@@ -303,10 +291,29 @@ void FrontEnd::showScreen(const std::string& name) {
 		openQuitPopup();
 		return;
 	}
+	if (name == "options") {
+		showOptions();
+		if (const char* p = getenv("RON_OPT_PANE")) prefs::set_int("OptionsPane", std::atoi(p)), showOptions();  // snapshot checks
+		return;
+	}
+	if (name == "solo" || name == "multi" || name == "tools") {
+		showScreen("main");
+		loadPage(name == "solo" ? "SOLO" : name == "multi" ? "MULTI" : "OPTIONS");
+		return;
+	}
+	if (name == "credits") {
+		showCredits();
+		return;
+	}
 	Screen s = kMain;
 	for (int i = 0; i < 4; i++) {
 		if (name == kScreenNames[i]) s = Screen(i);
 	}
+	// A list screen returns to the TopMenu page that opens it.
+	if (s == kTutorials) _listPage = "MAINMENU", _listButton = "tutorial";
+	else if (s == kSkirmish) _listPage = "SOLO", _listButton = "solo";
+	else if (s == kScenarios) _listPage = "SOLO", _listButton = "main_load_scenario";
+	else if (name == kScreenNames[fe::kLoad]) _listPage = "SOLO", _listButton = "load_solo";
 	if (name == kScreenNames[fe::kLoad]) s = fe::kLoad;
 	_screen = s;
 	_sel = 0, _top0 = 0, _focus = 0;
@@ -327,11 +334,164 @@ void FrontEnd::showScreen(const std::string& name) {
 	if (_interactive) prefs::set(launcher::kDefScreen, kScreenNames[s]);
 }
 
+// ---------------------------------------------------------------- TopMenu pages and localised text
+
+void FrontEnd::loadStrings() {
+	const ron::Language lang = ron::current_language();
+	try {
+		_str = std::make_unique<ron::StringTables>(*_files, lang);
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "menu strings: %s\n", e.what());
+		_str = std::make_unique<ron::StringTables>();
+	}
+	// help.xml: ENTRY name -> the STRING's text (tags dropped, <BULLET/> as a new line).
+	_helpText.clear();
+	try {
+		const std::string t = ron::read_localised(*_files, "help.xml", lang);
+		size_t i = 0;
+		while ((i = t.find("<ENTRY name=\"", i)) != std::string::npos) {
+			const size_t n0 = i + 13, n1 = t.find('"', n0);
+			const size_t e0 = t.find("</ENTRY>", n1);
+			const size_t s0 = t.find("<STRING>", n1);
+			if (n1 == std::string::npos || e0 == std::string::npos) break;
+			i = e0;
+			if (s0 == std::string::npos || s0 > e0) continue;
+			const size_t s1 = std::min(t.find("</STRING>", s0), e0);
+			std::string out;
+			bool tag = false;
+			for (size_t k = s0 + 8; k < s1; k++) {
+				const char c = t[k];
+				if (c == '<') {
+					tag = true;
+					if (t.compare(k, 7, "<BULLET") == 0) out += "\n";
+				} else if (c == '>') {
+					tag = false;
+				} else if (!tag) {
+					out += (c == '\r' || c == '\n' || c == '\t') ? ' ' : c;
+				}
+			}
+			auto rep = [&](const char* a, const char* b) {
+				for (size_t p = 0; (p = out.find(a, p)) != std::string::npos; p += std::strlen(b)) out.replace(p, std::strlen(a), b);
+			};
+			rep("&amp;", "&"), rep("&lt;", "<"), rep("&gt;", ">"), rep("&quot;", "\""), rep("&apos;", "'");
+			while (out.find("  ") != std::string::npos) out.replace(out.find("  "), 2, " ");
+			_helpText.emplace(t.substr(n0, n1 - n0), out);
+		}
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "menu help: %s\n", e.what());
+	}
+}
+
+std::string FrontEnd::tr(const std::string& english) const { return _str ? _str->lookup_any(english) : english; }
+
+std::string FrontEnd::helpFor(const std::string& key) const {
+	auto it = _helpText.find(key);
+	return it == _helpText.end() ? std::string() : it->second;
+}
+
+// TopMenuSelection pages: the EE block of topmenu.xml (the first of each tag). What the port cannot offer stays on the
+// page, greyed (its help says why): the Steam services, the editors, the skill test, Conquer the World and recorded
+// game playback. The LAN button comes from the file's older MULTI page (the EE page lists only Steam services).
+void FrontEnd::loadPage(const std::string& tag, const std::string& focus) {
+	const ron::XmlElement* page = _top->find(tag);
+	if (!page) return;
+	_pageTag = tag;
+	_pageTitle = tr(ron::iface_attr(*page, "title"));
+	_menu.clear();
+	std::vector<const ron::XmlElement*> buttons;
+	std::function<void(const ron::XmlElement&)> walk = [&](const ron::XmlElement& e) {
+		for (const ron::XmlElement& c : e.children) {
+			if (ron::iface_tag_is(c, "BUTTON")) buttons.push_back(&c);
+			else walk(c);
+		}
+	};
+	walk(*page);
+	const std::string unavailable = " (Not available in OpenRiseOfNations.)";
+	for (const ron::XmlElement* b : buttons) {
+		MenuBtn m;
+		m.name = ron::iface_attr(*b, "name");
+		m.title = tr(ron::iface_attr(*b, "title"));
+		m.help = helpFor(m.name);
+		m.enabled = ron::iface_attr(*b, "disabled") != "1";
+		static const char* const kOff[] = {"ctw", "editor", "skilltest", "script_ide", "solo_recorded", "mp_recorded",
+		                                   "steamqm", "steamlobby", "steamleaderboards", "gamespy", "map_balance"};
+		for (const char* o : kOff) {
+			if (m.name == o) m.enabled = false;
+		}
+		if (m.name == "steamqm") {  // the LAN page of the older MULTI layout, before the Steam services
+			MenuBtn lan;
+			lan.name = "lan";
+			lan.title = tr("Local Area Network or Direct Internet");
+			lan.help = helpFor("lan");
+			if (lan.help.empty()) lan.help = "Host a game on your local network, or join one.";
+			_menu.push_back(lan);
+		}
+		if (m.name == "workshop") {
+			m.title = tr("Mods") == "Mods" ? m.title : tr("Mods");
+			if (m.help.empty()) m.help = "Turn mods on or off. Every LAN player needs the same mods.";
+		}
+		if (!m.enabled) m.help += unavailable;
+		_menu.push_back(m);
+	}
+	_focus = 0;
+	for (size_t i = 0; i < _menu.size(); i++) {
+		if (_menu[i].name == focus) _focus = int(i);
+	}
+	while (_focus < int(_menu.size()) - 1 && !_menu[size_t(_focus)].enabled) _focus++;
+	_help = _menu.empty() ? std::string() : _menu[size_t(_focus)].help;
+	if (_interactive) prefs::set("MenuPage", tag);
+}
+
+void FrontEnd::menuAction(const std::string& name) {
+	if (name == "tutorial") showScreen("tutorials");
+	else if (name == "solo_menu") loadPage("SOLO");
+	else if (name == "mp_menu") loadPage("MULTI");
+	else if (name == "options_menu") loadPage("OPTIONS");
+	else if (name == "options") showOptions();
+	else if (name == "quit") openQuitPopup();
+	else if (name == "solo") showScreen("skirmish");
+	else if (name == "main_load_scenario") showScreen("scenarios");
+	else if (name == "load_solo") showScreen("load");
+	else if (name == "lan") {
+		if (host) host->frontEndMultiplayer();
+	} else if (name == "workshop") {
+		_listPage = "OPTIONS", _listButton = "workshop";
+		showMods();
+	} else if (name == "credits") showCredits();
+	else if (name == "about") showAbout();
+	else if (name == "back") {
+		const std::string from = _pageTag;
+		loadPage("MAINMENU", from == "SOLO" ? "solo_menu" : from == "MULTI" ? "mp_menu" : "options_menu");
+	}
+}
+
+// Back from a list (or the options, credits, mods): the TopMenu page that opened it.
+void FrontEnd::backToPage() {
+	const std::string page = _listPage, button = _listButton;
+	showScreen("main");
+	loadPage(page, button);
+}
+
+void FrontEnd::showAbout() {
+	std::string text = tr("About Rise of Nations");
+	try {
+		const ron::XmlElement doc = ron::parse_xml(ron::read_localised(*_files, "aboutbox.xml", ron::current_language()));
+		std::string legal;
+		ron::for_each_element(doc, "LINE", [&](const ron::XmlElement& e) {
+			if (!legal.empty()) legal += "\n\n";
+			legal += e.get("#text");
+		});
+		text = "OpenRiseOfNations\n\n" + legal;
+	} catch (const std::exception&) {
+	}
+	openDialog(text, {tr("OK")}, [](int, const std::string&) {});
+}
+
 void FrontEnd::openQuitPopup() {
 	_popup = Popup{};
 	_popup.open = true, _popup.kind = 0;
 	_popup.text = "Are you sure you want to quit Rise of Nations?";
-	_popup.buttons = {"Yes", "No"};
+	_popup.buttons = {tr("Yes"), tr("No")};
 }
 
 void FrontEnd::setBusy(const char* text) {
@@ -374,7 +534,7 @@ void FrontEnd::startInteractive() {
 	// The front end's music: Data/sound.xml TRACKS/INTROS, shuffled by the JukeBox like any mood.
 	try {
 		std::vector<std::string> intros;
-		const ron::XmlElement doc = ron::parse_xml(_files->read_text("Data/sound.xml"));
+		const ron::XmlElement doc = ron::parse_xml(ron::read_localised(*_files, "sound.xml", ron::current_language()));
 		ron::for_each_element(doc, "INTROS", [&](const ron::XmlElement& e) {
 			if (!intros.empty()) return;
 			for (const ron::XmlElement& s : e.children) {
@@ -417,8 +577,8 @@ Layout FrontEnd::layout() {
 		L.title = _titleRect.offset(wx, wy);
 		L.title_text = _titleText.offset(wx, wy);
 		int bottom = 0;
-		for (int i = 0; i < kNumMain; i++) {
-			const IfaceRect r = _btnRect.offset(wx, wy + i * _btnInc);
+		for (size_t i = 0; i < _menu.size(); i++) {
+			const IfaceRect r = _btnRect.offset(wx, wy + int(i) * _btnInc);
 			L.buttons.push_back(r);
 			bottom = r.b;
 		}
@@ -595,21 +755,25 @@ void FrontEnd::drawMain(const Layout& L) {
 	// The bronze frame around the buttons, then the ribbon over its top edge (TopMenuSelection::on_redraw).
 	_ui.next_window();
 	_ui.border(_border, L.frame.offset(_ox, _oy));
-	banner_text(L, "Main Menu");
+	banner_text(L, _pageTitle.c_str());
 	_ui.next_layer();
-	for (int i = 0; i < kNumMain; i++) {
+	for (int i = 0; i < int(_menu.size()); i++) {
+		const MenuBtn& b = _menu[size_t(i)];
 		const bool hot = _hover == kMainBtn + i || _pressed == kMainBtn + i || (_hover == kNone && _focus == i && !_popup.open);
-		menuButton_label_hot_enabled(L.buttons[size_t(i)], kMainItems[i].label, hot && kMainItems[i].enabled, kMainItems[i].enabled);
+		menuButton_label_hot_enabled(L.buttons[size_t(i)], b.title.c_str(), hot && b.enabled, b.enabled);
 		_ui.next_layer();
 	}
 	// Help box (TopMenu::on_window_redraw): the hovered button's help, font 16, in the MOTD style box.
 	_ui.next_window();
-	thinBox_fill(L.info, argb(100, 0, 0, 0));
-	_ui.next_layer();
 	const int hf = _ui.font(16, -1);
 	const ron::FontMetrics* hm = _ui.font_metrics(hf);
+	const std::vector<std::string> helpLines = wrap_text(_ui, hf, _help, L.info.w() - 20);
+	IfaceRect info = L.info;
+	info.b = std::max(info.b, info.t + 20 + int(helpLines.size()) * (hm ? hm->line_height : 20));
+	thinBox_fill(info, argb(100, 0, 0, 0));
+	_ui.next_layer();
 	int y = L.info.t + 10;
-	for (const std::string& line : wrap_text(_ui, hf, _help, L.info.w() - 20)) {
+	for (const std::string& line : helpLines) {
 		textAt_text_x_y_color(hf, line, float(L.info.l + 10), float(y), kWhite);
 		y += hm ? hm->line_height : 20;
 	}
@@ -618,7 +782,7 @@ void FrontEnd::drawMain(const Layout& L) {
 	const int f14 = _ui.font(14, -1);
 	const ron::FontMetrics* m14 = _ui.font_metrics(f14);
 	const int fh = m14 ? m14->font_height : 16;
-	const int lw = textAt_text_x_y_color(f14, "Game Folder:", float(L.label_x), float(L.edit.t + (L.edit.h() - fh) / 2), kLabel);
+	const int lw = textAt_text_x_y_color(f14, tr("Game Folder") + ":", float(L.label_x), float(L.edit.t + (L.edit.h() - fh) / 2), kLabel);
 	IfaceRect edit = L.edit;
 	edit.l = L.label_x + lw + 14;
 	thinBox_fill(edit, argb(170, 0, 0, 0));
@@ -635,7 +799,7 @@ void FrontEnd::drawMain(const Layout& L) {
 }
 
 void FrontEnd::drawList(const Layout& L) {
-	banner_text(L, int(_screen) == kModsScreen ? "Mods" : kListTitles[_screen]);
+	banner_text(L, tr(int(_screen) == kModsScreen ? "Steam Workshop" : kListTitles[_screen]).c_str());
 	_ui.next_window();
 	const int f14 = _ui.font(14, -1), f12 = _ui.font(12, -1);
 	const ron::FontMetrics* m14 = _ui.font_metrics(f14);
@@ -703,7 +867,7 @@ void FrontEnd::drawList(const Layout& L) {
 	if (_screen != kTutorials && _screen != fe::kLoad && int(_screen) != kModsScreen) {
 		const ron::FontMetrics* fm = _ui.font_metrics(f14);
 		const int fh = fm ? fm->font_height : 16;
-		const int lw = textAt_text_x_y_color(f14, "AI Difficulty:", 112, float(L.drop.t + (L.drop.h() - fh) / 2), kLabel);
+		const int lw = textAt_text_x_y_color(f14, tr("AI Difficulty") + ":", 112, float(L.drop.t + (L.drop.h() - fh) / 2), kLabel);
 		IfaceRect drop = L.drop;
 		drop.l = 112 + lw + 12, drop.r = drop.l + 170;
 		const IfaceRect D = drop.offset(_ox, _oy);
@@ -719,7 +883,7 @@ void FrontEnd::drawList(const Layout& L) {
 		const int fo = _ui.font(12, 1);
 		const ron::FontMetrics* om = _ui.font_metrics(fo);
 		const int oh = om ? om->font_height : 14;
-		_ui.text(fo, kDifficulty[_difficulty], float(D.l + 7), float(D.t + (D.h() - oh) / 2), kBlack);
+		_ui.text(fo, tr(kDifficulty[_difficulty]), float(D.l + 7), float(D.t + (D.h() - oh) / 2), kBlack);
 		if (_dropOpen) {  // the option list opens upward (the box sits at the bottom of the screen)
 			_ui.next_window();
 			const int ih = 20, lh2 = 6 * ih + 6;
@@ -732,14 +896,14 @@ void FrontEnd::drawList(const Layout& L) {
 				const bool hot = _hover == kDropItem + k || (_hover < kDropItem && k == _difficulty);
 				if (hot) _ui.fill(float(I.l), float(I.t), float(I.w()), float(I.h()), rgb(53, 47, 132), UiType::ColorBlend);
 				_ui.next_layer();
-				_ui.text(fo, kDifficulty[k], float(I.l + 5), float(I.t + (ih - oh) / 2), hot ? kWhite : kBlack);
+				_ui.text(fo, tr(kDifficulty[k]), float(I.l + 5), float(I.t + (ih - oh) / 2), hot ? kWhite : kBlack);
 			}
 		}
 	}
 	_ui.next_window();
 	const int fb = _ui.font(14, -1);
-	popupButton_label_state_font(L.back, "Back", (_pressed == kBack ? 2 : _hover == kBack ? 1 : 0), fb);
-	popupButton_label_state_font(L.play, int(_screen) == kModsScreen ? "Folder…" : "Play", (_pressed == kPlay ? 2 : _hover == kPlay ? 1 : 0), fb);
+	popupButton_label_state_font(L.back, tr("Back"), (_pressed == kBack ? 2 : _hover == kBack ? 1 : 0), fb);
+	popupButton_label_state_font(L.play, int(_screen) == kModsScreen ? std::string("Folder…") : tr("Play"), (_pressed == kPlay ? 2 : _hover == kPlay ? 1 : 0), fb);
 }
 
 void FrontEnd::drawPopup() {
@@ -811,6 +975,8 @@ void FrontEnd::renderInto(int dw, int dh, const rg::Output& out, Sz points) {
 	const Layout L = layout();
 	if (_screen == kMain) drawMain(L);
 	else if (_screen == kSetupScreen) drawSetup(L);
+	else if (int(_screen) == kOptionsScreen) drawOptions();
+	else if (int(_screen) == kCreditsScreen) drawCredits();
 	else drawList(L);
 	drawPopup();
 	_ui.encode(dw, dh);
@@ -882,8 +1048,7 @@ void FrontEnd::leaveMods() {
 		prefs::set("ModsDir", _modsDir);
 		prefs::set("ModsEnabled", on);
 	}
-	showScreen("main");
-	_focus = 4;
+	backToPage();
 	if (changed && host) host->frontEndModsChanged();
 }
 
@@ -905,6 +1070,103 @@ void FrontEnd::textInput(const char* utf8) {
 	if (_popup.open && _popup.input && _popup.value.size() < 120) _popup.value += utf8;
 }
 
+// ---------------------------------------------------------------- Options & Profiles (optionswin.hpp)
+
+void FrontEnd::showOptions() {
+	if (!_opts) {
+		_opts = std::make_unique<OptionsWin>();
+		if (!_opts->init(*_files, _ui, _str.get(), win, false)) {
+			_opts.reset();
+			showError("Data/optionswin.xml could not be read.");
+			return;
+		}
+		_opts->onClose = [this](bool) { backToPage(); };
+		_opts->onLanguage = [this]() {
+			if (host) host->frontEndLanguageChanged();
+		};
+		_opts->onDisplay = [this]() {
+			if (host) host->frontEndDisplayChanged();
+		};
+		_opts->askText = [this](const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done) {
+			openDialog(prompt, {tr("OK"), tr("Cancel")}, [done](int b, const std::string& v) {
+				if (b == 0) done(v);
+			}, true, initial);
+		};
+	}
+	if (_screen != Screen(kOptionsScreen) && _pageTag != "") _listPage = _pageTag, _listButton = "options";
+	_popup = Popup{};
+	_screen = Screen(kOptionsScreen);
+	_opts->show();
+}
+
+void FrontEnd::drawOptions() {
+	if (_opts) _opts->draw(_uiW, _uiH);
+}
+
+int FrontEnd::hitOptions(int, int) { return kNone; }
+void FrontEnd::activateOptions(int, bool) {}
+void FrontEnd::keyOptions(const KeyEvent& e) {
+	if (_opts) _opts->key(e);
+}
+
+// ---------------------------------------------------------------- credits (credits.xml CREDITSWIN)
+
+void FrontEnd::showCredits() {
+	if (_credits.empty()) {
+		try {
+			const ron::XmlElement doc = ron::parse_xml(ron::read_localised(*_files, "credits.xml", ron::current_language()));
+			ron::for_each_element(doc, "CREDITSCREEN", [&](const ron::XmlElement& e) {
+				CreditScreen c;
+				c.title = e.get("title");
+				for (const ron::XmlElement& k : e.children) {
+					if (k.name == "CREDIT") c.lines.push_back(k.get("text"));
+					if (k.name == "MEDIA") c.media = ron::normalize_game_path(k.get("filename")), c.time = std::max(2.0, double(k.get_float("time", 5)));
+				}
+				if (!c.lines.empty()) c.time = std::clamp(2.0 + 0.35 * double(c.lines.size()), 5.0, 12.0);
+				_credits.push_back(c);
+			});
+		} catch (const std::exception& e) {
+			std::fprintf(stderr, "credits: %s\n", e.what());
+		}
+	}
+	if (_screen != Screen(kCreditsScreen)) _listPage = _pageTag, _listButton = "credits";
+	_screen = Screen(kCreditsScreen);
+	_creditIdx = 0, _creditT = 0, _creditPic = nullptr;
+}
+
+void FrontEnd::drawCredits() {
+	if (_credits.empty()) return;
+	const CreditScreen& c = _credits[_creditIdx % _credits.size()];
+	_ui.next_window();
+	_ui.fill(0, 0, float(_uiW), float(_uiH), argb(170, 0, 0, 0));
+	_ui.next_layer();
+	if (!c.media.empty()) {
+		{
+			std::string id;
+			if (_ui.file_texture(c.media, &id)) {
+				const float s = 400;
+				const float xy[8] = {(_uiW - s) / 2, (_uiH - s) / 2 - 40, (_uiW + s) / 2, (_uiH - s) / 2 - 40, (_uiW + s) / 2, (_uiH + s) / 2 - 40, (_uiW - s) / 2, (_uiH + s) / 2 - 40};
+				const ron::gfx::UiTexture* t = _ui.file_texture(c.media);
+				const float tw = t ? float(t->w) : 1, th = t ? float(t->h) : 1;
+				const float uv[8] = {0, 0, tw, 0, tw, th, 0, th};
+				_ui.add_quad(id, xy, uv, kWhite, UiType::Alpha);
+			}
+		}
+	}
+	const int ft = _ui.font(22, -1), fb = _ui.font(16, -1), fl = _ui.font(14, -1);
+	const ron::FontMetrics* m = _ui.font_metrics(fl);
+	const int lh = m ? m->line_height : 18;
+	int y = _uiH / 2 - int(c.lines.size()) * lh / 2;
+	if (!c.title.empty()) _ui.text_centered(ft, c.title, IfaceRect{0, _uiW, y - 50, y - 20}, kWhite, kBlack);
+	for (const std::string& l0 : c.lines) {
+		std::string l = l0;
+		const bool head = l.size() > 1 && l.front() == '{' && l.back() == '}';
+		if (head) l = l.substr(1, l.size() - 2);
+		_ui.text_centered(head ? fb : fl, l, IfaceRect{0, _uiW, y, y + lh}, head ? rgb(255, 214, 120) : kWhite, kBlack);
+		y += lh;
+	}
+}
+
 void FrontEnd::openSetup(const std::string& title, const std::vector<std::string>& headers, std::vector<SetupRow> rows,
                          std::function<void(bool)> done) {
 	_setupReturn = _screen == kMain || _screen == kSetupScreen ? 2 : int(_screen);
@@ -918,6 +1180,11 @@ void FrontEnd::openSetup(const std::string& title, const std::vector<std::string
 }
 
 void FrontEnd::mouseDownRight(Pt p) {
+	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
+		const Pt c = canvas(p);
+		_opts->mouseDown(int(c.x) + _ox, int(c.y) + _oy, true);
+		return;
+	}
 	if (_screen != kSetupScreen || _popup.open) return;
 	const int h = hit(canvas(p));
 	if (h < kSetupCell) return;
@@ -1030,6 +1297,10 @@ void FrontEnd::drawFrame(int dw, int dh, Sz points) {
 	_lastFrame = now;
 	_timeMs += dt * 1000.0;
 	advanceAnimation(dt);
+	if (int(_screen) == kCreditsScreen && !_credits.empty() && (_creditT += dt) > _credits[_creditIdx % _credits.size()].time) {
+		_creditT = 0;
+		if (++_creditIdx >= _credits.size()) backToPage();
+	}
 	if (_audio) _audio->update(_timeMs);
 	renderInto(dw, dh, rg::window_output(), points);
 }
@@ -1063,6 +1334,8 @@ int FrontEnd::hit(Pt c) {
 		}
 		return kNone;
 	}
+	if (int(_screen) == kOptionsScreen) return hitOptions(x, y);
+	if (int(_screen) == kCreditsScreen) return kBack;
 	if (_screen == kSetupScreen) {
 		const IfaceRect bar{kSetupPlayers.l + 20, kSetupPlayers.r - 20, 680, 720};
 		if (IfaceRect{bar.l + 10, bar.l + 230, bar.t + 4, bar.b - 4}.contains(x, y)) return kPlay;
@@ -1075,8 +1348,8 @@ int FrontEnd::hit(Pt c) {
 		return kNone;
 	}
 	if (_screen == kMain) {
-		for (int i = 0; i < kNumMain; i++) {
-			if (L.buttons[size_t(i)].contains(x, y) && kMainItems[i].enabled) return kMainBtn + i;
+		for (int i = 0; i < int(_menu.size()); i++) {
+			if (L.buttons[size_t(i)].contains(x, y) && _menu[size_t(i)].enabled) return kMainBtn + i;
 		}
 		if (L.change.contains(x, y)) return kChange;
 		return kNone;
@@ -1110,7 +1383,7 @@ int FrontEnd::hit(Pt c) {
 
 IfaceRect FrontEnd::dropRect() {
 	const int f14 = _ui.font(14, -1);
-	const int lw = _ui.text_width(f14, "AI Difficulty:");
+	const int lw = _ui.text_width(f14, tr("AI Difficulty") + ":");
 	const Layout L = layout();
 	IfaceRect d = L.drop;
 	d.l = 112 + lw + 12, d.r = d.l + 170;
@@ -1119,8 +1392,8 @@ IfaceRect FrontEnd::dropRect() {
 
 void FrontEnd::setHover(int h) {
 	_hover = h;
-	if (_screen == kMain && h >= kMainBtn && h < kMainBtn + kNumMain) {
-		_help = kMainItems[h - kMainBtn].help;
+	if (_screen == kMain && h >= kMainBtn && h < kMainBtn + int(_menu.size())) {
+		_help = _menu[size_t(h - kMainBtn)].help;
 		_focus = h - kMainBtn;
 	}
 }
@@ -1128,17 +1401,27 @@ void FrontEnd::setHover(int h) {
 void FrontEnd::mouseMoved(Pt p) {
 	_mouse = canvas(p);
 	_mouseKnown = true;
+	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
+		_opts->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
+		return;
+	}
 	int h = hit(_mouse);
-	// The help box also explains the disabled Multiplayer button.
+	// The help box also explains disabled buttons.
 	if (_screen == kMain && !_popup.open && h == kNone) {
 		const Layout L = layout();
-		if (L.buttons[3].contains(int(_mouse.x), int(_mouse.y))) _help = kMainItems[3].help;
+		for (size_t i = 0; i < _menu.size() && i < L.buttons.size(); i++) {
+			if (L.buttons[i].contains(int(_mouse.x), int(_mouse.y))) _help = _menu[i].help;
+		}
 	}
 	setHover(h);
 }
 
 void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 	_mouse = canvas(p);
+	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
+		_opts->mouseDown(int(_mouse.x) + _ox, int(_mouse.y) + _oy, false);
+		return;
+	}
 	const int h = hit(_mouse);
 	if (_dropOpen && !(h >= kDropItem && h < kDropItem + 6) && h != kDrop) {
 		_dropOpen = false;
@@ -1169,6 +1452,10 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 
 void FrontEnd::mouseDragged(Pt p) {
 	_mouse = canvas(p);
+	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
+		_opts->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
+		return;
+	}
 	if (_dragThumb) {
 		const Layout L = layout();
 		const int n = int(_entries.size()), maxTop = std::max(0, n - L.rows);
@@ -1181,6 +1468,10 @@ void FrontEnd::mouseDragged(Pt p) {
 
 void FrontEnd::mouseUp(Pt p) {
 	_mouse = canvas(p);
+	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
+		_opts->mouseUp(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
+		return;
+	}
 	_dragThumb = false;
 	const int h = hit(_mouse);
 	const int pressed = _pressed;
@@ -1191,6 +1482,11 @@ void FrontEnd::mouseUp(Pt p) {
 }
 
 void FrontEnd::scrollWheel_at(double dy, Pt p) {
+	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
+		const Pt c = canvas(p);
+		_opts->scroll(int(c.x) + _ox, int(c.y) + _oy, dy);
+		return;
+	}
 	if (_screen == kMain || _popup.open) return;
 	static double acc = 0;
 	acc += dy;
@@ -1232,6 +1528,15 @@ void FrontEnd::activate(int h) {
 		if (done) done(b, value);
 		return;
 	}
+	if (int(_screen) == kOptionsScreen) {
+		activateOptions(h, false);
+		return;
+	}
+	if (int(_screen) == kCreditsScreen) {
+		click();
+		backToPage();
+		return;
+	}
 	if (_screen == kSetupScreen) {
 		if (h >= kSetupCell) {
 			SetupRow& r = _setupRows[size_t((h - kSetupCell) / 8)];
@@ -1257,18 +1562,9 @@ void FrontEnd::activate(int h) {
 		}
 		return;
 	}
-	if (h >= kMainBtn && h < kMainBtn + kNumMain) {
+	if (_screen == kMain && h >= kMainBtn && h < kMainBtn + int(_menu.size())) {
 		click();
-		switch (h - kMainBtn) {
-			case 0: showScreen("tutorials"); break;
-			case 1: showScreen("skirmish"); break;
-			case 2: showScreen("scenarios"); break;
-			case 3: if (host) host->frontEndMultiplayer(); break;
-			case 4: showMods(); break;
-			case 5: showScreen("load"); break;
-			case 6: openQuitPopup(); break;
-			default: break;
-		}
+		menuAction(_menu[size_t(h - kMainBtn)].name);
 		return;
 	}
 	if (h == kChange) {
@@ -1276,8 +1572,7 @@ void FrontEnd::activate(int h) {
 		if (host) host->frontEndChangeFolder();
 	} else if (h == kBack) {
 		click();
-		showScreen("main");
-		_focus = std::max(0, int(_screen));
+		backToPage();
 	} else if (h == kPlay) {
 		play();
 	} else if (h == kDrop) {
@@ -1309,6 +1604,14 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 		}
 		return;
 	}
+	if (int(_screen) == kOptionsScreen) {
+		keyOptions(e);
+		return;
+	}
+	if (int(_screen) == kCreditsScreen) {
+		if (esc || ret || c == ' ') activate(kBack);
+		return;
+	}
 	if (_screen == kSetupScreen) {
 		if (esc) activate(kBack);
 		else if (ret) activate(kPlay);
@@ -1333,16 +1636,20 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	}
 	if (_screen == kMain) {
 		auto step = [&](int d) {
-			for (int k = 0; k < kNumMain; k++) {
-				_focus = (_focus + d + kNumMain) % kNumMain;
-				if (kMainItems[_focus].enabled) break;
+			const int n = int(_menu.size());
+			for (int k = 0; k < n; k++) {
+				_focus = (_focus + d + n) % n;
+				if (_menu[size_t(_focus)].enabled) break;
 			}
-			_help = kMainItems[_focus].help;
+			if (n) _help = _menu[size_t(_focus)].help;
 		};
 		if (c == NSUpArrowFunctionKey) step(-1);
 		else if (c == NSDownArrowFunctionKey) step(1);
 		else if (ret) activate(kMainBtn + _focus);
-		else if (esc) openQuitPopup();  // TopMenuSelection::on_key_down: Esc at the top menu asks to quit
+		else if (esc) {  // TopMenuSelection::on_key_down: Esc goes back a page; at the top menu it asks to quit
+			if (_pageTag == "MAINMENU") openQuitPopup();
+			else click(), menuAction("back");
+		}
 		return;
 	}
 	const int n = int(_entries.size()), rows = layout().rows;
@@ -1356,11 +1663,8 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	else if (c == NSRightArrowFunctionKey && _screen != kTutorials && _screen != fe::kLoad) _difficulty = std::min(5, _difficulty + 1);
 	else if (ret) play();
 	else if (esc) {
-		const Screen from = _screen;
 		click();
-		showScreen("main");
-		_focus = int(from) - 1;
-		_help = kMainItems[_focus].help;
+		backToPage();
 		return;
 	}
 	if (c == NSLeftArrowFunctionKey || c == NSRightArrowFunctionKey)

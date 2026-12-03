@@ -1,0 +1,8 @@
+re/decomp/ping
+CommandPackage::process_ping
+CommandPackage::process_chat.*
+CommandPackage::add_chat
+CommandPackage::process
+PingSplineGenerator::.*
+Minimap.*ping.*
+MessageWin::add_chat.*

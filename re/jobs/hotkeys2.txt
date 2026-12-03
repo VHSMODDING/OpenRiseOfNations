@@ -1,0 +1,10 @@
+re/decomp/hotkeys2
+Options::do_rotate
+Options::do_ping
+ChatBox::exec
+ChatBox::on_.*
+ChatBox::ChatBox
+CommandManager::issue_chat.*
+CommandManager::issue_ping.*
+CommandManager::process_chat.*
+CommandManager::process_ping.*

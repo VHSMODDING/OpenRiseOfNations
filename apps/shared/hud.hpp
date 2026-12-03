@@ -181,6 +181,8 @@ struct Action {
 
 class Hud {
 public:
+	void set_verbosity(int v) { verbosity_ = v; }
+	void set_hotkey_text(const std::string& s) const { hotkey_ = s; }
 	bool init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std::string& error);
 	// Resolves every panel against a ui_w x ui_h screen (called by draw; call it before hit tests on resize).
 	void layout(int ui_w, int ui_h);
@@ -260,6 +262,8 @@ private:
 	std::map<std::string, std::string> help_;  // help.xml ENTRY name -> STRING (BULLET = a new "• " line)
 	// Scene::load_help_key @008bd7f0: key, key+MV, key+NV (verbosity 2); false when none exists.
 	bool help_key(const std::string& key, Tip& tip) const;
+	int verbosity_ = 2;
+	mutable std::string hotkey_;  // $HOTKEYSTRING of the help being built
 	// A help key for the HUD element under (x, y) (minimap, caps, bar buttons), "" none.
 	std::string help_key_at(int x, int y) const;
 	int ui_w_ = 0, ui_h_ = 0;

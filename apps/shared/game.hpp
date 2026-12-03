@@ -4,6 +4,7 @@
 #pragma once
 
 #include "assets/strings.hpp"
+#include "optionswin.hpp"
 #include "savegame.hpp"
 #include <functional>
 #include <algorithm>
@@ -169,10 +170,18 @@ public:
 	bool _advancedMenu = false;  // the "Advanced Menu" pref (bar button advanced_options; settings key AdvancedMenu)
 	bool _hudOn = true;
 	float _uiScale = 1;
+	float _ptToUi = 1;  // window points -> UI pixels (the App's resolution setting)
 	// Leaving the game from the game menu or the game-over screen: quit = false returns to the Main Menu.
 	std::function<void(bool quit)> onExit;
 	// The window (title, mouse, cursors); may be null (headless).
 	Host* host = nullptr;
+	// ChatBox (OPTION_CHAT*: 0 allies, 1 all, 2 allies, 3 enemies) and the ping spot pick (Options::do_ping).
+	bool _chatOpen = false, _pingPick = false;
+	int _chatAudience = 0;
+	std::string _chatText;
+	void openChat(int audience);
+	void testChat(const std::string& text);
+	void drawChat();
 
 	MapRenderer() = default;
 	MapRenderer(const MapRenderer&) = delete;
@@ -256,6 +265,7 @@ public:
 	void encodeSelection(rg::Encoder& enc);
 	void scrollByPixelsX_y(float dx, float dy);
 	void handleKey(const KeyEvent& event);
+	void textInput(const std::string& utf8);  // typed text (the chat box, the options window)
 	void updateTitle();
 	// Renders a frame of dw x dh drawable pixels into `out` (rg::window_output() = the window).
 	void renderInto(int dw, int dh, const rg::Output& out);
@@ -276,7 +286,17 @@ public:
 	std::vector<hud::Option> hudOptions();
 	hud::State makeHudState();
 	void encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h);
-	std::vector<std::string> gameMenuItems();
+	struct GmItem {
+		int id;  // MainMenu::go item ids: 0 return, 1 options, 2 save, 3 load, 4 resign, 5 stats, 6 tips, 9 quit;
+		         // the game-over menu: 20 main menu, 21 keep watching, 22 quit
+		std::string label;
+	};
+	std::vector<GmItem> gameMenuItems();
+	// Options & Profiles in the game (_gameMenu == 3; optionswin.hpp) and the settings it drives.
+	void openOptions();
+	void applyOptions();
+	void sendLeaderOptions();
+	void showTip(int step);
 	void openGameMenu(int kind);
 	void drawGameMenu();
 	int gameMenuAt(Pt p);
@@ -446,6 +466,23 @@ private:
 		float x, y;
 	};
 	std::vector<PlacedGood> _placedGoods;
+	// NukeOut (Nuke::draw / draw_underlays, re/decomp/nuke): impacts from GameEvent 21; models and textures of art/.
+	struct NukeImpact {
+		int frame;
+		float x, y, r;
+	};
+	std::vector<NukeImpact> _nukeImpacts;
+	struct NukeModel {
+		std::unique_ptr<ron::BH3Model> model;
+		rg::TexRef texture;
+		rg::BufRef indices;
+		std::vector<ron::PosedVertex> posed;
+	};
+	std::map<std::string, std::unique_ptr<NukeModel>> _nukeModels;
+	std::map<std::string, rg::TexRef> _nukeTex;
+	NukeModel* nukeModel(const std::string& bh3, const std::string& tga);
+	void encodeNukes(rg::Encoder& enc);
+	void encodeNukeUnderlays(rg::Encoder& enc);
 	// Simulation (engine/sim): the scenario's units. Static _placedUnits keep turrets, farm animals and --unit extras.
 	std::unique_ptr<ron::sim::Rules> _simRules;
 	std::unique_ptr<ron::sim::AssetAnimSource> _art;  // animation lengths and graphics pieces (docs/anim-spec.md)
@@ -564,7 +601,10 @@ private:
 	uint32_t _pendingColor = 0;
 	std::string techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env);
 	// The game menu (MainMenuBase in interface.xml MAINMENU look): 0 closed, 1 Esc menu, 2 game over.
-	int _gameMenu;
+	int _gameMenu;  // 0 none, 1 the game menu, 2 game over, 3 the options window, 4 a tip
+	std::unique_ptr<OptionsWin> _opts;
+	int _tip = -1;
+	std::vector<std::string> _tips;
 	bool _diploOn = false, _diploPending = false;
 	int _diploPress = -1;
 	int _diploWhom = -1;

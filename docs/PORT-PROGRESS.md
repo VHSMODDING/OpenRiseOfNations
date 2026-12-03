@@ -72,9 +72,33 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   dans la base.
 - Ordres : patrouille aérienne (LAUNCH_PATROL, opcode 11 : décollage, orbite, engagement des ennemis dans le rayon de
   réponse, avions en priorité), frappe aérienne / changement de base / rappel (FLIGHT, opcode 28).
-- Carburant = mana du type (1 par frame en vol) : à sec, retour à la base d'origine ou à la plus proche, atterrissage
-  et plein ; sans base, l'avion est perdu. Les bombardiers rentrent après une passe.
-- Altitude de croisière 1300 à 1900 au-dessus du sol (montée / descente progressives).
+- Carburant = mana du type (`Unit::process` : +1 par image en vol ; dans la base, plein par AIR_UNIT_MANA_RECHARGE et
+  soin tous les AIRCRAFT_HEAL_RATE[niveau] images, 2/3 pour les bombardiers). À sec : retour (`check_fuel`) vers la
+  base d'origine ou la plus proche, approche alignée sur la piste (bâtiments : par le sud dans la moitié nord de la
+  carte ; porte-avions : leur cap), atterrissage (`land_plane`) ; sans base, l'avion est perdu (3689).
+- Vol (`Unit::do_air_physics` complet, 2026-12-03) : altitude de croisière tirée toutes les 8 images ((13..19) × 100,
+  1600 pour les bombardiers) ; `bank_aircraft` (roulis = part de la vitesse de virage × 55 × 0,33, 10°/image, à plat
+  sous 200 au-dessus du sol, virage = `air_turn_speed` du roulis, ralenti à 3/4 en retour incliné) ; `pitch_aircraft`
+  (tangage ±2°/image jusqu'à 40, montée = tangage × 25 / 20, chasseurs étagés au-dessus / au-dessous de leur cible
+  aérienne, piqué à mi-altitude sur une cible au sol, plané d'approche, vitesse réduite en montée raide et divisée par
+  2 dans les 0x600 finaux) ; passe de mitraillage (cible trop proche pour tourner : tout droit puis demi-tour) ;
+  évitement du bord de carte ; cercle de combat tournoyant (`dogfight`).
+- Patrouille (`do_air_patrol`) : points de passage (relatifs au porte-avions d'origine), orbite du dernier, l'ordre
+  suivant de la file prend le relais ; toutes les 16 images cible près du dernier point (avions en chemin, le reste
+  une fois arrivé) → STRAFE en tête ; toutes les 32 images bâtiment ennemi vu au point courant → STRAFE. STRAFE
+  (`do_strafe`) : anticipation d'un avion à plus de 0xc00, cible perdue → retour à la patrouille ou à la base ; STRAFE
+  sans cible = rappel / changement de base (vide la file à l'atterrissage).
+- File de lancement (`Object::do_launch`, FRAMES_BETWEEN_LAUNCHES = 15 lu dans .data) : les ordres donnés à des avions
+  dans une base y attendent ; un avion plein part toutes les 15 images (changement de base vers une base pleine →
+  patrouille au-dessus ; STRAFE sans cible ni point → abandonné). Les ordres restent à l'atterrissage (non explicites) :
+  l'avion refait le plein et repart. Silo : le missile lance le compte à rebours du silo (sa recharge), puis
+  `Build::do_missile_launch` (événement 20 : son MISSILE_LAUNCHED, « missile détecté » 0x8fc, « nucléaire lancé »
+  0x8e8 / « détecté » 0x8d4 + sons).
+- IA aérienne de `do_launch` (joueurs non humains, toutes les 32 images) : meilleure cible entre villes attaquées
+  (alliées × 2), forts et merveilles ennemis (pondération des merveilles, ×10 / ×100), en évitant la DCA 0x20b à
+  0x900 sans STEALTHBOMBER ; les avions de la base y patrouillent (chasseurs seuls au-dessus d'un allié). Silo (toutes
+  les 128 images) : nucléaire sur villes (bâtiments × (pv + 1000)), forts, merveilles sans unité amie à 0x1800 et pas
+  à l'Armageddon ; autres missiles : villes attaquées (sinon 1 fois sur 10, ÷ 50), forts, merveilles, bâtiments.
 - Interface (Mac + SDL) : Frappe aérienne, Patrouille aérienne, Rappel sur les avions et les bases ; clic droit avec
   des avions = frappe sur un ennemi, sinon patrouille.
 - Déterministe (test 3 chasseurs vs 2 chasseurs + 1 fantassin, arm64 = x86_64).
@@ -89,14 +113,18 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Missiles : bouclier antimissile à l'impact (messages 0x690 / 0x6a4) ; nucléaire (`sim/nuke.*`, Nuke::add_nuke /
   do_damage) : onde de choc de 100 à SPLASH × 0xc0 (délai 10, 30 images), dégâts une fois par objet, déclaration de
   guerre des IA touchées sur leur sol, Armageddon +1 à 110 images ; `nukes_in_flight`.
-- IA / réactions (comme l'original, qui n'a pas d'IA aérienne à part) : une base touchée fait décoller un chasseur
-  plein (`Object::attempt_launch`, intervalle 8 images supposé) ; un avion formé part en patrouille vers le premier
-  point de ralliement de sa base ; les attaques de groupe recadrent les STRAFE en cours.
-- Roulis / tangage (`bank_aircraft` / `pitch_aircraft` simplifiés, présentation seule) et rendu des avions à leur
-  altitude (ils étaient dessinés au sol).
-- Simplifié : vol à vitesse constante (pas de `do_air_physics` complet), file de lancement des bases
-  (`Object::do_launch`, FRAMES_BETWEEN_LAUNCHES) non modélisée, champignon / cratère nucléaires non dessinés,
-  points de ralliement suivants, ralliement sur un bâtiment ennemi / une autre base.
+- Réactions : une base touchée fait décoller son dernier chasseur plein (`Object::attempt_launch`, compteur de lancement
+  plein, rien en cours) ; porte-avions en patrouille → `Group::action_scramble` (avions au repos et pleins en patrouille
+  au-dessus) ; un porte-avions neuf arrive avec ses chasseurs-bombardiers (le maximum) ; ralliement (`Build::train`) :
+  tous les points valides deviennent des points de passage, le premier sur un bâtiment ennemi → STRAFE (missile refusé
+  par un bouclier : 0x99c en rouge), sur une autre de nos bases → changement de base ; les attaques de groupe recadrent
+  les STRAFE en cours. Tir anti-aérien : FLY_LOW à moins de 0x900 de la cible / du point / de la base
+  (`is_flying_low`), sinon FLY_HIGH.
+- Rendu nucléaire (NukeOut, événement 21) : anneaux de feu / de poussière suivant l'onde, champignon (tige, chapeau),
+  éclair d'impact, tremblement de la caméra, sol brûlé permanent (`nukescorchedearth1..4.tga`, modèles `nukestem`,
+  `nukecap`, `nukeglowring`, `nukedustring`). Formes approchées (les shaders de bruit de l'original ne sont pas portés).
+- Avions dessinés à leur altitude avec roulis et tangage. Simplifié : relief du cratère (`terraform_for_nuke` non
+  décompilé), animation d'atterrissage (spec anim), oiseaux gaia.
 
 ### Interface
 - **Une seule application pour tous les OS** (2026-12-01) : toute l'appli est dans `apps/shared/` (options de la ligne
@@ -175,6 +203,12 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ## Reste à faire (par priorité)
 
 1. **Interface**
+   - Menus réels (2026-12-03) : pages de topmenu.xml (MAINMENU / SOLO / MULTI / OPTIONS) avec help.xml, Options et
+     profils (optionswin.xml, six volets, `apps/shared/optionswin.*`, réglages appliqués en jeu : vitesse, couleurs
+     de relation, verbosité, volumes / musique, vitesse de défilement, départ en pause, options de leader), menu de
+     jeu de MainMenu::go (Options, Charger, Astuces, Abandonner = Verb::Resign, Stats, Quitter), fenêtre d'astuces,
+     crédits, À propos. Résolutions natives (modes de l'écran, plein écran) et langue (langues présentes dans Data/,
+     polices CJK de secours). Restent : « Window / Windowed / Profiles / Player Names » non traduits.
    - Bibliothèque : faite (sous-couches d'âges et messages « désactivée » vérifiés le 2026-12-02). Restent les codes
      2 à 4 d'`options_disabled` (unités isolées en territoire contesté / ennemi, neutralisées : état d'unité vslot 0x60
      non porté) et la vérification que les techs au-delà de l'âge de fin sont bien cachées.
@@ -186,11 +220,16 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; le panneau de statistiques lui-même reste à faire.
    - Infobulles : objets de la carte (nom, propriétaire, PV), minicarte, plafonds et boutons de barre (help.xml)
      faites (2026-12-02) ; restent OPTION_STATX / GOOD / QUEUE / UNIT_INFO, terrain (OPTION_LAND), frontières,
-     niveaux de verbosité. Raccourcis : table par
-     défaut faite (2026-12-02) ; restent la personnalisation (playerprofile.xml), chat, ping, messages, statistiques,
-     CYCLE_PATRIOT, OPTION_LEFT / RIGHT, QUEUE, rotation des bâtiments.
+     (niveaux de verbosité faits le 2026-12-03 : Scene::load_help_key, LV/MV/NV/V, $HOTKEYSTRING). Raccourcis : table par
+     défaut faite (2026-12-02), personnalisation faite (2026-12-03 : volet Raccourcis, `keymap.cpp`, prefs
+     « Hotkey.NOM », touche affichée dans les infobulles). Chat (ChatBox, Verb::Chat, « Dialoguer ac alliés / tous /
+     ennemis »), ping (Verb::Ping = process_ping, pic d'un point, anneau minicarte + son PING), OPTION_LEFT / RIGHT
+     (do_rotate : formation ±60°), CYCLE_PATRIOT (héros de gouvernement), touche QUEUE faits le 2026-12-03.
+     Restent : modificateurs Maj / Ctrl de QUEUE (-5 / -10) et de la rotation (45° / 30° / 20°), chat personnalisé
+     (chat_set), arcs de ping (PingSplineGenerator).
    - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp), résumé (draw_summary) et biens
-     échangeables (draw_current_resources) faits le 2026-12-02 ; restent le chat, le verrou des équipes
+     échangeables (draw_current_resources) faits le 2026-12-02 ; chat en jeu fait (2026-12-03) ; restent les boutons de
+     chat de la fenêtre diplo, le verrou des équipes
      (team_style de draw_current_resources et 0xe740) et l'art des en-têtes. Statistiques.
 2. **Carte de commandes** : terminée le 2026-12-03 (patrouille QUEUE_LAST, tir au sol des avions, emballage /
    déballage de l'artillerie, messages « hors de portée » / « territoire allié »). Historique : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
@@ -200,7 +239,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    « territoire en paix ».
 3. **Héros** : sorts ciblés (espions), aura de LOS, soins des chariots de ravitaillement, apparition et
    réapparition des héros de gouvernement, IA espions / spéciales, bouton STOP_SPELL (interface).
-4. **Aviation** : faite le 2026-12-03 (voir la section Aviation) ; restent les simplifications listées.
+4. **Aviation** : terminée le 2026-12-03 (voir la section Aviation).
 5. **Sauvegardes / chargement** : faits en format « rejeu » (`apps/shared/savegame.*`). Restent : les scripts qui
    lisent l'interface (tutoriels : sélection, curseur) ne sont pas rejoués à l'identique ; réponses aux popups de
    script non rejouées en LAN ; temps de chargement proportionnel à la durée de la partie ; format natif `.rsv` non lu.
@@ -528,3 +567,39 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   silo → vol jusqu'au point, explosion f192, onde de choc sur 1:53 puis les unités voisines (multiplicateur 256 → 116).
   Correctif : un missile (sans MAX_RANGE) explose seulement au-dessus du point. Partie IA 3000 images `--ai-every 8` :
   autovérification de déterminisme OK. Non testés : exe Windows / SDL, comparaison arm64 / x86_64, rendu du roulis.
+- 2026-12-03 (suite) : aviation terminée. `sim/air.cpp` réécrit d'après `re/decomp/air`, `air2` (nouveau :
+  Build::do_missile_launch, Group::action_scramble, Unit::do_patrol, Build::process, Unit::process, NukeOut::draw) et
+  `airai` :
+  - vol complet (`do_air_physics`, `bank_aircraft`, `pitch_aircraft`, `air_turn_speed`, `check_fuel` avec approche
+    de piste, `land_plane`) ;
+  - patrouille à points de passage, STRAFE en tête de file, rappel / changement de base = STRAFE sans cible ;
+  - file de lancement `Object::do_launch` (FRAMES_BETWEEN_LAUNCHES = 15) et son IA (aérodromes / porte-avions toutes
+    les 32 images, silos toutes les 128) ; `Build::do_missile_launch` (événement 20, messages et sons) ;
+  - carburant / plein / soin dans `Unit::process` ; `attempt_launch` réel ; scramble des porte-avions en patrouille ;
+    aile complète des porte-avions neufs ; ralliement complet ; `is_flying_low` dans les tirs anti-aériens ;
+  - rendu nucléaire (événement 21 : anneaux, champignon, éclair, tremblement de caméra, sol brûlé).
+  `ron-sim` : `--patrol` sur des avions ou une base envoie LAUNCH_PATROL ; les unités `--spawn` sont suivies ; le dump
+  affiche z / roulis / tangage / carburant / RTB des avions. Tests cemicrowars :
+  - aérodrome + 3 chasseurs, patrouille : décollages f20 / f35 / f50, montée, orbite inclinée (roulis ±55), retour à
+    sec (f420), atterrissage, plein (−2 / image), redécollage, second retour f1270 → atterrissage f1520 ;
+  - silo + bombe nucléaire : compte à rebours, vol, explosion sur 1:51 (f240) ;
+  - déterminisme OK : 500 images et partie IA 3000 images.
+  Non testés : rendu à l'écran (Mac / SDL), comparaison arm64 / x86_64.
+- 2026-12-03 (interface) : vrais menus et options. `frontend.cpp` lit les pages de topmenu.xml (boutons non portés
+  grisés avec une aide), `optionswin.cpp` (nouveau) porte OptionsWin (six volets, art d'optionswin.xml, réglages en
+  prefs « opt.* » avec les valeurs par défaut de PlayerProfile::default_*), `keymap.cpp` (nouveau) les raccourcis
+  personnalisables (table régénérée par `re/tools/keymap.mjs --cpp` : 328 entrées, masque de groupes). Langues :
+  `available_languages`, UTF-16 des fichiers chinois, police CJK de secours (ui.cpp), choix RON_LANG > prefs > langue
+  système. Résolutions : `Host::display_modes` / `set_fullscreen` (Mac + SDL), l'UI suit la résolution choisie.
+  Menu de jeu de MainMenu::go, Options en jeu (F11), astuces (help.xml TIPS), `Verb::Resign` (leader_defeat 6).
+  Captures FR vérifiées : menu principal, Solo, Options (Partie, Raccourcis, Graphiques, Joueur), menu de jeu,
+  Options en jeu, astuces. ron-sim caribbean : auto-contrôle de déterminisme OK.
+- 2026-12-03 (interface, suite) : options appliquées au lancement (`applyOptions` + `sendLeaderOptions` à la fin de
+  `startInteractive` : volumes effets / musique, musique en jeu, départ en pause, vitesse de défilement × scroll_speed/6).
+  Raccourcis : chat (82..85, boîte de saisie, `textInput` relayé par App::text), ping (86, loc 0xe9c0 en consigne,
+  clic = `issue_ping`), Verb::Ping (50) / Verb::Chat (75, texte encodé dans le paquet LAN seulement pour ce verbe),
+  GameEvent 40 / 41 (sons PING, INCOMING_CHAT / MY_OWN_CHAT, visibles des alliés / selon l'audience), rotation de
+  formation (21 / 22), CYCLE_PATRIOT (325 / 326), QUEUE (166). Test : `RON_CHAT_TEST=texte ronmap ... --frames 30`
+  (ligne « King Ferdinand V: ... », anneau de ping sur la minicarte). Décompilés : `re/decomp/hotkeys2`, `re/decomp/ping`.
+  Remarque : les offsets loc se lisent avec StringTables (un regex naïf sur translated_strings.xml est décalé d'un).
+  ron-sim caribbean : auto-contrôle OK ; build SDL OK.
