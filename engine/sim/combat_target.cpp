@@ -6,6 +6,7 @@
 
 #include "sim/ai.hpp"
 #include "sim/combat_internal.hpp"
+#include "sim/spells.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/groups.hpp"
@@ -731,8 +732,14 @@ int32_t think_attack(Game& g, Unit& u) {
 	}
 	if (L.flags2 & leaderflag2::kCombatAiOff) player_style = true;
 	if ((u.ptype->unit_flags2 & utflag2::kPacker) && (u.unit_masks & umask::kPacked) && !type_is(*u.ptype, 62, true)) {
-		// TODO(packers): get_packer_stance; PACKER_AUTO casts UNPACK after an idle threshold. Packing is not
-		// simulated, so packed packers behave as PACKER_NEVER.
+		// Think_attack @5f5b0a: PACKER_AUTO unpacks once idle long enough (3 checks for 0x7b, else 21, 7 for humans).
+		if (unit_packer_stance(u) == 0) {
+			const int32_t th = unit_is(g, u, 0x7b) ? 3 : (L.flags & leaderflag::kHuman) ? 7 : 0x15;
+			if (u.idle >= th) {
+				add_cast_order(g, u, -1, -1, -1, -1, spell::kUnpack, kQueueFirst, false);
+				return 0;
+			}
+		}
 		if (player_style) return 0;
 	}
 	int32_t R = -1;
@@ -809,7 +816,10 @@ void think_combat(Game& g, Unit& u) {
 		if (!on_tick) {
 			if (u.near_o >= 0 && u.near_who >= 0 && get_combat_stance(g, u) < kHoldFire &&
 			    alive_at(g, u.near_o, u.near_who) && is_in_range(g, u, u.near_o, u.near_who, 0)) {
-				// TODO(packers): a PACKED packer with a non-AUTO packer stance only clears NEW_THINK.
+				if ((u.ptype->unit_flags2 & 4) && (u.unit_masks & umask::kPacked) && unit_packer_stance(u) != 0) {
+					u.flags &= uint8_t(~objflag::kNewThink);  // PACKER_NEVER, packed: holds
+					return;
+				}
 				add_attack_order(g, u, u.near_o, u.near_who, kQueueNew, 0, false);
 				u.flags &= uint8_t(~objflag::kNewThink);
 				return;
@@ -817,8 +827,9 @@ void think_combat(Game& g, Unit& u) {
 		} else {
 			bool r = false;
 			if (type_is(*u.ptype, 62, true)) {
-				// Dutch armed merchants: a packed one thinks as a merchant first. TODO(packers): is_packing_or_unpacking.
-				r = ((u.unit_masks & umask::kPacked) && think_merchant(g, u) != 0) || think_attack(g, u) != 0;
+				// Dutch armed merchants: a packed one thinks as a merchant first (not while packing / unpacking).
+				r = ((u.unit_masks & umask::kPacked) && !unit_is_packing_or_unpacking(u) && think_merchant(g, u) != 0) ||
+				    think_attack(g, u) != 0;
 			}
 			if (!r && u.ptype->attack != 0 && (u.ptype->role & role::kCombat)) r = think_attack(g, u) != 0;
 			if (r) {
@@ -888,7 +899,8 @@ void target_opportunity(Game& g, Unit& u0, int32_t ox, int32_t whom, bool from_g
 	Unit& u = *up;
 	if (!valid_target(g, u, ox, whom, nullptr)) return;
 	if (get_combat_stance(g, u) == kHoldFire) return;
-	const bool pk = false;  // TODO(packers): PACKER_NEVER and (PACKED or packing)
+	const bool pk = (u.ptype->unit_flags2 & 4) && unit_packer_stance(u) == 1 &&
+	                ((u.unit_masks & umask::kPacked) || unit_is_packing(u));  // PACKER_NEVER and (PACKED or packing)
 	const OrderType ot0 = u.order_type();
 	if (ot0 == kStrafe || ot0 == kAirPatrol || ot0 == kAirAttackGround) return;
 	Object& T = *g.object(whom, ox);

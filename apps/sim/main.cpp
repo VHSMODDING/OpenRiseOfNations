@@ -56,6 +56,8 @@
 #include <vector>
 
 #include "assets/scenario.hpp"
+#include "sim/trig.hpp"
+#include "sim/air.hpp"
 #include "sim/anim_assets.hpp"
 #include "sim/combat.hpp"
 #include "sim/commands.hpp"
@@ -75,7 +77,7 @@ using namespace ron::sim;
 
 struct Script {
 	enum Kind { Move, Halt, Form, Attack, Build, Queue, Rally, Swarm, Disband, Unqueue, Gather, CityGather, Buy, Sell,
-		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm, Guard, Follow, AttackGround, SetTransport, Disembark, Spawn } kind = Move;
+		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm, Guard, Follow, AttackGround, SetTransport, Disembark, Spawn, StopSpell } kind = Move;
 	int32_t who = 0;
 	std::vector<int32_t> objs;
 	int32_t x = 0, y = 0, frame = 0, form = -1, queue = 2, rotate = 0;
@@ -1291,7 +1293,23 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 			} else if (s.kind == Script::Spawn) {
 				// Test only (not a command): Objects::init_unit of the type at (x, y).
 				const int32_t t = find_type(*g, s.type);
-				const int32_t o = t >= 0 ? init_unit(*g, s.who, t, s.x, s.y) : -1;
+				int32_t o = -1;
+				if (t >= kBuilds) {
+					// A finished building (Objects::init_build + Build::activate, as the AI places).
+					o = init_build_site(*g, s.who, t, s.x, s.y, false, -1);
+					if (o >= 0) build_activate_full(*g, *g->build(s.who, o), false, true, false);
+				} else if (t >= 0) {
+					o = init_unit(*g, s.who, t, s.x, s.y);
+					// A plane spawned on a base of its owner goes inside it.
+					Unit* u = o >= 0 ? g->unit(s.who, o) : nullptr;
+					if (u && unit_is_plane(*u)) {
+						for (const auto& b : g->objects[size_t(s.who)].builds)
+							if (b && b->alive() && can_carry_plane(*g, *b, *u) && vector_dist(b->x - s.x, b->y - s.y) < 0x600) {
+								unit_go_inside(*g, *u, b->o, b->who);
+								break;
+							}
+					}
+				}
 				if (print) std::printf("  f%-5d SPAWN %s -> %d:%d at (%d, %d)\n", g->frame, s.type.c_str(), s.who, o, s.x, s.y);
 			} else if (s.kind == Script::SetTransport) {
 				cm.issue_set_transport(*g, s.objs, s.action != 0);
@@ -1302,6 +1320,10 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				cm.issue_move_to(*g, s.objs, s.x, s.y, kQueueNew, -1, false, 0, 1, -1, true);
 				if (print) std::printf("  f%-5d DISEMBARK (%d, %d) by %d:%d%s\n", g->frame, s.x, s.y, s.who,
 				                       s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
+			} else if (s.kind == Script::StopSpell) {
+				cm.issue_stop_spell(*g, s.objs);
+				if (print) std::printf("  f%-5d STOP_SPELL by %d:%d%s\n", g->frame, s.who, s.objs.empty() ? -1 : s.objs[0],
+				                       s.objs.size() > 1 ? "+" : "");
 			} else if (s.kind == Script::Alarm) {
 				cm.issue_alarm(*g, s.objs);
 				if (print) std::printf("  f%-5d ALARM by %d:%d%s\n", g->frame, s.who, s.objs.empty() ? -1 : s.objs[0],
@@ -1437,6 +1459,14 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 			print_production(*g, true);
 			print_new_units(*g, rr.initial_uids);
 		}
+		for (int32_t w = 0; w < 8; w++) {  // decoys alive (Create Decoys)
+			int32_t n = 0, first = -1;
+			for (int32_t o = 0; o < g->objects[size_t(w)].unit_mark; o++) {
+				const Unit* u = g->unit(w, o);
+				if (u && u->alive() && (u->unit_masks & umask::kDecoy)) n++, first = first < 0 ? o : first;
+			}
+			if (n) std::printf("decoys of %d: %d units (first %d:%d)\n", w, n, w, first);
+		}
 		std::printf("final frame %d tick %d rng %08x digest %016llx\n", g->frame, g->tick, g->rng.seed(),
 		            (unsigned long long)rr.digests.back());
 		if (fo.fog_check) {
@@ -1542,6 +1572,7 @@ int main(int argc, char** argv) {
 			else if (std::strcmp(argv[i], "--spawn") == 0) scripts.push_back(parse_prod(Script::Spawn, argv[i + 1]));  // WHO:0@TYPE@X,Y@FRAME (test only)
 			else if (std::strcmp(argv[i], "--set-transport") == 0) scripts.push_back(parse_prod(Script::SetTransport, argv[i + 1]));  // WHO:o@FRAME/flag
 			else if (std::strcmp(argv[i], "--disembark") == 0) scripts.push_back(parse_prod(Script::Disembark, argv[i + 1]));  // WHO:o@X,Y@FRAME
+			else if (std::strcmp(argv[i], "--stop-spell") == 0) scripts.push_back(parse_prod(Script::StopSpell, argv[i + 1]));  // WHO:o@FRAME
 			else if (std::strcmp(argv[i], "--alarm") == 0) scripts.push_back(parse_prod(Script::Alarm, argv[i + 1]));  // WHO:o@FRAME
 			else if (std::strcmp(argv[i], "--explore") == 0) scripts.push_back(parse_prod(Script::Explore, argv[i + 1]));  // WHO:o@FRAME
 			else if (std::strcmp(argv[i], "--spell") == 0) scripts.push_back(parse_prod(Script::Spell, argv[i + 1]));

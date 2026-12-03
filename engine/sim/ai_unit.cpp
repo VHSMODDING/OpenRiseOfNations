@@ -6,11 +6,13 @@
 // Unit_think_spellcaster@005f27a0.c, Unit_explore_goody@005f9780.c, re/decomp/ai_port/Unit_find_goody_box@005f2540.c,
 // ObjectsData_find_unit_ordered (+ asm: the distance is to the unit's orders_x / orders_y).
 #include <algorithm>
+#include <cstdio>
 
 #include "sim/ai_internal.hpp"
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
 #include "sim/orders.hpp"
+#include "sim/spells.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
@@ -59,20 +61,53 @@ int32_t base_type_of(const Game& g, const Unit& u) {  // UnitType vslot 0xe4 (ba
 	return t;
 }
 
-// Unit::think_spellcaster @5f27a0. Spell casting (SpellTypeData::is_castable, mana, add_cast_order) is not simulated:
-// every "castable" test is false here, so the function returns 0 but makes the S1 draw where the original does for
-// special units. TODO(spells): the human COUNTERINTEL branch, spies, the hero S2 coin, the casts.
+}  // namespace
+
+// Unit::think_spellcaster @5f27a0. Heroes cast their self spells (decoys when idle, forced march or ambush on the
+// move); special units make the S1 draw. Targeted casts are not simulated yet: every test of a targeted spell
+// (COUNTERINTEL 631, SNIPER 641, BRIBE) is taken as not castable. TODO(spells): the human COUNTERINTEL branch, spies.
 int32_t think_spellcaster(Game& g, Unit& u) {
 	const Leader& L = LD(g, u.who);
 	if (L.flags & leaderflag::kHuman) return 0;  // (is_special && castable 631 && target: not simulated)
 	if (get_diff(g, u.who) < 2 || (u.unit_masks & umask::kDecoy)) return 0;
 	if (type_is(*u.ptype, ptype::kSpy)) return 0;  // needs is_cloaked and castable spells
-	if (!is_special(u)) return 0;                   // heroes: S2 needs the guy field +0x84 (TODO)
+	auto mana_for = [&](int32_t t) { return unit_mana(g, u) >= u.mana_burn + g.type(t).mana; };
+	if (!is_special(u)) {
+		if (!(u.ptype->unit_flags2 & 0x20)) return 0;  // UnitData::is_hero
+		int32_t t;
+		if (!unit_is_moving(u)) {
+			// Idle: Create Decoys, unless the leader already has a decoy.
+			const int32_t mark = g.objects[size_t(u.who)].unit_mark;
+			for (int32_t o = 0; o < mark; o++) {
+				const Unit* d = g.unit(u.who, o);
+				if (d && d->alive() && d->o_up < 0 && (d->unit_masks & umask::kDecoy)) return 0;
+			}
+			if (!mana_for(spell::kDecoy)) return 0;
+			t = spell::kDecoy;
+		} else {
+			if (u.guys.empty() || u.guys[0].avg_speed == 0) return 0;
+			if (!(L.flags & 0x8000) && (rnd_raw(g) & 1)) {  // no forced march running: a coin
+				if (!mana_for(spell::kMarch)) return 0;
+				t = spell::kMarch;
+			} else {
+				// Ambush, in someone else's territory.
+				const int32_t wx = wcoord_of(u.x), wy = wcoord_of(u.y);
+				const int32_t terr = g.world.in_w(wx, wy) ? g.world.w(wx, wy).who : -1;
+				if (terr < 0 || terr == u.who) return 0;
+				if (!mana_for(spell::kAmbush)) return 0;
+				t = spell::kAmbush;
+			}
+		}
+		add_cast_order(g, u, -1, -1, u.x, u.y, t, kQueueFirst, false);
+		return 1;
+	}
 	// SNIPER (641) not castable; then the S1 draw (always made here).
 	const int32_t r = rnd_raw(g);
 	if (r % 3 != 0 && object_get_army(g, u) < 0) return 0;
 	return 0;  // COUNTERINTEL (631) not castable
 }
+
+namespace {
 
 int32_t find_goody_box(Game& g, Unit& u) {  // Unit::find_goody_box @5f2540
 	if (u.ptype->domain != 0) return 0;

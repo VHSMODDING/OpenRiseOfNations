@@ -1,0 +1,9 @@
+re/analysis/callers_airai.txt
+2
+Group::action_flight
+Group::action_air_patrol
+Group::action_scramble
+Group::action_launch_patrol
+Group::action_air_attack_ground
+Unit::find_new_air_target
+Unit::find_new_bomber_target

@@ -1,0 +1,8 @@
+re/analysis/callers_nuke.txt
+1
+Nuke::add_nuke
+Nuke::do_damage
+Game::get_armageddon
+LeaderData::get_nukes
+LeaderData::can_nuke
+LeaderData::is_nuke_embargo

@@ -18,6 +18,7 @@ struct GuyView {
 	int32_t anim = 0;  // UnitAnim of the guy (CHAR_*)
 	int32_t gpiece = -1;  // graphics piece (AssetAnimSource::piece_name gives its unit_graphics.xml <UNIT> name)
 	uint32_t cur_time = 0, end_time = 0;  // animation clock in simulation frames (end_time = the animation's length)
+	float roll = 0, pitch = 0;            // aircraft attitude, degrees (Guy::roll / pitch)
 };
 
 struct UnitView {

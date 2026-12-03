@@ -3,6 +3,7 @@
 // Unit::come_out, unqueue and refunds, gather points, BUILDMASK, libraries, Unit::set_type, containment.
 #include <algorithm>
 
+#include "sim/air.hpp"
 #include "sim/ai.hpp"
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
@@ -964,7 +965,16 @@ int32_t build_train(Game& g, Build& b, int32_t t) {
 	if (unit_stance_type(*U.ptype) == build_stance_type(g, b.type)) unit_set_stance(g, U, b.stance);
 	unit_go_inside(g, U, b.o, who);
 	if (b.ptype->obj_masks & 0x200) {
-		// TODO(air): aircraft-housing buildings (airbase patrols, strafes, rebasing).
+		// Build::train @62fb10: a new plane (not a missile or helicopter) flies to the base's first valid rally
+		// point on an air patrol. TODO(air): later rally points as patrol waypoints; a rally point on an enemy
+		// building (strafe) or on another base (rebase).
+		if (unit_is_plane(U) && !(U.ptype->obj_masks & 0x8000000) && !(U.ptype->unit_flags & 0x20)) {
+			for (const GatherPoint& gp : b.gather) {
+				if (gp.x < 0 || gp.y < 0 || gp.x >= g.world.xs * 0x300 || gp.y >= g.world.ys * 0x300) continue;
+				add_air_patrol_order(g, U, gp.x, gp.y, kQueueNew);
+				break;
+			}
+		}
 		if (unit_is(g, U, ptype::kHelicopter) && unit_come_out(g, U, 0) != 0) {
 			object_die(g, U, 0, -1, 0.0f);
 			return -1;

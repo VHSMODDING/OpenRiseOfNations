@@ -640,6 +640,7 @@ void objects_inc_time(Game& g) {
 		}
 	}
 	ammo_inc_time_all(g);  // every live Ammo in slot order
+	nuke_do_damage(g);     // Objects::inc_time -> Nuke::do_damage
 	deaths_inc_time(g);    // every corpse
 	farms_inc_time(g);     // Farms::inc_time (G9); Doober / Surf: presentation
 }

@@ -177,6 +177,9 @@ struct Guy {
 	int32_t type = 0x32;  // TypeIndex
 	int32_t x = -0x600, y = -0x600, z = 0;
 	uint32_t angle = 0, last_angle = 0;
+	// Aircraft attitude for drawing (Guy +0x44 roll from Unit::bank_aircraft, pitch from pitch_aircraft), degrees.
+	// Presentation only: never read by the simulation.
+	float roll = 0, pitch = 0;
 	std::array<int32_t, 4> turret_angles{}, des_turret_angles{};
 	int32_t track_dx = 0, track_dy = 0;
 	int32_t des_x = 0, des_y = 0;
@@ -204,6 +207,7 @@ struct Object {
 	const Type* ptype = nullptr;
 	int32_t myhits = 0, damage = 0;
 	int16_t inside_down = -1;
+	int32_t launch_frame = -0x10000;  // last Object::attempt_launch scramble (stands for the launch counter +0x41)
 	// Per-wcoord object list (WData.down/down_who is the head): `down` = next (older) object, `up` = previous.
 	int16_t up = -1, down = -1, down_who = 0;
 	int8_t up_who = 0;

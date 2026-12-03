@@ -127,6 +127,7 @@ struct SimFigure {
 	double clip_ms = 0;
 	int team = 1;
 	float scale = 1;  // set_unit_scale (ScriptPresentation::unit_scale by graphics piece)
+	float z = -1, roll_deg = 0, pitch_deg = 0;  // flying units: altitude (-1: on the ground) and attitude
 };
 // A projectile in flight or stuck in the ground (drawn with its effects_graphics.xml AMMO piece).
 struct SimShot {
@@ -190,7 +191,8 @@ public:
 	bool placeBuilding_x_y_team(const std::string& name, float x, float y, int team);
 	bool placeUnit_x_y_angle_team(const std::string& name, float x, float y, float deg, int team);
 	void drawUnitGraphic_anim_ms_x_y_angle_team_encoder(int graphic, int anim, double ms, float x, float y, float deg, int team, rg::Encoder& enc);
-	void drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(int graphic, int anim, double ms, float x, float y, float deg, int team, float extra, rg::Encoder& enc);
+	void drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(int graphic, int anim, double ms, float x, float y, float deg, int team, float extra, rg::Encoder& enc,
+	                                                          float z = -1, float roll = 0, float pitch = 0);
 	void encodeUnits(rg::Encoder& enc);
 	void encodeHealthBars(rg::Encoder& enc);
 	bool simulating();

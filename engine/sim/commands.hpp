@@ -100,6 +100,7 @@ public:
 	                   int32_t width = -1, bool disembark = false);
 	// SET_TRANSPORT (5): i32 flag (in `set`). Options::do_transport / the DISEMBARK pick.
 	bool issue_set_transport(const Game& g, const std::vector<int32_t>& objs, bool flag);
+	bool issue_stop_spell(const Game& g, const std::vector<int32_t>& objs);
 	bool issue_halt(const Game& g, const std::vector<int32_t>& objs);
 	// ATTACK: the current group attacks objects[whom][ox] (CommandPackage::process_attack -> Group::action_attack
 	// with mandatory 1). `ignore` bits skip siege (4), special (2) and spy-class (1) members.

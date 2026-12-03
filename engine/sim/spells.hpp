@@ -16,7 +16,19 @@ constexpr int32_t kBribe = 0x275, kAmbush = 0x27b, kMarch = 0x27c, kEntrench = 0
                   kDecoy = 0x27a;
 // SpellTypeData::spell_flags (craftrules FLAGS letters, a = bit 0).
 constexpr uint32_t kResearched = 0x1, kTargetMask = 0xe, kNoCancel = 0x40, kAsGroup = 0x1000;
+constexpr int32_t kPack = 0x28b, kUnpack = 0x28c;  // PACK 651 / UNPACK 652; PACK2..4 / UNPACK2..4 follow in pairs
 }  // namespace spell
+
+// TypeData::is_pack @470540 / is_unpack @470510.
+inline bool spell_is_pack(int32_t t) { return t == 0x28b || t == 0x28d || t == 0x28f || t == 0x291; }
+inline bool spell_is_unpack(int32_t t) { return t == 0x28c || t == 0x28e || t == 0x290 || t == 0x292; }
+// UnitData::is_unpacking @60a4b0, is_packing_or_unpacking @60a410 (fog.cpp, with is_packing).
+bool unit_is_packing(const Unit& u);
+bool unit_is_unpacking(const Unit& u);
+bool unit_is_packing_or_unpacking(const Unit& u);
+// UnitData::get_packer_stance @610970: the unit's stance when its type has the packer stance (0 AUTO, 1 NEVER),
+// else PACKER_NEVER.
+int32_t unit_packer_stance(const Unit& u);
 
 int32_t unit_mana(const Game& g, const Unit& u);       // UnitData::mana @609a50
 int32_t unit_mana_left(const Game& g, const Unit& u);  // UnitData::mana_left @609a30
@@ -33,6 +45,7 @@ int32_t do_cast(Game& g, Unit& u, Order& o);  // Unit::do_cast @5ebfe0
 void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y);  // SpellType::cast @676ce0
 // Group::action_spell @6fe1a0 (self-targeted spells; targeted spells are TODO).
 void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom, int32_t x, int32_t y);
+void group_action_stop_spell(Game& g, Group& gr);  // Group::action_stop_spell @6fd7a0 (STOP_SPELL, opcode 29)
 
 // Caster::process_spells @739ad0 on hero slot `slot` of `who` (all: end every spell, as close_hero does).
 void caster_process_spells(Game& g, int32_t who, int32_t slot, bool all);

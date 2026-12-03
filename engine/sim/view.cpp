@@ -76,7 +76,7 @@ void fill(const Game& g, const Unit& u, UnitView& v, bool with_guys) {
 		for (size_t i = 0; i < u.guys.size(); i++) {
 			if (int32_t(i) >= u.guy_mark && int32_t(i) < squad) continue;  // dead squad figures
 			const Guy& gy = u.guys[i];
-			v.guys.push_back({gy.x, gy.y, gy.z, gy.angle, gy.cur_anim, gy.gpiece, gy.cur_time, gy.end_time});
+			v.guys.push_back({gy.x, gy.y, gy.z, gy.angle, gy.cur_anim, gy.gpiece, gy.cur_time, gy.end_time, gy.roll, gy.pitch});
 		}
 	}
 }

@@ -1,0 +1,7 @@
+re/decomp/packers
+Unit::set_new_location
+Unit::fight
+Unit::think_attack
+Unit::kill_current_order
+Group::action_attack
+Unit::target_opportunity

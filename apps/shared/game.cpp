@@ -789,14 +789,26 @@ void MapRenderer::drawUnitGraphic_anim_ms_x_y_angle_team_encoder(int graphic, in
 	drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(graphic, anim, ms, x, y, deg, team, 1, enc);
 }
 
-void MapRenderer::drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(int graphic, int anim, double ms, float x, float y, float deg, int team, float extra, rg::Encoder& enc) {
+void MapRenderer::drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(int graphic, int anim, double ms, float x, float y, float deg, int team, float extra, rg::Encoder& enc,
+                                                                    float fz, float roll, float pitch) {
 	const ron::UnitGraphic& g = _units.units()[size_t(graphic)];
 	const float s = g.scale * kGuyScale * extra, a = deg * float(M_PI) / 180.0f;
-	// Objects stand on the ground, but never below sea level: ships float at z = 0 over the sea floor.
-	const float z = std::max(0.0f, _terrain.sample_height(x, y));
+	// Objects stand on the ground, but never below sea level: ships float at z = 0 over the sea floor; aircraft
+	// fly at their own altitude.
+	const float ground = std::max(0.0f, _terrain.sample_height(x, y));
+	const float z = fz >= 0 ? std::max(ground, fz) : ground;
 	const float c = std::cos(a), sn = std::sin(a);
-	const simd_float4x4 world = simd_matrix(simd_make_float4(c * s, sn * s, 0, 0), simd_make_float4(sn * s, -c * s, 0, 0),
-	                                        simd_make_float4(0, 0, s, 0), simd_make_float4(x, y, z, 1));
+	simd_float4x4 world = simd_matrix(simd_make_float4(c * s, sn * s, 0, 0), simd_make_float4(sn * s, -c * s, 0, 0),
+	                                  simd_make_float4(0, 0, s, 0), simd_make_float4(x, y, z, 1));
+	if (roll != 0 || pitch != 0) {
+		// Model space: bank about the model's forward axis (y), pitch about its side axis (x).
+		const float r = roll * float(M_PI) / 180.0f, p = pitch * float(M_PI) / 180.0f;
+		const simd_float4x4 Rr = simd_matrix(simd_make_float4(std::cos(r), 0, -std::sin(r), 0), simd_make_float4(0, 1, 0, 0),
+		                                     simd_make_float4(std::sin(r), 0, std::cos(r), 0), simd_make_float4(0, 0, 0, 1));
+		const simd_float4x4 Rp = simd_matrix(simd_make_float4(1, 0, 0, 0), simd_make_float4(0, std::cos(p), std::sin(p), 0),
+		                                     simd_make_float4(0, -std::sin(p), std::cos(p), 0), simd_make_float4(0, 0, 0, 1));
+		world = simd_mul(world, simd_mul(Rr, Rp));
+	}
 	const uint8_t* tc = kUnitTeamColors[std::clamp(team, 0, 8)];  // TeamColor::get_unit
 	_units.draw(enc, graphic, anim, ms, world, simd_make_float4(tc[0], tc[1], tc[2], 255) / 255.0f, true);
 }
@@ -805,7 +817,8 @@ void MapRenderer::encodeUnits(rg::Encoder& enc) {
 	encodeFlags(enc);
 	for (const PlacedUnit& u : _placedUnits) drawUnitGraphic_anim_ms_x_y_angle_team_encoder(u.graphic, 0, _timeMs, u.x, u.y, u.angle_deg, u.team, enc);
 	for (const SimFigure& f : _figures)
-		drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(f.graphic, f.anim, f.clip_ms, f.x, f.y, f.angle_deg, f.team, f.scale, enc);
+		drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(f.graphic, f.anim, f.clip_ms, f.x, f.y, f.angle_deg, f.team, f.scale, enc,
+		                                                     f.z, f.roll_deg, f.pitch_deg);
 	// Projectiles at unit scale, oriented along the heading and pitched (an approximation of AmmoOut).
 	for (const SimShot& sh : _shots) {
 		const float s = kGuyScale, a = sh.angle_deg * float(M_PI) / 180.0f, pt = sh.pitch_deg * float(M_PI) / 180.0f;
@@ -997,7 +1010,10 @@ void MapRenderer::commandAttackGroundAt(float x, float y, uint32_t m) {
 	const int32_t ix = int32_t(std::lround(std::clamp(x, 0.0f, _mesh.width - 1))), iy = int32_t(std::lround(std::clamp(y, 0.0f, _mesh.height - 1)));
 	const ron::sim::QueuePos q = (m & NSEventModifierFlagShift) ? ron::sim::kQueueLast : (m & NSEventModifierFlagOption) ? ron::sim::kQueueFirst
 	                                                                                                                     : ron::sim::kQueueNew;
-	const std::vector<int32_t> objs = ownSelectedUnits();
+	std::vector<int32_t> objs = ownSelectedUnits();
+	// Planes and air bases (airbase, carrier, silo): the air group (Group::action_air_attack_ground).
+	const std::vector<int32_t> air = ownAirObjects();
+	if (!air.empty() && (objs.empty() || air.size() >= objs.size())) objs = air;
 	issueAs_block(me, [&]() -> bool { return _cm.issue_attack_ground(*_game, objs, ix, iy, q); });
 }
 
@@ -1350,6 +1366,12 @@ void MapRenderer::buildFigures() {
 			f.x = mix(prev.x, cur.x);
 			f.y = mix(prev.y, cur.y);
 			f.angle_deg = angle(prev.angle, cur.angle);
+			if (u.type >= 0 && u.type < ron::sim::kNumTypes && _game->type(u.type).domain == 2) {
+				// Aircraft fly at the sim's altitude, banked and pitched.
+				f.z = float(prev.z) + float(cur.z - prev.z) * float(t);
+				f.roll_deg = prev.roll + (cur.roll - prev.roll) * float(t);
+				f.pitch_deg = prev.pitch + (cur.pitch - prev.pitch) * float(t);
+			}
 			f.anim = clipFor_anim(f.graphic, cur.anim);
 			if (cur.end_time > 0 && f.anim >= 0) {
 				// The sim's animation clock: frame cur_time of end_time, plus the interpolation fraction.
@@ -4206,7 +4228,7 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		}
 		return text;
 	}
-	if (ev.kind >= 10 && ev.kind <= 18) return eventMessage2(ev, color, ticks, env);
+	if (ev.kind >= 10 && ev.kind <= 19) return eventMessage2(ev, color, ticks, env);
 	if (ev.kind != 1 || (ev.who != me && ev.other != me)) return {};
 	std::string city;
 	if (ev.who >= 0 && ev.who < 8 && ev.value >= 0 && size_t(ev.value) < _game->cities[size_t(ev.who)].size())
@@ -4331,6 +4353,12 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 			return subst(subst(subst(loc.translated_at_offset(0x1644), "$CITYNAME0", city_name(ev.other, ev.value)), "$NUMBER0",
 			                   std::to_string(ev.o)),
 			             "$GOODNAME1", good(ev.o2));
+		case 19:
+			// Order feedback (MessageWin::add_feedback in RED, S_INVALID_ORDER).
+			if (ev.who != me) return {};
+			color = 0xFFFF0000;
+			_msgSound = "INVALID_ORDER";
+			return loc.translated_at_offset(uint32_t(ev.value));
 		default: return {};
 	}
 }
@@ -4427,7 +4455,7 @@ void MapRenderer::consumeScript() {
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 			continue;
 		}
-		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 9 || (ev.kind >= 10 && ev.kind <= 18)) {
+		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 9 || (ev.kind >= 10 && ev.kind <= 19)) {
 			uint32_t color = 0;
 			int ticks = 0;
 			bool blink = false;

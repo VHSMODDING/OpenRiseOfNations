@@ -4,6 +4,7 @@
 #include "sim/transport.hpp"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "sim/ai.hpp"
 #include "sim/combat.hpp"
@@ -16,6 +17,10 @@
 #include "sim/orders.hpp"
 #include "sim/production.hpp"
 #include "sim/rules.hpp"
+#include "sim/attrition.hpp"
+#include "sim/movement.hpp"
+#include "sim/search.hpp"
+#include "sim/trig.hpp"
 
 namespace ron::sim {
 
@@ -133,6 +138,75 @@ void cast_entrench(Game& g, Unit& gen) {
 	}
 }
 
+
+// SpellType::cast_create_decoy @674370: up to (general_upgrade + 2) x 5 decoys per leader (PORUS 0x16f
+// * porus_decoys / 256, KUTUZOV 0x176 * kutosov_decoys / 100), counting the decoys already alive. Candidates, last
+// slot first: live land captains of the leader, not decoys, with an attack, not types 50..53, not caravans, not
+// supply wagons (0x3d), not the general, strictly within its radius. Each gets a copy of its type on a free spot near
+// the general (find_nearby_spot, 0x180, FILTER_NOT_ME; no spot ends the search), in the general's army; the copy does
+// not count (control / active / units_built / track_unit_type taken back) and every member of its chain becomes a
+// decoy (unit_masks 1, mana_burn 0 as its age, stats refreshed). Nothing made: the casting cost and mana come back.
+void refund_cast(Game& g, int32_t t, int32_t who) {  // vslot 0xd8 on COST2 (the refund of pay_cast)
+	const Type& st = T(g, t);
+	for (int k = 0; k < 6; k++) g.leaders[size_t(who)].bucket[size_t(k)] += std::max(0, st.use[size_t(k)]);
+}
+void cast_decoy(Game& g, int32_t t, Unit& gen) {
+	const int32_t who = gen.who;
+	int32_t max = (general_upgrade(g, who) + 2) * 5;
+	if (unit_is(g, gen, 0x16f)) max = (konst(g, "porus_decoys") * max) / 256;  // PORUS
+	if (unit_is(g, gen, 0x176)) max = (konst(g, "kutosov_decoys") * max) / 100;  // KUTUZOV
+	const int32_t mark = g.objects[size_t(who)].unit_mark;
+	int32_t count = 0;
+	for (int32_t o = 0; o < mark; o++) {
+		const Unit* u = g.unit(who, o);
+		if (u && u->alive() && u->o_up < 0 && (u->unit_masks & umask::kDecoy)) count++;
+	}
+	const int32_t army = (gen.unit_masks & umask::kAiControl) ? object_get_army(g, gen) : -1;
+	const int32_t r = gen.hero >= 0 ? hero_radius(g, who, gen.hero) * 0xc0 : 0;
+	bool made = false;
+	for (int32_t o = mark - 1; o >= 0; o--) {
+		const Unit* c = g.unit(who, o);
+		if (!c || !c->alive() || c->o_up >= 0) continue;
+		if ((c->unit_masks & umask::kDecoy) || c->ptype->domain != 0) continue;
+		if (obj_attack(g, *c) == 0) continue;
+		if (c->type >= 0x32 && c->type <= 0x35) continue;
+		if (c->ptype->unit_flags2 & utflag2::kCaravan) continue;  // UnitData::is_caravan
+		if (unit_is(g, *c, 0x3d) || o == gen.o) continue;
+		if (vector_dist(gen.x - c->x, gen.y - c->y) >= r) continue;
+		int32_t sx = 0, sy = 0;
+		if (find_nearby_spot(g, *gen.ptype, gen.x, gen.y, &sx, &sy, 0x180, -1, 0, 0, filter::kNotMe, gen.o, who, 0, 0, -1,
+		                     0, -1) != 0)
+			break;
+		const int32_t ct = c->type;
+		const int32_t d = init_unit(g, who, ct, sx, sy);
+		if (d < 0) break;
+		if (army >= 0) army_add_unit(g, who, army, d);
+		made = true;
+		Unit* du = g.unit(who, d);
+		if (du && du->ptype->control_cost != 0) {
+			track_unit_type(g, who, ct, -1, d);
+			Leader& L = g.leaders[size_t(who)];
+			L.control -= (du->unit_masks & umask::kDecoy) ? 0 : du->ptype->control_cost;
+			L.active--;
+			L.units_built--;
+		}
+		for (int32_t m = d; m >= 0;) {
+			Unit* u = g.unit(who, m);
+			if (!u) break;
+			u->unit_masks |= umask::kDecoy;
+			u->mana_burn = 0;
+			u->myhits = u->ptype->hits;  // update_hits(0) (leader bonuses TODO, as at Unit::init)
+			unit_update_los(g, *u);      // decoys see 1 tile
+			update_speed(g, *u);
+			u->myarmor = int16_t(u->ptype->armor);  // update_armor
+			m = u->o_down;
+		}
+		if (++count >= max) return;  // (S_DECOY sound for the local player: presentation)
+	}
+	if (made) return;
+	refund_cast(g, t, who);
+	gen.mana_burn = int16_t(gen.mana_burn - std::min<int32_t>(gen.mana_burn, T(g, t).mana));
+}
 }  // namespace
 
 // ---------------------------------------------------------------- mana
@@ -171,12 +245,18 @@ int32_t spell_is_castable(const Game& g, int32_t t, int32_t o, int32_t who, bool
 	(void)queued;
 	const Unit* u = g.unit(who, o);
 	if (!u || !u->alive()) return 0;
+	if (spell_is_pack(t) || spell_is_unpack(t)) {
+		// SpellTypeData::is_castable @675bc0: a map unit, PACK* while unpacked, UNPACK* while packed.
+		if (!u->on_map() || !(u->ptype->unit_flags2 & 4)) return 0;
+		const bool packed = (u->unit_masks & umask::kPacked) != 0;
+		return spell_is_pack(t) == !packed ? 3 : 0;
+	}
 	const Type& st = T(g, t);
 	// The caster must be (a graft of) FROM or FROM2. TODO(tribes): tribe_can_type / get_graft substitutions.
 	if (!(st.from >= 0 && unit_is(g, *u, st.from)) && !(st.from2 >= 0 && unit_is(g, *u, st.from2)) &&
 	    t != 0x29a && t != 0x28a)
 		return 0;
-	if (u->unit_masks & umask::kDecoy) return 0;  // decoys cast nothing (pack / unpack aside: TODO(packers))
+	if (u->unit_masks & umask::kDecoy) return 0;  // decoys cast nothing
 	switch (t) {
 	case spell::kSupplies: {
 		// On own territory inside one of the leader's cities (World territory + find_city_at).
@@ -190,6 +270,10 @@ int32_t spell_is_castable(const Game& g, int32_t t, int32_t o, int32_t who, bool
 	return 3;
 }
 
+int32_t unit_packer_stance(const Unit& u) {
+	return unit_stance_type(*u.ptype) == kStancePacker ? u.stance : 1;  // PACKER_NEVER
+}
+
 int32_t spell_job_time(const Game& g, int32_t t, int32_t o, int32_t who) {
 	int32_t jt = int32_t(T(g, t).job_time);
 	if (t == spell::kEntrench && who >= 0) {
@@ -198,7 +282,14 @@ int32_t spell_job_time(const Game& g, int32_t t, int32_t o, int32_t who) {
 		if (u && u->alive() && unit_is(g, *u, 0x169)) jt = (konst(g, "antipater_entrench_rate") * jt) / 256;
 	}
 	if ((t == spell::kBribe || t == 0x27f) && who >= 0 && has_preq(g, who, 0x304)) jt /= 2;  // SPIES_CRAFT_FASTER
-	// TODO(packers, spies): pack / unpack and sabotage times.
+	if ((t == spell::kPack || t == spell::kUnpack) && who >= 0) {
+		if (has_tribe_bonus(g, who, 8)) jt = (konst(g, "turk_pack") * jt) / 100;  // Turks
+		const Unit* u = o >= 0 ? g.unit(who, o) : nullptr;
+		// Napoleon (0x167) in range of a packer with the general bonus (vslot 0x10c).
+		if (u && u->alive() && (u->ptype->unit_flags2 & 4) && has_general(g, *u, 0, 0x167) >= 0)
+			jt = (konst(g, "napoleon_pack") * jt) / 100;
+	}
+	// TODO(spies): sabotage times.
 	return jt;
 }
 
@@ -206,7 +297,15 @@ int32_t spell_job_time(const Game& g, int32_t t, int32_t o, int32_t who) {
 
 Order* add_cast_order(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t x, int32_t y, int32_t t, QueuePos q,
                       bool expl) {
-	// (QUEUE_NEW clears the orders in add_order. The pack / unpack type remap is TODO(packers).)
+	// (QUEUE_NEW clears the orders in add_order.) Unit::add_cast_order @5e4a60 remaps PACK / UNPACK by caster:
+	// type 0x7b -> PACK2 / UNPACK2, merchants (0x3d, 0x3e, 400) -> PACK3 / UNPACK3, 0x13d -> PACK4 / UNPACK4.
+	if (t == spell::kPack || t == spell::kUnpack) {
+		const int32_t k = t - spell::kPack;
+		const int32_t ty = u.ptype->type;
+		if (unit_is(g, u, 0x7b)) t = 0x28d + k;
+		else if (ty == 0x3d || ty == 0x3e || ty == 400) t = 0x28f + k;
+		else if (unit_is(g, u, 0x13d)) t = 0x291 + k;
+	}
 	Order o;
 	o.type = kCastSpell;
 	o.x = x;
@@ -245,9 +344,17 @@ int32_t do_cast(Game& g, Unit& u, Order& o) {
 		kill_current_order(g, u, false);  // no barge spot near the unit
 		return 0;
 	}
-	if (u.spell_time == 0) {
+	const bool packing = spell_is_pack(t), unpacking = spell_is_unpack(t);
+	if (u.spell_time == 0 && (packing || unpacking)) {
+		// Unit::do_cast: already in the wanted state -> done; else CHAR_PACK / CHAR_UNPACK (the original also
+		// moves an unpacking rare collector onto a merchant spot: merchants keep their own path, econ_trade.cpp).
+		if (((u.unit_masks & umask::kPacked) != 0) == packing) {
+			kill_current_order(g, u, false);
+			return 0;
+		}
+		unit_set_anim(g, u, packing ? kCharPack : kCharUnpack, 0, 1);
+	} else if (u.spell_time == 0) {
 		// The cast animation: heroes play ATTACK1 (ambush), ATTACK2 (march), ATTACK3 (0x279), else DEFAULT.
-		// TODO(packers): pack / unpack animations.
 		int32_t anim = kCharDefault, p3 = 1;
 		if (is_hero(u)) {
 			if (st == spell::kAmbush) anim = kCharAttack1, p3 = 0;
@@ -256,8 +363,11 @@ int32_t do_cast(Game& g, Unit& u, Order& o) {
 		}
 		unit_set_anim(g, u, anim, 0, p3);
 	}
+	// A packer with a general (0x162) in range packs / unpacks twice as fast (and its crews' clocks advance too).
+	if ((packing || unpacking) && (u.ptype->unit_flags2 & 4) && has_general(g, u, 0, 0x162) >= 0) u.spell_time++;
 	u.spell_time++;
-	if (u.spell_time < spell_job_time(g, st, u.o, u.who)) return 0;
+	if (u.spell_time < spell_job_time(g, (packing || unpacking) ? (packing ? spell::kPack : spell::kUnpack) : st, u.o, u.who))
+		return 0;
 	if (t == kSpellTransport && u.o_up >= 0) {
 		// A follower waits while its captain is still boarding.
 		const Unit* c = g.unit(u.who, obj_captain(g, u));
@@ -284,10 +394,22 @@ void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y
 	case spell::kMarch: cast_march(g, t, *u); return;
 	case spell::kSupplies: u->mana_burn = 0; return;  // SpellType::cast_supplies @6714c0
 	case spell::kEntrench: cast_entrench(g, *u); return;
+	case spell::kDecoy: cast_decoy(g, t, *u); return;
 	case kSpellTransport: cast_transport(g, o, who); return;  // SpellType::cast_transport @670db0
+	case 0x28b: case 0x28d: case 0x28f: case 0x291:
+	case 0x28c: case 0x28e: case 0x290: case 0x292: {
+		// SpellType::cast_pack @670be0 / cast_unpack @6709c0 (non-merchant packers): the PACKED mask, the graphic
+		// piece (packed art), and set_new_location to refresh the guys. TODO(merchants): the 2x2 market block.
+		if (spell_is_pack(t)) u->unit_masks |= umask::kPacked;
+		else u->unit_masks &= ~umask::kPacked;
+		u->cavarch_o = -1;  // +0x14c
+		unit_update_gpiece(g, *u);
+		unit_set_new_location(g, *u, u->x, u->y, true, true);
+		return;
+	}
 	default:
 		// TODO(spells): bribe, pilfer, counterintel, assimilate, decoy, entrench, double agent, sabotage, paradrop,
-		// research project, depopulate, move capital, gates, transport, pack / unpack, civilian, to arms, immortals,
+		// research project, depopulate, move capital, gates, civilian, to arms, immortals,
 		// air defence, disband.
 		return;
 	}
@@ -336,6 +458,26 @@ void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom,
 	}
 }
 
+// Group::action_stop_spell @6fd7a0: every live, on-map unit whose action is CAST_SPELL drops all its orders and its
+// cast progress (the original then rebuilds wall / gate pieces for types 0x3d / 0x3e / 400: presentation).
+// TODO(scenarios): the ScenarioData::ignore_orders prelude.
+void group_action_stop_spell(Game& g, Group& gr) {
+	gr.disband = 0;  // action_begin (vslot 0x14)
+	if (gr.buildings) return;
+	const int32_t who = gr.who;
+	for (int32_t i = 0; i < gr.num; i++) {
+		Unit* u = g.unit(who, gr.list[size_t(i)]);
+		if (!u || !u->alive() || !u->on_map()) continue;
+		const Order* act = get_action(*u);
+		if (!act || act->type != kCastSpell) continue;
+		u->unit_masks &= ~umask::kMultimove;
+		close_orders(g, *u, false);
+		clear_partial_path(*u);
+		update_action(g, *u);
+		u->spell_time = 0;
+	}
+}
+
 // ---------------------------------------------------------------- running spells and mana
 
 void leader_verify_spell_flags(Game& g, int32_t who) {
@@ -378,7 +520,18 @@ void caster_process_spells(Game& g, int32_t who, int32_t slot, bool all) {
 }
 
 void unit_process_caster(Game& g, Unit& u) {
-	if (u.unit_masks & umask::kDecoy) return;  // TODO(spells): decoy lifetime (decoy_time)
+	if (u.unit_masks & umask::kDecoy) {
+		// Unit::process, decoys: mana_burn is the age; at decoy_time x (general upgrade + 2) / 2 the decoy closes
+		// itself (vslot 0x150). On the map in a fog cell an enemy detects, attrition (suffer_attrition(frame % 7 == 0):
+		// the flag only adds the attrition graphic).
+		u.mana_burn = int16_t(u.mana_burn + 1);
+		if (((general_upgrade(g, u.who) + 2) * konst(g, "decoy_time")) / 2 <= u.mana_burn) {
+			unit_close(g, u, 0, -1, 0.0f);
+			return;
+		}
+		if (u.on_map() && is_detected_by_enemy(g, fcoord_of(u.x), fcoord_of(u.y), u.who)) unit_suffer_attrition(g, u);
+		return;
+	}
 	if (!(u.ptype->unit_flags2 & 2)) return;    // not a spellcaster (aircraft fuel: air.cpp)
 	if (is_hero(u) && u.hero >= 0) caster_process_spells(g, u.who, u.hero, false);
 	// TODO(spells): Unit::think_spellcaster every 32 frames (AI casts).
