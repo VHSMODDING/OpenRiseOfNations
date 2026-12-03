@@ -177,6 +177,7 @@ public:
 	Host* host = nullptr;
 	// ChatBox (OPTION_CHAT*: 0 allies, 1 all, 2 allies, 3 enemies) and the ping spot pick (Options::do_ping).
 	bool _chatOpen = false, _pingPick = false;
+	uint32_t _keyMods = 0;
 	int _chatAudience = 0;
 	std::string _chatText;
 	void openChat(int audience);
@@ -614,6 +615,16 @@ private:
 		int id, who;
 	};
 	std::vector<DiploHit> _diploHits;
+	// Chat: the per-leader chat state of the diplomacy list (Leader chat_set: 0 normal, 1 in the custom "Chat"
+	// audience, 2 ignored: their chat and pings are not shown), the received lines (the diplomacy STRINGBOX).
+	int _chatState[8] = {};
+	struct ChatLine {
+		std::string text;
+		uint32_t color;
+	};
+	std::vector<ChatLine> _chatLog;
+	void sendChat(int audience);
+	void drawDiploChat(const ron::XmlElement& w, int x0, int y0, uint32_t caption);
 	std::vector<ron::IfaceRect> _gmRects;
 	int _gmHover, _gmPress;
 	double _overMs;  // when the local game-over was first seen (-1 not yet)

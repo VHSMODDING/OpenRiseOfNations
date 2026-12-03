@@ -6,8 +6,8 @@
 // icon (draw_player_age @007ff5c0). Status and declare both run Options::do_declare_war, which here issues DECLARE
 // straight away (Leader::action_declare checks and pays the cost).
 // The contact button opens the negotiation window (IFaceDiploNeg, DIPLOWIN/NEGOTIATE), drawn by drawDiploNeg.
-// TODO(spec): the chat box and the Chat / Chat Ally / Chat All
-// buttons, the chat_state column, the caption area and the nubs (misc_point) are not ported.
+// Chat: drawDiploChat (the STRINGBOX, the EDITBOX, Chat / Chat Ally / Chat All) and the chat_state column.
+// TODO(spec): the nubs (misc_point).
 #include "game.hpp"
 
 #include "../shared/command_card.hpp"
@@ -217,6 +217,13 @@ void MapRenderer::drawDiplo() {
 			        _diploPress == row * 4 + 2 ? rg::argb(255, 180, 180, 180) : 0xFFFFFFFF);
 			_diploHits.push_back({rd, row * 4 + 2, who});
 		}
+		// Chat state (IFaceDiplo::update_visibility: chat_state texture 0 / 1 / 2, clicking cycles it: issue_chat_set).
+		{
+			const ron::IfaceRect rcs = R("BUTTON", "chat", row);
+			_ui.add(ron::iface_find_piece(w, "chat_state", std::clamp(_chatState[who], 0, 2)), float(rcs.l), float(rcs.t),
+			        float(rcs.w()), float(rcs.h()), out ? rg::argb(255, 128, 128, 128) : 0xFFFFFFFF);
+			if (!out) _diploHits.push_back({rcs, row * 4 + 3, who});
+		}
 		// Nation and age.
 		std::string nation = loc.translated_at_offset(0x89bc);  // "Not Encountered"
 		if (met && _simRules && L.tribe >= 0 && size_t(L.tribe) < _simRules->tribes.size())
@@ -237,14 +244,68 @@ void MapRenderer::drawDiplo() {
 		}
 		row++;
 	}
-	// Close.
+	drawDiploChat(w, x0, y0, 0x89d0);
+}
+
+// IFaceDiploBase: the caption (draw_caption_area: loc 0x89d0 "Diplomacy" / 0x89e4 in the negotiation, font 22, WHITE on
+// BLACK, in "title"), the chat STRINGBOX (the received lines in their sender's colour, newest at the bottom), the chat
+// EDITBOX (128 characters, font 14) and the bottom buttons: send ("Chat": the custom audience, or the negotiated
+// leader), send_ally, send_all (on_button_clicked @008014e0 -> LeaderOut::issue_chat 0 / 2 / 1), close.
+void MapRenderer::drawDiploChat(const ron::XmlElement& w, int x0, int y0, uint32_t caption) {
+	const int W = 800, H = 675;
+	auto R = [&](const char* tag, const std::string& name, int nth = 0) {
+		ron::IfaceRect r;
+		if (!ron::iface_find_rect(w, tag, name, W, H, r, nth)) return ron::IfaceRect{0, 0, 0, 0};
+		return r.offset(x0, y0);
+	};
+	const ron::StringTables& loc = locStrings();
 	_ui.next_layer();
-	const ron::IfaceRect rc = R("BUTTON", "close");
-	const char* exp = _diploPress == 100 ? "button_down_32" : "button_up_32";
-	_ui.expander(ron::iface_find_piece(w, exp, 0), ron::iface_find_piece(w, exp, 1), ron::iface_find_piece(w, exp, 2), rc);
-	_ui.next_layer();
-	_ui.text_centered(f14, std::string("Close"), rc, 0xFFFFFFFF, 0xFF000000);
-	_diploHits.push_back({rc, 100, -1});
+	const ron::IfaceRect rt = R("IFACERECT", "title");
+	if (rt.w() > 0) _ui.text_centered(_ui.font(22, -1), loc.translated_at_offset(caption), rt, 0xFFFFFFFF, 0xFF000000);
+	const int f14 = _ui.font(14, -1);
+	const ron::FontMetrics* fm = _ui.font_metrics(f14);
+	const int lh = fm ? fm->line_height : 16;
+	const ron::IfaceRect rb = R("STRINGBOX", "chat");
+	if (rb.w() > 0) {
+		_ui.fill(float(rb.l), float(rb.t), float(rb.w()), float(rb.h()), 0xC0000000, rg::UiType::Normal);
+		_ui.next_layer();
+		const int rows = std::max(1, (rb.h() - 4) / lh);
+		const size_t first = _chatLog.size() > size_t(rows) ? _chatLog.size() - size_t(rows) : 0;
+		int y = rb.t + 2;
+		for (size_t i = first; i < _chatLog.size(); i++, y += lh) _ui.text(f14, _chatLog[i].text, float(rb.l + 4), float(y), _chatLog[i].color, 0xFF000000);
+	}
+	const ron::IfaceRect re = R("EDITBOX", "chat");
+	if (re.w() > 0) {
+		_ui.next_layer();
+		_ui.fill(float(re.l), float(re.t), float(re.w()), float(re.h()), 0xFF101010, rg::UiType::Normal);
+		_ui.frame(float(re.l), float(re.t), float(re.w()), float(re.h()), rg::argb(255, 120, 120, 120));
+		_ui.next_layer();
+		const std::string caret = (int(_timeMs / 500) % 2) ? "_" : "";
+		_ui.text(f14, _chatText + caret, float(re.l + 4), float(re.t + (re.h() - lh) / 2), 0xFFFFFFFF, 0xFF000000);
+	}
+	struct Btn {
+		const char* name;
+		int id;
+	};
+	const bool neg = _diploWhom >= 0;
+	std::vector<Btn> btns = {{"send", 101}};  // the negotiation draws its own back / close
+	if (!neg) btns.insert(btns.end(), {{"send_ally", 102}, {"send_all", 103}, {"close", 100}});
+	for (const Btn& b : btns) {
+		const ron::IfaceRect r = R("BUTTON", b.name);
+		if (r.w() <= 0) continue;
+		std::string title = b.name;
+		for (const ron::XmlElement* e : ron::iface_children(w, "BUTTON", b.name)) title = e->get("title");
+		for (const ron::XmlElement& c : w.children) {
+			if (!ron::iface_tag_is(c, "POSITIONING")) continue;
+			for (const ron::XmlElement* e : ron::iface_children(c, "BUTTON", b.name)) title = e->get("title");
+		}
+		_ui.next_layer();
+		const char* exp = _diploPress == b.id ? "button_down_32" : "button_up_32";
+		_ui.expander(ron::iface_find_piece(w, exp, 0), ron::iface_find_piece(w, exp, 1), ron::iface_find_piece(w, exp, 2), r);
+		_ui.next_layer();
+		_ui.text_centered(f14, loc.lookup_any(title), r, 0xFFFFFFFF, 0xFF000000);
+		_diploHits.push_back({r, b.id, -1});
+	}
 }
 
 int MapRenderer::diploAt(Pt p, int* who) {
@@ -262,6 +323,10 @@ void MapRenderer::diploClick(int id, int who, uint32_t mods) {
 	if (id == 100) {
 		_diploOn = false;  // Options::exec(OPTION_CANCEL)
 		_diploWhom = -1;
+		return;
+	}
+	if (id >= 101 && id <= 103) {  // send / send_ally / send_all
+		if (!_chatText.empty()) sendChat(id == 101 ? (_diploWhom >= 0 ? 4 : 0) : id == 102 ? 2 : 1);
 		return;
 	}
 	if (!_game) return;
@@ -303,6 +368,10 @@ void MapRenderer::diploClick(int id, int who, uint32_t mods) {
 		_diploWhom = who;
 		return;
 	}
+	if (kind == 3) {  // chat state: 0 -> 1 -> 2 -> 0
+		_chatState[who] = (_chatState[who] + 1) % 3;
+		return;
+	}
 	if (kind == 0 || kind == 2) confirmDeclare(who);
 }
 
@@ -310,20 +379,38 @@ void MapRenderer::diploClick(int id, int who, uint32_t mods) {
 // then treaty 1), at peace -> "Declare war on X? The cost is ..." (0xe77c / 0xe790, treaty 0), at war: nothing. The
 // cost is the DOW type 0x29c + whom (+8 for an alliance), each available good as "n Good" joined by ", ". Cannot pay:
 // warn_resources. Within ally_to_war_delay of a broken alliance: the feedback 0xe72c (RED, S_INVALID_ORDER).
-// TODO(spec): the locked-teams feedback 0xe740 (team styles), war_blocked, war_allowed / say_no_war, the popup title.
+// Before that: a scenario's diplomacy_block_war (war_blocked) does nothing; locked teams (team_style not 0 / 8 / 11;
+// style 7 lets a team-8 player through) refuse with 0xe740 unless `whom` is neutral; declaring war while
+// Game::war_allowed is false says 0x83a4 (say_no_war).
 void MapRenderer::confirmDeclare(int whom) {
 	namespace sim = ron::sim;
 	const int me = localPlayer();
 	if (!_game || me < 0 || whom < 0 || whom >= 8 || whom == me) return;
 	const bool ally = sim::is_ally(*_game, me, whom) && sim::is_ally(*_game, whom, me);
 	const ron::StringTables& loc = locStrings();
+	auto feedback = [&](uint32_t off) {
+		if (_sviewOn) {
+			_sview.set_feedback(loc.translated_at_offset(off), scriptEnv());
+			_sview.play_global("INVALID_ORDER", scriptCallbacks());
+		}
+	};
+	if (_game->scen.war_blocked[size_t(me)][size_t(whom)]) return;
+	const uint8_t style = _game->info.team_style;
+	if (style != 0 && style != 8 && style != 11 && !(style == 7 && _game->info.team[size_t(me)] == 8) && !sim::is_neutral(*_game, whom)) {
+		feedback(0xe740);
+		return;
+	}
+	if (!ally && !sim::war_allowed(*_game)) {
+		feedback(0x83a4);
+		return;
+	}
 	if (!ally) {
 		const sim::Leader& A = _game->leaders[size_t(me)];
 		const sim::Leader& B = _game->leaders[size_t(whom)];
 		if (A.diplo[size_t(whom)] == 0 || B.diplo[size_t(me)] == 0) return;  // already at war
 		const int32_t broke = std::max(A.broke_alliance[size_t(whom)], B.broke_alliance[size_t(me)]);
 		if (broke != 0 && _game->frame - broke < [&] { const int off = sim::constant_offset("ally_to_war_delay"); return off < 0 ? 0 : _game->rules->constants.at(uint32_t(off)); }()) {
-			if (_sviewOn) _sview.game_message(loc.translated_at_offset(0xe72c), 0xFFFF0000, scriptEnv());
+			feedback(0xe72c);
 			return;
 		}
 	}
@@ -402,7 +489,16 @@ void MapRenderer::drawDiploNeg(const ron::XmlElement& w, int x0, int y0) {
 		flag(T, R("IFACERECT", "whom_flag"));
 		_ui.text_centered(f14, M.name + "  -  " + T.name, R("IFACERECT", "player_title"), kWhite, kBlack);
 	}
-	_ui.text_centered(f14, "Tribute and Demands", R("IFACERECT", "tribute_and_demand_title"), kWhite, kBlack);
+	{
+		// draw_titles @00803160: "Demand" (0x8ae8) on the left, "Tribute" (0x8afc) right-aligned, vertically centred.
+		const ron::IfaceRect rt = R("IFACERECT", "tribute_and_demand_title");
+		const ron::FontMetrics* fm = _ui.font_metrics(f14);
+		const float ty = float(rt.t + (rt.h() - (fm ? fm->line_height : 16)) / 2);
+		const std::string dem = loc.translated_at_offset(0x8ae8), tri = loc.translated_at_offset(0x8afc);
+		const ron::IfaceRect wf = R("IFACERECT", "who_flag"), tf = R("IFACERECT", "whom_flag");  // clear of the flags
+		_ui.text(f14, dem, float(std::max(rt.l, wf.r) + 4), ty, kWhite, kBlack);
+		_ui.text(f14, tri, float(std::min(rt.r, tf.l) - 4 - _ui.text_width(f14, tri)), ty, kWhite, kBlack);
+	}
 	_ui.next_layer();
 	// Goods rows: demand button, the good with our stock and the amount on the table, offer button.
 	static const int kGoods[5] = {0, 1, 2, 4, 5};  // food, timber, wealth, metal, oil (knowledge is not traded)
@@ -415,9 +511,10 @@ void MapRenderer::drawDiploNeg(const ron::XmlElement& w, int x0, int y0) {
 		const int32_t on = d.offers[size_t(good)];
 		int32_t stock = M.bucket[size_t(good)];
 		if (d.agree != 1) stock = std::max<int32_t>(0, stock - std::max<int32_t>(0, on));
-		button(rd, 200 + k, "Demand", true);
+		// on_button_redraw @00803760: each button shows the amount on the table on its side (demanded / offered).
+		button(rd, 200 + k, std::to_string(on < 0 ? -on : 0), true);
 		_diploHits.back().who = good;
-		button(ro, 210 + k, "Offer", stock > 0);
+		button(ro, 210 + k, std::to_string(on > 0 ? on : 0), stock > 0);
 		if (_diploHits.back().id == 210 + k) _diploHits.back().who = good;
 		const ron::IfacePiece icon = ron::iface_find_piece(w, "resource", good);
 		_ui.add(icon, float(rr.l + 1), float(rr.t + 1), float(icon.width), float(icon.height));
@@ -426,20 +523,47 @@ void MapRenderer::drawDiploNeg(const ron::XmlElement& w, int x0, int y0) {
 	_ui.next_layer();
 	// Proposals: peace / alliance check boxes, status (declare war) button.
 	const bool ally = ron::sim::is_ally(*_game, me, whom), war = ron::sim::is_enemy(*_game, me, whom);
-	_ui.text(f14, "Propose:", float(R("IFACERECT", "propose_title").l), float(R("IFACERECT", "propose_title").t + 2), kWhite, kBlack);
+	_ui.text(f14, loc.translated_at_offset(0x8b24), float(R("IFACERECT", "propose_title").l), float(R("IFACERECT", "propose_title").t + 2), kWhite, kBlack);
 	auto check = [&](const char* name, int nth, int id, const std::string& label, bool on, bool enabled, int who) {
 		ron::IfaceRect r;
 		if (!ron::iface_find_rect(w, "CHECKBOX", name, W, H, r, nth)) return;
 		r = r.offset(x0, y0);
 		const ron::IfacePiece box = ron::iface_find_piece(w, on ? "check_on" : "check_off");
 		_ui.add(box, float(r.l), float(r.t), float(box.width), float(box.height), enabled ? kWhite : kGrey);
-		_ui.text(f12, label, float(r.l + box.width + 4), float(r.t + 3), enabled ? kWhite : kGrey, kBlack);
+		// The label stops before the next box on its row (the attack boxes are 84 px apart).
+		std::string text = label;
+		const int maxw = who >= 0 ? 84 - box.width - 6 : 200;
+		while (text.size() > 1 && _ui.text_width(f12, text) > maxw) {
+			size_t n = text.size() - 1;
+			while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) n--;
+			text.resize(n);
+		}
+		if (text != label) text += ".";
+		_ui.text(f12, text, float(r.l + box.width + 4), float(r.t + 3), enabled ? kWhite : kGrey, kBlack);
 		if (enabled) _diploHits.push_back({r, id, who});
 	};
 	// on_check_redraw: peace while at war, alliance unless already allied.
-	check("propose_peace", 0, 220, "Peace", d.treaty == 1, war, -1);
-	check("propose_ally", 0, 221, "Ally", d.treaty == 2, !ally, -1);
-	_ui.text(f14, "Attack:", float(R("IFACERECT", "mutual_title").l), float(R("IFACERECT", "mutual_title").t + 2), kWhite, kBlack);
+	check("propose_peace", 0, 220, loc.lookup_any("Peace"), d.treaty == 1, war, -1);
+	check("propose_ally", 0, 221, loc.lookup_any("Ally"), d.treaty == 2, !ally, -1);
+	{
+		// Buffer::wrap_cent of 0x8b38 "Mutual Attack:" in mutual_title.
+		const ron::IfaceRect mr = R("IFACERECT", "mutual_title");
+		const ron::FontMetrics* fm = _ui.font_metrics(f14);
+		const int lh = fm ? fm->line_height : 16;
+		std::vector<std::string> lines{loc.translated_at_offset(0x8b38)};
+		while (_ui.text_width(f14, lines.back()) > mr.w() - 4) {
+			const size_t sp = lines.back().rfind(' ', lines.back().size() - 2);
+			if (sp == std::string::npos || sp == 0) break;
+			std::string rest = lines.back().substr(sp + 1);
+			lines.back().resize(sp);
+			lines.push_back(rest);
+		}
+		int y = mr.t + (mr.h() - lh * int(lines.size())) / 2;
+		for (const std::string& l : lines) {
+			_ui.text_centered(f14, l, {mr.l, mr.r, y, y + lh}, kWhite, kBlack);
+			y += lh;
+		}
+	}
 	{
 		int box = 0;
 		for (int k = 0; k < 8 && box < 6; k++) {
@@ -558,6 +682,7 @@ void MapRenderer::drawDiploNeg(const ron::XmlElement& w, int x0, int y0) {
 	}
 	button(R("BUTTON", "accept"), 242, loc.translated_at_offset(acceptOff), acceptOn);
 	button(R("BUTTON", "clear"), 241, loc.translated_at_offset(clearOff), true);
-	button(R("BUTTON", "back"), 243, "Back", true);
-	button(R("BUTTON", "close"), 100, "Close", true);
+	button(R("BUTTON", "back"), 243, loc.lookup_any("Back"), true);
+	button(R("BUTTON", "close"), 100, loc.lookup_any("Close"), true);
+	drawDiploChat(w, x0, y0, 0x89e4);
 }

@@ -156,7 +156,10 @@ int32_t construct_time(const Game& g, const Build& b, int32_t all);
 bool is_unassimilated(const Game& g, const Build& b);
 // IFaceOptions::options_disabled @00817990 / IFaceLibrary::options_disabled @00806b50, building half: 1 captured and
 // assimilating, 5 needs a nearby city (no city, outside scenarios), else 0. For code 1 of a city building (flag 0x20),
-// `frames_left` gets the frames until assimilation (else -1). Codes 2..4 come from units (TODO: stranded state).
+// `frames_left` gets the frames until assimilation (else -1). Codes 2..4 are dead
+// in the binary: only objects whose vslot 8 is non-null (Build) pass the first test, and their get_wallc (vslot 0x3c)
+// returns the Build itself, whose vtable is Build's, so the vslot 0x60 state is always read as 0 (Unit and Wall vslot 8
+// return 0; checked against the vtables @b417d0 / @b42174 / @b42cf8).
 int build_options_disabled(const Game& g, const Build& b, int32_t* frames_left);
 
 // ---------------------------------------------------------------- build.cpp: buildings (production-spec 3.3, 4, 5)

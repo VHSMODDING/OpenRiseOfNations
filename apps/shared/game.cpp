@@ -2074,7 +2074,7 @@ void MapRenderer::scrollByPixelsX_y(float dx, float dy) {
 
 void MapRenderer::textInput(const std::string& utf8) {
 	if (_gameMenu == 3 && _opts) _opts->text(utf8);
-	else if (_chatOpen) {
+	else if (_chatOpen || _diploOn) {
 		for (char ch : utf8) {
 			if (static_cast<unsigned char>(ch) >= 0x20 && _chatText.size() < 200) _chatText += ch;
 		}
@@ -2088,6 +2088,28 @@ void MapRenderer::testChat(const std::string& text) {
 	issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_ping(int32_t(g.x), int32_t(g.y)); });
 	openChat(2);
 	_chatText = text;
+}
+
+// LeaderOut::issue_chat: 1 all, 2 allies, 3 enemies; 0 "Chat" = the leaders whose chat state is 1 (custom), allies
+// when none is (audience 4 + mask in the port's command).
+void MapRenderer::sendChat(int audience) {
+	if (!_game) return;
+	const std::string t = _chatText;
+	_chatText.clear();
+	int32_t mask = 0;
+	if (audience == 0) {
+		for (int i = 0; i < 8; i++) {
+			if (_chatState[i] == 1) mask |= 1 << i;
+		}
+		audience = mask ? 4 : 2;
+	} else if (audience == 4 && _diploWhom >= 0) {
+		mask = 1 << _diploWhom;  // the negotiation window's "Chat": to that leader
+	}
+	issueAs_block(localPlayer(), [&]() -> bool {
+		if (!_cm.issue_chat(t, audience)) return false;
+		_cm.set_last_chat_mask(mask);
+		return true;
+	});
 }
 
 void MapRenderer::openChat(int audience) {
@@ -2114,12 +2136,12 @@ void MapRenderer::drawChat() {
 }
 
 void MapRenderer::handleKey(const KeyEvent& event) {
+	_keyMods = event.modifierFlags;  // Options::exec reads GetKeyState(CONTROL / SHIFT / MENU)
 	if (_chatOpen && !_gameMenu) {
 		if (event.keyCode == 53) _chatOpen = false;  // Esc: cancel
 		else if (event.keyCode == 36 || event.keyCode == 76) {  // Return: send
-			const std::string t = _chatText;
 			_chatOpen = false;
-			if (_game) issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_chat(t, _chatAudience); });
+			sendChat(_chatAudience == 0 ? 2 : _chatAudience);
 		} else if (event.keyCode == 51 && !_chatText.empty()) {  // Backspace: one UTF-8 character
 			size_t n = _chatText.size() - 1;
 			while (n > 0 && (static_cast<unsigned char>(_chatText[n]) & 0xC0) == 0x80) n--;
@@ -2138,7 +2160,14 @@ void MapRenderer::handleKey(const KeyEvent& event) {
 		return;
 	}
 	if (_diploOn) {
-		if (event.keyCode == 53 || event.ch == '\r' || event.ch == 3) _diploOn = false;  // Esc / Enter: close
+		// The chat EDITBOX has the focus: Return sends ("Chat", the custom audience), Backspace edits, Esc closes.
+		if (event.keyCode == 53) _diploOn = false, _diploWhom = -1, _chatText.clear();
+		else if ((event.keyCode == 36 || event.keyCode == 76) && !_chatText.empty()) sendChat(_diploWhom >= 0 ? 4 : 0);
+		else if (event.keyCode == 51 && !_chatText.empty()) {
+			size_t n = _chatText.size() - 1;
+			while (n > 0 && (static_cast<unsigned char>(_chatText[n]) & 0xC0) == 0x80) n--;
+			_chatText.resize(n);
+		}
 		return;
 	}
 	if (event.keyCode == 109 && !_inPopup) {  // F10: the game menu
@@ -4095,7 +4124,11 @@ bool MapRenderer::runGlobalOption_param(int option, int param) {
 			if (!_game) return false;
 			const std::vector<int32_t> objs = ownSelectedUnits();
 			if (objs.empty()) return true;
-			const int32_t a = option == 21 ? -0x0aaaaaaa : 0x0aaaaaaa;
+			// Alt 45, Shift 30, Ctrl 20, else 60 degrees (binary angles).
+			const bool alt = _keyMods & NSEventModifierFlagOption, shift = _keyMods & NSEventModifierFlagShift,
+			           ctrl = _keyMods & NSEventModifierFlagControl;
+			const int32_t step = alt ? 0x20000000 : shift ? 0x15555555 : ctrl ? 0x038e38e3 : 0x0aaaaaaa;
+			const int32_t a = option == 21 ? -step : step;
 			issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_form(*_game, objs, ron::sim::kFormSame, a); });
 			return true;
 		}
@@ -4149,7 +4182,10 @@ bool MapRenderer::runGlobalOption_param(int option, int param) {
 		case 166: {  // OPTION_QUEUE key (Options::exec 0xa6): drop the last queued item of the selected buildings, stop units' spells
 			if (!_game) return false;
 			const int me = localPlayer();
-			const int32_t n = param < 0 ? param : -1;
+			int32_t n = param;
+			if (n >= 0) n = -1;
+			if (n == -1 && (_keyMods & NSEventModifierFlagShift)) n = -5;
+			else if (n == -1 && (_keyMods & NSEventModifierFlagControl)) n = -10;
 			for (const auto& [who, o] : _selectedBuilds) {
 				if (who == me) issueAs_block(me, [&]() -> bool { return _cm.issue_unqueue(*_game, o, n); });
 			}
@@ -4642,7 +4678,8 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		}
 		return text;
 	}
-	if (ev.kind >= 10 && ev.kind <= 20) return eventMessage2(ev, color, ticks, env);
+	if ((ev.kind >= 10 && ev.kind <= 20) || (ev.kind >= 22 && ev.kind <= 25) || ev.kind == 5 || ev.kind == 6)
+		return eventMessage2(ev, color, ticks, env);
 	if (ev.kind != 1 || (ev.who != me && ev.other != me)) return {};
 	std::string city;
 	if (ev.who >= 0 && ev.who < 8 && ev.value >= 0 && size_t(ev.value) < _game->cities[size_t(ev.who)].size())
@@ -4687,7 +4724,18 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 // - 16 City::assimilate: 283 "City of $CITYNAME0 assimilated!" (neon, S_CITY_ASSIMILATED);
 // - 17 City::check_upgrade: 282 "$PARIS0 is now a $LARGECITY1." (neon, S_CITY_UPGRADED);
 // - 18 City::new_caravan: 285 "Caravan arrives at $CITYNAME0: +$NUMBER0 $GOODNAME1" (neon, S_FIRST_CARAVAN).
-// TODO(ui): the text bubbles ("Assimilated!", "Caravan: n Wealth", the goody amount), say_full_name.
+// - 5 / 6 Leader::lost_capital / recapture_capital (capital elimination only): 2308 / 2310 for the console, 2309 /
+//   2311 for its allies, RED (S_YOUR / ALLY_CAPITAL_TAKEN / RECOVERED);
+// - 22 Build::activate: 99 "City of $CITYNAME0 founded." (RED, S_RESEARCH_COMPLETE); 101 / 100 the capital moved
+//   (console, S_YOUR_CAPITAL_MOVE) or 103 / 102 "$LEADERNAME0: ..." (others, S_OTHER_CAPITAL_MOVE), RED; 107 / 106
+//   "$WONDERNAME0 finished / captured!" (console, WHITE) or 109 / 108 "$PRESIDENTCLINTON0 has finished / captured a
+//   wonder: $WONDERNAME1!" (S_WONDER_FINISHED / CAPTURED); 104 "Wonder construction abandoned" (WHITE, duration -8,
+//   S_WONDER_ASSED_OFF);
+// - 23 Build::train: 125 "$UNITTYPE0(s) created." (neon, located);
+// - 24 Build::do_queue (add_feedback, RED): 129 / 130 population limit (S_POP_LIMIT), 132 caravan limit;
+// - 25 Build::do_queue: 135 "$CAPTAINKIRK0 is developing NUCLEAR WEAPONS!" for the others (RED, S_ALLY / ENEMY_NUKE_RESEARCH).
+// TODO(ui): the text bubbles ("Assimilated!", "Caravan: n Wealth", the goody amount, "Population limit!" every 220
+// frames), say_full_name (titles), do_notice, the unit's own S_CREATED sound, the airbase limit bubble.
 std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, const scriptview::Env& env) {
 	namespace sim = ron::sim;
 	const int me = localPlayer();
@@ -4784,6 +4832,74 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 			}
 			_msgSound = ev.value ? "NUKE_DETECTED" : "MISSILE_DETECTED";
 			return loc.translated_at_offset(ev.value ? 0x8d4 : 0x8fc);
+		case 5: case 6: {
+			if (_game->info.elimination != 1 || me < 0) return {};
+			const bool own = ev.who == me;
+			if (!own && !sim::is_ally(*_game, ev.who, me)) return {};
+			color = 0xFFFF0000;
+			if (ev.kind == 5) {
+				_msgSound = own ? "YOUR_CAPITAL_TAKEN" : "ALLY_CAPITAL_TAKEN";
+				return loc.translated_at_offset(own ? 0xb450 : 0xb464);
+			}
+			_msgSound = own ? "YOUR_CAPITAL_RECOVERED" : "ALLY_CAPITAL_RECOVERED";
+			return loc.translated_at_offset(own ? 0xb478 : 0xb48c);
+		}
+		case 22: {
+			const bool own = ev.who == me;
+			_msgX = ev.x, _msgY = ev.y;
+			switch (ev.value) {
+				case 1:
+					if (!own) return {};
+					color = 0xFFFF0000;
+					_msgSound = "RESEARCH_COMPLETE";
+					return subst(loc.translated_at_offset(0x7bc), "$CITYNAME0", city_name(ev.who, ev.city));
+				case 2:
+					color = 0xFFFF0000;
+					if (own) {
+						_msgSound = "YOUR_CAPITAL_MOVE";
+						return subst(loc.translated_at_offset(ev.o ? 0x7d0 : 0x7e4), "$CITYNAME0", city_name(ev.who, ev.city));
+					}
+					_msgSound = "OTHER_CAPITAL_MOVE";
+					return subst(subst(loc.translated_at_offset(ev.o ? 0x7f8 : 0x80c), "$LEADERNAME0", name(ev.who)), "$CITYNAME1",
+					             city_name(ev.who, ev.city));
+				case 3: case 4: {
+					const bool fin = ev.value == 3;
+					_msgSound = fin ? "WONDER_FINISHED" : "WONDER_CAPTURED";
+					if (own) {
+						color = 0xFFFFFFFF;
+						return subst(loc.translated_at_offset(fin ? 0x85c : 0x848), "$WONDERNAME0", good(ev.o));
+					}
+					color = _sview.leader_text(env, ev.who);
+					return subst(subst(loc.translated_at_offset(fin ? 0x884 : 0x870), "$PRESIDENTCLINTON0", name(ev.who)), "$WONDERNAME1",
+					             good(ev.o));
+				}
+				case 5:
+					if (!own) return {};
+					color = 0xFFFFFFFF;
+					ticks = 9 * ticks / 2;  // duration -8: (1 + 8) / 2 lengths
+					_msgSound = "WONDER_ASSED_OFF";
+					return subst(loc.translated_at_offset(0x820), "$WONDERNAME0", good(ev.o));
+				default: return {};
+			}
+		}
+		case 23:
+			if (ev.who != me) return {};
+			color = _sview.leader_neon(env, me);
+			_msgX = ev.x, _msgY = ev.y;
+			return subst(loc.translated_at_offset(0x9c4), "$UNITTYPE0", good(ev.value));
+		case 24:
+			if (ev.who != me) return {};
+			color = 0xFFFF0000;
+			if (ev.value == 0) {
+				_msgSound = "POP_LIMIT";
+				return loc.translated_at_offset(ev.o ? 0xa28 : 0xa14);
+			}
+			return loc.translated_at_offset(0xa50);
+		case 25:
+			if (ev.who == me || me < 0) return {};
+			color = 0xFFFF0000;
+			_msgSound = sim::is_ally(*_game, ev.who, me) ? "ALLY_NUKE_RESEARCH" : "ENEMY_NUKE_RESEARCH";
+			return subst(loc.translated_at_offset(0xa8c), "$CAPTAINKIRK0", name(ev.who));
 		default: return {};
 	}
 }
@@ -4882,6 +4998,7 @@ void MapRenderer::consumeScript() {
 		}
 		if (ev.kind == 40 || ev.kind == 41) {  // PING / CHAT (Leader::action_ping, CommandPackage::process_chat)
 			const bool mine = ev.who == me, ally = me >= 0 && ev.who >= 0 && ron::sim::is_ally(*_game, me, ev.who);
+			if (!mine && ev.who >= 0 && ev.who < 8 && _chatState[ev.who] == 2) continue;  // ignored (chat state 2)
 			const uint32_t color = _sviewOn ? _sview.leader_neon(env, ev.who) : 0xFFFFFFFF;
 			if (ev.kind == 40) {
 				if (!mine && !ally) continue;
@@ -4889,11 +5006,13 @@ void MapRenderer::consumeScript() {
 				if (_headless) std::printf("frame %d: ping by %d at %d,%d\n", _game->frame, ev.who, ev.x, ev.y);
 				continue;
 			}
-			const bool show = mine || ev.value == 1 || (ev.value == 3 ? !ally : ally);
+			const bool show = mine || ev.value == 1 || (ev.value == 4 ? ((ev.o >> me) & 1) != 0 : ev.value == 3 ? !ally : ally);
 			if (!show) continue;
 			const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
 			const std::string line = who + ": " + ev.text;
 			if (_sviewOn) _sview.game_message(line, color, env), _sview.play_global(mine ? "MY_OWN_CHAT" : "INCOMING_CHAT", cb);
+			_chatLog.push_back({line, color});
+			if (_chatLog.size() > 64) _chatLog.erase(_chatLog.begin());
 			if (_headless) std::printf("frame %d: chat: %s\n", _game->frame, line.c_str());
 			continue;
 		}
@@ -4901,7 +5020,8 @@ void MapRenderer::consumeScript() {
 			_nukeImpacts.push_back({ev.frame, float(ev.x), float(ev.y), float(ev.value)});
 			continue;
 		}
-		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 9 || (ev.kind >= 10 && ev.kind <= 20)) {
+		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 5 || ev.kind == 6 || ev.kind == 9 || (ev.kind >= 10 && ev.kind <= 20) ||
+		    (ev.kind >= 22 && ev.kind <= 25)) {
 			uint32_t color = 0;
 			int ticks = 0;
 			bool blink = false;

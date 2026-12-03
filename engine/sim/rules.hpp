@@ -146,6 +146,7 @@ struct Tribe {
 	ustr file, name, eng_name, old_name;
 	int32_t tribe = 0, barbarian = 0, people = 0, backup_build_continent = 0, build_continent = 0, unit_continent = 0;
 	int32_t text_substitute = 0;  // not walked
+	std::vector<ustr> cities;     // the nation file's <CITIES><CITY> list (City::generate_name; not walked)
 	std::array<int32_t, kNumGraft> graft{};  // per unit 50..401: this tribe's replacement unit
 };
 

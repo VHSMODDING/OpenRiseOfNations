@@ -147,6 +147,7 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 	// ScenarioEditor::init_terrain reseeds game_random := GameInfo.seed before the objects (below, after the leaders).
 	rng.reseed(seed);
 	rng.get(0, 0xffff);
+	world_seed = int32_t(s.world_seed);
 	world.sea_map = s.ai_sea_map;  // header: World.sea_map = ai_sea_map (random_personality reads it)
 	this->seed = seed;
 	frame = 0;

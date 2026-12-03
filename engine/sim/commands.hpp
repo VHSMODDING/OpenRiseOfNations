@@ -184,6 +184,9 @@ public:
 	bool issue_leader_options(int32_t peasants, int32_t peasants_wait, int32_t buildings, uint32_t flags);
 	bool issue_ping(int32_t x, int32_t y);
 	bool issue_chat(const std::string& text, int32_t audience);
+	void set_last_chat_mask(int32_t mask) {  // audience 4: the recipients' bit mask
+		if (!local_.empty() && local_.back().verb == Verb::Chat) local_.back().mask = mask;
+	}
 	bool issue_resign();  // the seat's leader resigns (defeat type 6)
 
 	// CommandManager::process_turn @93ef10 (solo): execute the local package in order and record it.

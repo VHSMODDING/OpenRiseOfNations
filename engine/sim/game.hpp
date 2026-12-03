@@ -266,7 +266,7 @@ struct City {
 	std::array<uint8_t, 3> space{};  // +0x69: free building squares of size 2..4 (AI census)
 	std::array<uint8_t, 6> ter{};
 	std::vector<std::array<int16_t, 2>> vans;  // CaravanLink {cara, who} (Array, capacity 10)
-	std::string name;           // file-only
+	std::string name;           // from the file, else City::generate_name (cities.cpp); not walked
 	bool valid() const { return (city_flags & cityflag::kValid) != 0; }
 };
 struct Fort {
@@ -419,7 +419,11 @@ struct Heights {
 // assimilated (City::assimilate: who, value = city), 17 city grew (City::check_upgrade: who, value = city, o = the new
 // city type), 18 caravan arrival (City::new_caravan: who, value = city, o = amount, o2 = good), 19 order feedback
 // (MessageWin::add_feedback / add_message in RED + S_INVALID_ORDER for the console player: who, value = translated
-// string offset, x / y = the order's point or -1).
+// string offset, x / y = the order's point or -1), 22 building notice (Build::activate: who, value = 1 city founded /
+// 2 capital moved / 3 wonder finished / 4 wonder captured / 5 wonder abandoned (who = the loser) / 6 capital timer
+// stopped, o = the type, city, x / y), 23 unit(s) created (Build::train: who, value = the type, x / y), 24 production
+// limit, once a game per leader (Build::do_queue: who, value = 0 population / 1 caravans, o = 1 when the pop cap is
+// under the game's limit, x / y), 25 nuclear weapons research started (Build::do_queue: who).
 struct GameEvent {
 	int32_t frame = 0, kind = 0, who = -1, other = -1, o = -1, o2 = -1, value = 0;
 	int32_t x = -1, y = -1, city = -1;
@@ -526,6 +530,7 @@ public:
 	std::array<std::vector<HeroRec>, 8> heroes{};       // heroes.lists[who] (sim/heroes.hpp)
 	int32_t queue_fail = 0;             // BuildData::queue_fail (static, walked)
 	int32_t check_borders_budget = 0;   // GameDaemon.borders (per-frame territory budget counter)
+	int32_t world_seed = 0;             // WorldData.seed (scenario header h[0x38]; City::generate_name)
 	int32_t armageddon = 0;             // Game.armageddon (nukes left before Armageddon; ARMAGEDDON_BONUS -2)
 	// Game over (semaphore byte0 & 0x40, set by Game::check_victory): TurnControl stops stepping the simulation, so
 	// Game::do_frame returns at once. victory_checked = semaphore byte2 & 0x40. musical_chairs = Game.musical_chairs
@@ -534,6 +539,8 @@ public:
 	int32_t musical_chairs = 0;
 	std::vector<NukeBlast> nukes;   // nuclear blasts in progress (sim/nuke.hpp)
 	std::vector<GameEvent> events;  // tool log (see GameEvent); not simulation state
+	// GameInfo player flags 0x800 / 0x400 as presentation flags: the once-a-game population / caravan limit lines (event 24).
+	uint8_t pop_warned = 0, caravan_warned = 0;
 	uint8_t attrition_warned = 0;   // Leader +0x1f8 as a presentation flag: the once-a-game attrition warning (event 14)
 	std::vector<PlacedRange> mountains; // MountainsData (placed ranges, scenario order)
 	// ---- the computer opponent (sim/ai.hpp)
@@ -637,6 +644,13 @@ bool is_enemy(const Game& g, int32_t a, int32_t b);
 inline void order_feedback(Game& g, int32_t who, int32_t str, int32_t x = -1, int32_t y = -1) {
 	GameEvent e;
 	e.frame = g.frame, e.kind = 19, e.who = who, e.value = str, e.x = x, e.y = y;
+	g.events.push_back(e);
+}
+// A presentation event (see GameEvent) with the common fields.
+inline void game_notice(Game& g, int32_t kind, int32_t who, int32_t value, int32_t o = -1, int32_t x = -1, int32_t y = -1,
+                        int32_t city = -1) {
+	GameEvent e;
+	e.frame = g.frame, e.kind = kind, e.who = who, e.value = value, e.o = o, e.x = x, e.y = y, e.city = city;
 	g.events.push_back(e);
 }
 // LeaderData::is_team @6ebd30 as Leader::init calls it (frame 0): self, or the same lobby team 0..3.

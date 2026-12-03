@@ -208,13 +208,13 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
      de relation, verbosité, volumes / musique, vitesse de défilement, départ en pause, options de leader), menu de
      jeu de MainMenu::go (Options, Charger, Astuces, Abandonner = Verb::Resign, Stats, Quitter), fenêtre d'astuces,
      crédits, À propos. Résolutions natives (modes de l'écran, plein écran) et langue (langues présentes dans Data/,
-     polices CJK de secours). Restent : « Window / Windowed / Profiles / Player Names » non traduits.
-   - Bibliothèque : faite (sous-couches d'âges et messages « désactivée » vérifiés le 2026-12-02). Restent les codes
-     2 à 4 d'`options_disabled` (unités isolées en territoire contesté / ennemi, neutralisées : état d'unité vslot 0x60
-     non porté) et la vérification que les techs au-delà de l'âge de fin sont bien cachées.
+     polices CJK de secours). Libellés Fenêtré / Plein écran / Profils / Noms des joueurs traduits (loc 0x13fc4, 0x13fb0, 0xee98, 0xeeac).
+   - Bibliothèque : terminée (2026-12-03 : codes 2 à 4 d'`options_disabled` morts dans l'exe ; techs au-delà de
+     l'âge de fin vérifiées).
    - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
      joueur, gouvernement), les captures de villes, les défaites et les alertes d'attaque (2684..2691) ; rencontres, diplomatie (tiers et coéquipiers), ruines, attrition, carburant, assimilation, croissance des villes et
-     caravanes faites (2026-12-02) ; restent les ~65 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
+     caravanes faites (2026-12-02) ; cité fondée, capitale déplacée, merveilles (finie / capturée / abandonnée), unités créées, limites de
+     population / caravanes, recherche nucléaire, capitale perdue / reprise faites (2026-12-03) ; restent les ~50 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
      formées, captures, défaites, sorts, attrition, carburant...), les sons et `do_notice` ; minuteries.
    - Mode HUD réduit : fait (2026-12-02) ; reste le panneau de sélection réduit (`main_streamlined`, file seule).
    - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; le panneau de statistiques lui-même reste à faire.
@@ -225,12 +225,14 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
      « Hotkey.NOM », touche affichée dans les infobulles). Chat (ChatBox, Verb::Chat, « Dialoguer ac alliés / tous /
      ennemis »), ping (Verb::Ping = process_ping, pic d'un point, anneau minicarte + son PING), OPTION_LEFT / RIGHT
      (do_rotate : formation ±60°), CYCLE_PATRIOT (héros de gouvernement), touche QUEUE faits le 2026-12-03.
-     Restent : modificateurs Maj / Ctrl de QUEUE (-5 / -10) et de la rotation (45° / 30° / 20°), chat personnalisé
-     (chat_set), arcs de ping (PingSplineGenerator).
+     Modificateurs faits (QUEUE Maj -5 / Ctrl -10 ; rotation Alt 45° / Maj 30° / Ctrl 20° / 60°). Reste : arcs de
+     ping (PingSplineGenerator, glisser).
    - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp), résumé (draw_summary) et biens
-     échangeables (draw_current_resources) faits le 2026-12-02 ; chat en jeu fait (2026-12-03) ; restent les boutons de
-     chat de la fenêtre diplo, le verrou des équipes
-     (team_style de draw_current_resources et 0xe740) et l'art des en-têtes. Statistiques.
+     échangeables (draw_current_resources) faits le 2026-12-02 ; chat fait (2026-12-03 : journal STRINGBOX, EDITBOX,
+     Dialoguer / ac allié / ac tous, colonne chat_state 0/1/2 = normal / destinataire de « Dialoguer » / ignoré),
+     titres (Diplomatie / Négocier), boutons exiger / tribut affichant les montants (on_button_redraw), titres de
+     draw_titles, verrou des équipes 0xe740, war_blocked, say_no_war (0x83a4). Restent : écran de statistiques
+     de fin, nubs (misc_point).
 2. **Carte de commandes** : terminée le 2026-12-03 (patrouille QUEUE_LAST, tir au sol des avions, emballage /
    déballage de l'artillerie, messages « hors de portée » / « territoire allié »). Historique : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
    simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
@@ -603,3 +605,24 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   (ligne « King Ferdinand V: ... », anneau de ping sur la minicarte). Décompilés : `re/decomp/hotkeys2`, `re/decomp/ping`.
   Remarque : les offsets loc se lisent avec StringTables (un regex naïf sur translated_strings.xml est décalé d'un).
   ron-sim caribbean : auto-contrôle OK ; build SDL OK.
+- 2026-12-03 (diplomatie + raccourcis) : fenêtre diplo et négociation complétées (`drawDiploChat` : légende police 22,
+  journal de chat, saisie, boutons d'envoi ; colonne chat_state ; montants sur les boutons exiger / tribut ; titres
+  « Exiger » / « Tribut » / « Proposer : » / « Attaque mutuelle : » ; noms d'attaque tronqués). Chat personnalisé :
+  audience 4 + masque (Command.mask, GameEvent.o). `confirmDeclare` : war_blocked, verrou 0xe740, say_no_war.
+  Raccourcis : modificateurs de QUEUE et de rotation (GetKeyState). Options : libellés traduits. Captures FR
+  vérifiées (diplo, négociation avec offre). ron-sim caribbean 600 images : digest inchangé `86b41ab5410d35b4`.
+  .app reconstruit (package-mac.sh).
+- 2026-12-03 (bibliothèque + messages) : `options_disabled` codes 2 à 4 : code mort dans l'exe (seul Build passe le
+  test vslot 8, et son get_wallc renvoie le Build lui-même, donc l'état vslot 0x60 vaut toujours 0 ; vtables Unit
+  @b417d0, Build @b42174, Wall @b42cf8 vérifiées). Techs au-delà de l'âge de fin : comme l'original (update_visibility
+  ne cache que les boutons d'âge hors période ; les techs sont réparties par `techs_per_age` et `get_preq` retire leurs
+  prérequis d'âge) ; capture ceaging1 `--end-tech 3` vérifiée. Messages (décompilés `re/decomp/messages2`) : événements
+  22 (Build::activate : cité fondée, capitale déplacée, merveille finie / capturée / abandonnée), 23 (Build::train :
+  « $UNITTYPE0(s) créé(s). »), 24 (Build::do_queue : limite de population / caravanes, une fois par partie), 25
+  (recherche d'armes nucléaires des autres), et affichage des événements 5 / 6 (capitale perdue / reprise, mode
+  élimination 1). Noms de cités : City::generate_name @735c90 porté (liste <CITIES> des fichiers de nation dans
+  `Tribe::cities`, compteur partagé, LFSR 0x170 sur tribu + World.seed = `Game::world_seed`, « <nation> N » au-delà) ;
+  les cités fondées en partie n'avaient pas de nom. Test ronmap ceaging1 (`--spawn-build` merveille 526, cités 414) :
+  « Pyramides terminé(e) ! », « Cité de Cuenca fondée. », « Citoyen(s) créé(s). » (file de 25 citoyens, 700 images). ron-sim caribbean 600 images : A/B avec / sans ces changements
+  identique (`a845769a2431ef42`, auto-contrôle OK). Non faits : bulles de texte, sons d'unité S_CREATED, do_notice,
+  les ~50 autres sources (sorts d'espion, pause, abandon / déconnexion, victoire, guerre autorisée, attrition...).
