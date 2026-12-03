@@ -14,8 +14,8 @@ class Game;
 struct Group;
 
 // Group::action_patrol: planes go to action_air_patrol (LAUNCH_PATROL); the other on-map, non-busy members get a
-// GROUP_PATROL order between the group's location and (x, y) (Coords). TODO(orders): QUEUE_LAST (appending a
-// waypoint to an existing patrol through update_patrol_order) is treated as QUEUE_NEW.
+// GROUP_PATROL order between the group's location and (x, y) (Coords). QUEUE_LAST starts from the group's queued
+// destination (get_loc_to) and, when the leader already patrols, appends (x, y) as a waypoint to each member's patrol.
 void group_action_patrol(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q);
 // Unit::add_patrol_order: waypoints (ux1, uy1) and (ux2, uy2) in UCoords, the move id, slot, leader o / who.
 void add_patrol_order(Game& g, Unit& u, int32_t ux1, int32_t uy1, int32_t ux2, int32_t uy2, int32_t id, int32_t slot,

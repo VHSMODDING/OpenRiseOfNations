@@ -328,9 +328,12 @@ void work(Game& g, Unit& u) {
 					}
 				}
 			}
-		} else {
-			// TODO(orders-spec 5): unpacked packers cast PACK (651) before moving; packing is not simulated, so they
-			// move as if packed.
+		} else if (cur && (ucoord_of(u.x) != ucoord_of(cur->x) || ucoord_of(u.y) != ucoord_of(cur->y))) {
+			// An unpacked packer casts PACK (651, QUEUE_FIRST) before moving off its UCoord. TODO(orders-spec 5): the
+			// original first drops a 1-path explicit move shorter than the type's +0x240 distance.
+			add_cast_order(g, u, -1, -1, -1, -1, spell::kPack, kQueueFirst, false);
+			cur = update_order(u);
+			type = cur ? cur->type : kOrderNone;
 		}
 	} else if (type != kOrderNone && (u.flags & objflag::kIdling)) {
 		const int32_t t = u.type;
@@ -436,6 +439,8 @@ int32_t do_job(Game& g, Unit& u, OrderType t, Order* o) {
 		return do_attack_ground(g, u, *o);  // Unit::do_attack_ground @5f1410
 	case kAirPatrol: case kStrafe:
 		return do_air_order(g, u, *o);  // sim/air.cpp
+	case kAirAttackGround:
+		return do_air_attack_ground(g, u, *o);  // Unit::do_air_attack_ground @5ea420 (sim/air.cpp)
 	case kSpecialAnim:
 		// Unit::do_spec_anim: the walk-out order of Unit::come_out is killed in the call that adds it; any other
 		// (none created yet) ends at once too. TODO(anims): timed special animations.

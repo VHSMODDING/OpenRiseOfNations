@@ -5,7 +5,7 @@
 > journal en bas. Les specs techniques restent dans `docs/*-spec.md` ; ici on note l'état, pas le détail.
 > (`docs/STATUS.md` a été fusionné ici le 2026-12-01.)
 
-Dernière mise à jour : 2026-12-01. Branche du fork : `VHSMODDING/OpenRiseOfNations` → `lan-multiplayer-skirmish-setup`.
+Dernière mise à jour : 2026-12-03. Branche du fork : `VHSMODDING/OpenRiseOfNations` → `lan-multiplayer-skirmish-setup`.
 Dernier commit poussé : `b5c476d` (PR #1, VHSMODDING/OpenRiseOfNations). Depuis : carte de commandes, alarmes, infobulles, territoire sur la minicarte, marché (non commités).
 
 ## Objectif
@@ -78,8 +78,25 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Interface (Mac + SDL) : Frappe aérienne, Patrouille aérienne, Rappel sur les avions et les bases ; clic droit avec
   des avions = frappe sur un ennemi, sinon patrouille.
 - Déterministe (test 3 chasseurs vs 2 chasseurs + 1 fantassin, arm64 = x86_64).
-- Simplifié : pas de roulis / tangage (le vol est une trajectoire entière à vitesse constante), tirs en dégâts directs
-  sans projectile visible, missiles et nucléaire non branchés, IA qui n'utilise pas encore l'aviation.
+- Tirs (2026-12-03) : vrais projectiles (`fire_ammo`) ou animation d'attaque (bombes larguées par les événements
+  d'animation), recharge du type ; les bombardiers paient `bombing_mana_cost` de carburant par passe (plus de « une passe
+  et retour »).
+- Attaque au sol des avions (AIR_ATTACK_GROUND, `Group::action_air_attack_ground`) : avions, et avions / missiles dans
+  les aérodromes, porte-avions et silos sélectionnés ; un missile par ordre, un groupe avec des bombes nucléaires ne lance
+  qu'elles ; refus avec message (bouclier antimissile, territoire en paix, hors de portée = carburant × vitesse,
+  « plus de carburant »). Le missile meurt en tirant. Bouton ATTAQUER LE SOL (1,0) sur les avions, (3,3) sur les bases
+  (emplacement original non confirmé).
+- Missiles : bouclier antimissile à l'impact (messages 0x690 / 0x6a4) ; nucléaire (`sim/nuke.*`, Nuke::add_nuke /
+  do_damage) : onde de choc de 100 à SPLASH × 0xc0 (délai 10, 30 images), dégâts une fois par objet, déclaration de
+  guerre des IA touchées sur leur sol, Armageddon +1 à 110 images ; `nukes_in_flight`.
+- IA / réactions (comme l'original, qui n'a pas d'IA aérienne à part) : une base touchée fait décoller un chasseur
+  plein (`Object::attempt_launch`, intervalle 8 images supposé) ; un avion formé part en patrouille vers le premier
+  point de ralliement de sa base ; les attaques de groupe recadrent les STRAFE en cours.
+- Roulis / tangage (`bank_aircraft` / `pitch_aircraft` simplifiés, présentation seule) et rendu des avions à leur
+  altitude (ils étaient dessinés au sol).
+- Simplifié : vol à vitesse constante (pas de `do_air_physics` complet), file de lancement des bases
+  (`Object::do_launch`, FRAMES_BETWEEN_LAUNCHES) non modélisée, champignon / cratère nucléaires non dessinés,
+  points de ralliement suivants, ralliement sur un bâtiment ennemi / une autre base.
 
 ### Interface
 - **Une seule application pour tous les OS** (2026-12-01) : toute l'appli est dans `apps/shared/` (options de la ligne
@@ -130,9 +147,11 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Retranchement (unités militaires inactives dans le rayon, sans ennemi proche, en territoire allié sauf Antipater).
 - Interface : boutons Marche forcée / Retranchement / Embuscade (ligne 1, icônes du jeu) sur la carte de commandes,
   Mac et SDL / Windows.
-- Reste : leurres, sorts ciblés (espions), STOP_SPELL,
-  autres termes d'aura (armure, attaque, soins), héros de gouvernement (apparition / réapparition), IA qui lance des
-  sorts.
+- Leurres (cast_create_decoy, durée decoy_time, attrition en vue ennemie), STOP_SPELL (opcode 29), auras d'armure
+  (UnitData::armor), d'attaque (UnitData::attack) et de soins (Antipater / Wellington, héros de gouvernement), IA :
+  branche héros de think_spellcaster + Army::use_generals (2026-12-02).
+- Reste : sorts ciblés (espions), aura de LOS (Ptolémée, PDG), soins des chariots de ravitaillement, héros de
+  gouvernement (apparition / réapparition), branches espions / spéciales de l'IA, bouton STOP_SPELL dans l'interface.
 
 ## Simplifications connues (TODO)
 - Garnisons : placement à la sortie, retour au travail, avions sur aérodromes / porte-avions, ville (assimilation).
@@ -140,8 +159,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   = type 69 (pas le type de remplacement de la civilisation).
 - Alarme : citoyens dans les bâtiments d'une ville (branche vfunc +0x90) non rappelés, sort civil des héros 0x42 à la
   fin d'alerte non lancé, sons d'alarme absents.
-- Carte de commandes : patrouille : ajout de points (QUEUE_LAST) traité comme un nouvel ordre ; curseur de
-  patrouille non identifié (curseur Move To).
+- Emballage : les marchands (types 0x3d / 0x3e / 400) ne se déballent pas encore (bloc 2x2 du marché, `unpack_merchant`) ;
+  l'IA ne repositionne pas son artillerie avant de déballer.
 - Infobulles : seulement sur la carte de commandes (pas sur les objets de la carte, les panneaux, la minicarte) ; pas
   de raccourcis clavier ni de texte help.xml ; verbosité fixe (2).
 - Marché : infobulles d'achat / vente sans les variantes Maj (500) et Alt (tout).
@@ -173,14 +192,15 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp), résumé (draw_summary) et biens
      échangeables (draw_current_resources) faits le 2026-12-02 ; restent le chat, le verrou des équipes
      (team_style de draw_current_resources et 0xe740) et l'art des en-têtes. Statistiques.
-2. **Carte de commandes** : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
+2. **Carte de commandes** : terminée le 2026-12-03 (patrouille QUEUE_LAST, tir au sol des avions, emballage /
+   déballage de l'artillerie, messages « hors de portée » / « territoire allié »). Historique : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
    simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
    (2026-12-02 ; reste son bonus de vitesse, lié au terme de niveau de leader encore en TODO dans `update_speed`). Chaînes uber vérifiées. Restent l'ajout de points de patrouille (QUEUE_LAST), tir au sol des avions
    (action_air_attack_ground), dépliage de l'artillerie avant de tirer (packers), messages « hors de portée » /
    « territoire en paix ».
-3. **Héros** : leurres, sorts ciblés (espions), STOP_SPELL, auras d'armure / attaque / soins, apparition et
-   réapparition des héros de gouvernement, IA qui lance des sorts.
-4. **Aviation** : projectiles visibles, missiles et nucléaire, IA aérienne, roulis / tangage.
+3. **Héros** : sorts ciblés (espions), aura de LOS, soins des chariots de ravitaillement, apparition et
+   réapparition des héros de gouvernement, IA espions / spéciales, bouton STOP_SPELL (interface).
+4. **Aviation** : faite le 2026-12-03 (voir la section Aviation) ; restent les simplifications listées.
 5. **Sauvegardes / chargement** : faits en format « rejeu » (`apps/shared/savegame.*`). Restent : les scripts qui
    lisent l'interface (tutoriels : sélection, curseur) ne sont pas rejoués à l'identique ; réponses aux popups de
    script non rejouées en LAN ; temps de chargement proportionnel à la durée de la partie ; format natif `.rsv` non lu.
@@ -479,3 +499,32 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   en (48000, 22000) : toute la chaîne embarque, traverse et sort à terre vers f1900 autour de (48086, 22086). Les
   suiveurs gardent leur ordre 14 tant qu'ils sont à bord (sans effet visible). Simplification « autres passagers non
   éjectés » retirée : chaque barge ne porte qu'une unité et `transport_unload` vide tout son contenu.
+- 2026-12-02 : transports vérifiés : caribbean `--move 0:16@48000,22000@5` (`4aa7f64d`), + `--set-transport 0:16@1/0`
+  (`defe53e1`, le citoyen reste à terre), + `--disembark 0:9@26000,8000@700` (`02ffa2d3`), marines apparus 2400 images
+  (`5f6753f8`) : arm64 = x86_64 sur les quatre. Captures : bouton TRANSPORT orange sur le citoyen, barge resélectionnée
+  en mer avec DISEMBARK. Exe Windows compilé.
+- 2026-12-02 : héros : STOP_SPELL (Group::action_stop_spell @6fd7a0, `issue_stop_spell`, `ron-sim --stop-spell
+  WHO:o@FRAME`) ; leurres (SpellType::cast_create_decoy @674370, durée de vie et attrition dans Unit::process) ;
+  auras UnitData::armor @610160 et UnitData::attack @6103c0 dans `obj_armor` / `obj_attack` ; soins Antipater /
+  Wellington et héros de gouvernement 0x161 / 0x163 / 0x165 dans `process_healing` ; IA : branche héros de
+  Unit::think_spellcaster @5f27a0 (leurres à l'arrêt, marche forcée / embuscade en mouvement) et Army::use_generals
+  @6f4c30 (`army_add_unit` exporté). `ron-sim` affiche les leurres vivants. Tests cemicrowars : leurres du général
+  0:62 = 8 unités, disparues avant f3000 (decoy_time 2500) ; STOP_SPELL à f50 annule le sort ; partie IA 3000 / 4000
+  images déterministe ; caribbean inchangé (`4aa7f64d`). Non vérifié : un lancer de l'IA (dans cemicrowars ses
+  généraux ne sont dans aucune armée), les valeurs d'aura contre le jeu original. Partie IA + leurres 3000 images :
+  `ef128e6e` identique arm64 / x86_64 ; exe Windows compilé.
+- 2026-12-03 : carte de commandes terminée et aviation. Patrouille QUEUE_LAST (`Group::action_patrol` : départ de
+  `get_loc_to`, point ajouté aux patrouilles en cours). Événement 19 « retour d'ordre » (texte rouge + INVALID_ORDER) :
+  0x83a4 territoire allié, 0x11f58 cible injoignable, 0x83b8 / 0x83cc / 0x83e0 missiles et carburant. Emballage
+  (sorts 651-658, `cast_pack` / `cast_unpack`, remappage par type, temps turc / Napoléon, général 0x162 ×2,
+  animations PACK / UNPACK) : déballage avant de tirer (fight, attaque au sol), au repos (do_guard 70 / 30,
+  think_attack 21 / 7 / 3 en PACKER_AUTO), emballage avant de bouger (`work`) ; `is_packing*` réels. Aviation : voir
+  la section (projectiles, AIR_ATTACK_GROUND, missiles, nucléaire `sim/nuke.*`, attempt_launch, ralliement, roulis /
+  tangage, altitude au rendu). `ron-sim --spawn` crée aussi des bâtiments finis (type >= 414) et range un avion créé
+  sur une base. Décompilés : `re/decomp/packers`, `re/decomp/nuke`, `re/decomp/airai`. Tests cemicrowars :
+  artillerie 0:57 attaque au sol → UNPACK (anim 24, ~90 images) puis tirs ; déplacement → PACK (anim 23) puis marche.
+  Aviation (cemicrowars + `--spawn` aérodrome 447 / silo 520) : bombardier lancé par ATTACK_GROUND sur la base →
+  vol, bombes (anim 12, alertes d'attaque chez L1), retour quand le carburant est dépensé ; bombe nucléaire depuis le
+  silo → vol jusqu'au point, explosion f192, onde de choc sur 1:53 puis les unités voisines (multiplicateur 256 → 116).
+  Correctif : un missile (sans MAX_RANGE) explose seulement au-dessus du point. Partie IA 3000 images `--ai-every 8` :
+  autovérification de déterminisme OK. Non testés : exe Windows / SDL, comparaison arm64 / x86_64, rendu du roulis.

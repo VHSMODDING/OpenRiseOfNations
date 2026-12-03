@@ -28,6 +28,13 @@ void add_patrol_order(Game& g, Unit& u, int32_t ux1, int32_t uy1, int32_t ux2, i
 	add_order(g, u, o, q);
 }
 
+// Unit::update_patrol_order @5e35e0 with id -1: the unit's first GROUP_PATROL order, or null.
+static Order* find_patrol_order(Unit& u) {
+	for (Order& o : u.orders)
+		if (o.type == kGroupPatrol) return &o;
+	return nullptr;
+}
+
 void group_action_patrol(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q) {
 	// TODO(scenarios): the ScenarioData::ignore_orders prelude.
 	gr.disband = 0;  // vfunc +0x14 action_begin
@@ -52,7 +59,15 @@ void group_action_patrol(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q) {
 	}
 	// TODO(orders): GroupData::count(COUNT_DOMAIN, 4) != 0 also sends the group to action_air_patrol.
 	int32_t fx = L->x, fy = L->y;
-	if (group_get_loc(g, gr, &fx, &fy) != 0) return;
+	bool append = false;
+	if (qq == kQueueLast) {
+		// QUEUE_LAST: the patrol starts where the group's queued orders end (get_loc_to); when the leader already
+		// patrols, each member's patrol gets (x, y) as one more waypoint instead.
+		if (group_get_loc_to(g, gr, &fx, &fy) != 0) return;
+		append = find_patrol_order(*L) != nullptr;
+	} else if (group_get_loc(g, gr, &fx, &fy) != 0) {
+		return;
+	}
 	const int32_t id = (gr.id + g.frame * 10) * 100 + gr.order_num;
 	for (int32_t i = 0; i < gr.num; i++) {
 		Object* ob = g.object(who, gr.list[size_t(i)]);
@@ -63,6 +78,13 @@ void group_action_patrol(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q) {
 			continue;
 		}
 		if (unit_is_plane(u) || unit_is_busy(u)) continue;
+		if (append) {
+			if (Order* po = find_patrol_order(u)) {
+				po->wp_x.push_back(x);
+				po->wp_y.push_back(y);
+				continue;
+			}
+		}
 		add_patrol_order(g, u, fx / 0x30, fy / 0x30, x / 0x30, y / 0x30, id, i, lo, who, qq);
 	}
 	gr.order_num++;

@@ -1,0 +1,8 @@
+re/decomp/nuke
+Nuke::.*
+Game::get_armageddon
+LeaderData::get_nukes
+LeaderData::.*nuke_embargo
+LeaderData::can_nuke
+ObjectsData::count_nukes_in_flight
+ObjectData::has_nuke

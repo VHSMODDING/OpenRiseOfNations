@@ -205,6 +205,16 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 		opt(hud::kOptGarrison, 1, 3, own);
 		if (own) opt(hud::kOptDisband, 4, 3, true);
 		if (own && c.own_air) {
+			// UnitOut::make_options @616c62: planes that can_attack_ground (missiles only while inside) add
+			// ATTACK_GROUND at (1, 0) (air domain).
+			bool air_ground = false;
+			for (const auto& [who, o] : *c.selected) {
+				const sim::Unit* u = g.unit(who, o);
+				if (u && u->alive() && sim::unit_is_plane(*u) && sim::type_can_attack_ground(g, *u->ptype) &&
+				    !(u->ptype->obj_masks & 0x8000000))
+					air_ground = true;
+			}
+			if (air_ground && c.advanced) opt(hud::kOptAttackGround, 1, 0, true);
 			opt(hud::kOptAirstrike, 0, 2, true);
 			opt(hud::kOptAirPatrol, 1, 2, true);
 			opt(hud::kOptRecall, 2, 2, true);
@@ -244,6 +254,16 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 		if (own && sim::num_aircraft_limit(g, *b) > 0) {
 			const bool any = b->inside_down >= 0;
 			opt(hud::kOptAirstrike, 0, 3, any);
+			// Bases holding aircraft that can bomb the ground (Group::action_attack_ground swaps the group for the
+			// planes inside). Slot (3, 3): the original's BuildOut placement is not confirmed.
+			bool ground_ok = false;
+			for (int32_t io = b->inside_down, iw = b->inside_down_who, guard = 0; io >= 0 && guard < 64; guard++) {
+				const sim::Unit* p = g.unit(iw, io);
+				if (!p) break;
+				if (sim::unit_is_plane(*p) && sim::type_can_attack_ground(g, *p->ptype)) ground_ok = true;
+				io = p->inside_down, iw = p->inside_down_who;
+			}
+			if (ground_ok) opt(hud::kOptAttackGround, 3, 3, true);
 			opt(hud::kOptAirPatrol, 1, 3, any);
 			opt(hud::kOptRecall, 2, 3, true);
 		}

@@ -1,5 +1,6 @@
 // Fog of war and line of sight (docs/fog-spec.md); see sim/fog.hpp. Every function names the original it ports.
 #include "sim/fog.hpp"
+#include "sim/spells.hpp"
 #include "sim/production.hpp"
 
 #include <algorithm>
@@ -12,6 +13,18 @@
 #include "sim/search.hpp"
 
 namespace ron::sim {
+
+// UnitData::is_packing @60aa60: the current order casts PACK, PACK2..4 (sim/spells.hpp).
+bool unit_is_packing(const Unit& u) {
+	const Order* o = u.front();
+	return o && o->type == kCastSpell && spell_is_pack(o->spell);
+}
+// UnitData::is_unpacking @60a4b0 / is_packing_or_unpacking @60a410: the current order casts UNPACK*(or either).
+bool unit_is_unpacking(const Unit& u) {
+	const Order* o = u.front();
+	return o && o->type == kCastSpell && spell_is_unpack(o->spell);
+}
+bool unit_is_packing_or_unpacking(const Unit& u) { return unit_is_packing(u) || unit_is_unpacking(u); }
 
 namespace {
 
@@ -114,11 +127,7 @@ bool started_visible_wonder(const Object& ob) {
 }
 bool is_gaia_animal(const Object& ob) { return ob.is_unit && ob.type >= kGaia && ob.type < kEndGaia; }
 
-// UnitData::is_packing @60aa60: TODO(packers) — no packing orders exist yet (as groups.cpp).
-bool unit_is_packing(const Unit& u) {
-	(void)u;
-	return false;
-}
+
 // ObjectData::has_general @646b00 (sim/heroes.cpp).
 int32_t object_has_general(const Game& g, const Unit& u, int32_t mask, int32_t type) {
 	return has_general(g, u, uint32_t(mask), type);

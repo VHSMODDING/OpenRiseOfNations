@@ -6,10 +6,12 @@
 #include <cstdlib>
 
 #include "sim/ai.hpp"
+#include "sim/air.hpp"
 #include "sim/combat_internal.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/guys.hpp"
+#include "sim/heroes.hpp"
 #include "sim/orders.hpp"
 #include "sim/production.hpp"
 #include "sim/trig.hpp"
@@ -60,21 +62,72 @@ int32_t raw_max_range(const Game& g, const Type& t) {
 	return t.max_range;
 }
 
+namespace {
+bool near_general(const Game& g, const Unit& u, int32_t type) { return has_general(g, u, 0, type) >= 0; }
+// Obsidian (rare bit 26, leader bytes +0x6da7 / +0x6dcf bit 4), owned or conquered.
+bool has_obsidian(const Game& g, int32_t who) {
+	const Leader& L = g.leaders[size_t(who)];
+	return ((L.rare[3] | L.rare_conquest[3]) & 4) != 0;
+}
+constexpr int32_t kStable = 0x1ac;  // TypeData::where of cavalry
+
+// UnitData::attack @6103c0: the type's attack plus wonder, rare and hero aura terms (x10). (ObjectData::attack's own
+// caravan / Dutch merchant terms: TODO.)
+int32_t unit_attack(const Game& g, const Unit& u) {
+	int32_t a = u.ptype->attack;
+	if (a == 0) return 0;
+	const int32_t who = u.who;
+	if (who < 0 || who >= 8) return a;
+	const Type& t = *u.ptype;
+	if (has_wonder(g, who, 0x211)) a += RON_K(g, "terra_cotta_attack") * 10;  // Terra Cotta Army
+	if (near_general(g, u, 0x164)) a += RON_K(g, "thecitizen_attack_bonus") * 10;
+	if ((t.obj_masks & 0x4000) && has_obsidian(g, who)) a += RON_K(g, "obsidian_archers_attack") * 10;
+	if ((t.obj_masks & 0x400) && has_obsidian(g, who)) a += RON_K(g, "obsidian_archers_attack") * 10;
+	if (t.domain == 2 && has_wonder(g, who, 0x21e)) a = ((RON_K(g, "space_air_attack") + 100) * a) / 100;
+	if (near_general(g, u, 0x166)) {  // ALEXANDER
+		a += RON_K(g, "alexander_attack") * 10;
+		if (unit_is(g, u, 0x84)) a += RON_K(g, "alexander_heavy_inf_attack") * 10;
+	}
+	if (type_is_siege(t) && near_general(g, u, 0x167)) a += RON_K(g, "napoleon_siege_attack") * 10;
+	if (unit_is(g, u, 0xe3) && near_general(g, u, 0x168)) a += RON_K(g, "parmenio_heavy_cav_attack") * 10;
+	if (unit_is(g, u, 0x109) && near_general(g, u, 0x16a)) a += RON_K(g, "ptolemy_siege_attack") * 10;
+	if (unit_is(g, u, 0xbb) && near_general(g, u, 0x16d)) a += RON_K(g, "spitamenes_horse_archer_attack") * 10;
+	if (t.where == kStable && near_general(g, u, 0x175)) a += RON_K(g, "blucher_cav_attack") * 10;
+	if (near_general(g, u, 0x172)) a += RON_K(g, "djezzar_attack") * 10;
+	if (near_general(g, u, 0x16c) && unit_is(g, u, 0x18a)) a += RON_K(g, "memnon_merc_attack") * 10;
+	if (t.where == kStable && near_general(g, u, 0x162)) a += RON_K(g, "themonarch_cav_attack") * 10;
+	return a;
+}
+
+// UnitData::armor @610160: myarmor, plus the rally terms when a hero of the leader covers the unit (or the unit is
+// a hero): general_rally_armor x (general upgrade + 1) and the named heroes' bonuses.
+int32_t unit_armor(const Game& g, const Unit& u) {
+	int32_t a = u.myarmor;
+	const int32_t who = u.who;
+	if (who < 0 || who >= 8) return a;
+	const bool self = u.alive() && (u.ptype->unit_flags2 & utflag2::kHero);
+	if (!self && find_hero(g, u.x, u.y, who, 0, -1, 0) < 0) return a;
+	a += RON_K(g, "general_rally_armor") * (general_upgrade(g, who) + 1);
+	if (near_general(g, u, 0x16a)) a += RON_K(g, "ptolemy_armor");
+	if (near_general(g, u, 0x16b)) a += RON_K(g, "darius_armor");
+	if (near_general(g, u, 0x170)) a += RON_K(g, "wellington_defense");
+	if (u.ptype->where == kStable && near_general(g, u, 0x175)) a += RON_K(g, "blucher_cav_armor");
+	if (unit_is(g, u, 0x18a) && near_general(g, u, 0x16c)) a += RON_K(g, "memnon_merc_armor");
+	if (near_general(g, u, 0x164)) a += RON_K(g, "thecitizen_armor_bonus");
+	if (u.ptype->where == kStable && near_general(g, u, 0x162)) a += RON_K(g, "themonarch_cav_armor");
+	return a;
+}
+}  // namespace
+
 int32_t obj_attack(const Game& g, const Object& ob) {
-	(void)g;
-	// ObjectData::attack @6469f0 = type attack (x10). TODO(combat-spec 5.1): caravan attack tech, Dutch merchants,
-	// Terra Cotta, THECITIZEN, Obsidian archers, Space Program, hero bonuses (units); general in a tower, Obsidian,
-	// Antipater (buildings).
+	if (ob.is_unit && ob.ptype) return unit_attack(g, static_cast<const Unit&>(ob));
+	// ObjectData::attack @6469f0 = type attack (x10). TODO(combat-spec 5.1): BuildData::attack (general in a tower,
+	// Obsidian, Antipater), caravan attack tech, Dutch merchants.
 	return ob.ptype ? ob.ptype->attack : 0;
 }
 
 int32_t obj_armor(const Game& g, const Object& ob) {
-	(void)g;
-	if (ob.is_unit) {
-		// UnitData::armor @610160: the cached myarmor (Unit::update_armor @6054c0). TODO: general rally armor and
-		// hero bonuses.
-		return static_cast<const Unit&>(ob).myarmor;
-	}
+	if (ob.is_unit) return unit_armor(g, static_cast<const Unit&>(ob));
 	return ob.ptype ? ob.ptype->armor : 0;  // ObjectData::armor @647db0 (Wall/Build bonuses: TODO)
 }
 
@@ -578,6 +631,8 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 		}
 		return;
 	}
+	// Object::do_damage @64a6b6: a hit base scrambles a fighter over a (non-missile) attacker.
+	if (!has_objmask(att, objmask::kMissile) && att.alive()) attempt_launch(g, t, att.x, att.y);
 	// TODO(combat-spec 5.3): flamethrower ejection / entrenchment removal, Sunka Wakan, garrison ejection by fire
 	// rafts and aircraft.
 	if (t.is_unit) return;

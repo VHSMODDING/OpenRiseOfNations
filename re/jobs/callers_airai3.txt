@@ -1,0 +1,6 @@
+re/analysis/callers_airai3.txt
+2
+Unit::add_strafe_order
+Unit::add_air_patrol_order
+Group::action_launch_flight
+Object::do_launch

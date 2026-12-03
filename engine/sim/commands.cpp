@@ -160,7 +160,8 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		return;
 	}
 	case Verb::StopSpell:
-		return;  // TODO(spells): Group::action_stop_spell @6fd7a0
+		if (group >= 0) group_action_stop_spell(g, g.groups.g[size_t(group)]);  // process_stop_spell @947cc0
+		return;
 	case Verb::EjectAll:
 		// process_eject_all @947fe0 (back_to_work in `all`, eject_o / eject_who in ox / whom).
 		if (group >= 0) group_action_eject_all(g, g.groups.g[size_t(group)], c.all, c.who, c.ox, c.whom);
@@ -516,6 +517,14 @@ bool CommandManager::issue_spell(const Game& g, const std::vector<int32_t>& objs
 	c.whom = whom;
 	c.x = x;
 	c.y = y;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_stop_spell(const Game& g, const std::vector<int32_t>& objs) {
+	if (!issue_group(g, objs)) return false;  // CommandManager::issue_stop_spell @941e30: no payload
+	Command c;
+	c.verb = Verb::StopSpell;
 	local_.push_back(c);
 	return true;
 }

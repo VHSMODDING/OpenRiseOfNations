@@ -5,6 +5,8 @@
 // re/decomp/ui-orders3/ (can_attack_ground, is_peace, doguard.asm for the offset rotation).
 #include "sim/guard.hpp"
 
+#include "sim/air.hpp"
+
 #include "sim/combat.hpp"
 #include "sim/combat_internal.hpp"
 #include "sim/fog.hpp"
@@ -14,7 +16,9 @@
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
 #include "sim/placement.hpp"
+#include "sim/production.hpp"
 #include "sim/search.hpp"
+#include "sim/spells.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
@@ -267,8 +271,12 @@ int32_t do_guard(Game& g, Unit& u, Order& o) {
 	}
 	if (u.angle != face && !moving) unit_set_angle(g, u, face, false);
 	o.guard_idle++;
-	// TODO(packers): idle packed siege (unit_flags2 & 4, packed) unpacks after 70 (30 for type 0x7b) idle checks
-	// (add_cast_order 0x28c); packing is not simulated.
+	// An idle packed packer on PACKER_AUTO unpacks after 70 checks (30 for type 0x7b).
+	if ((u.ptype->unit_flags2 & 4) && unit_packer_stance(u) == 0 && (u.unit_masks & umask::kPacked) &&
+	    !unit_is_unpacking(u) && o.guard_idle >= (unit_is(g, u, 0x7b) ? 0x1e : 0x46)) {
+		add_cast_order(g, u, -1, -1, -1, -1, spell::kUnpack, kQueueFirst, false);
+		return 0;
+	}
 	unit_set_anim(g, u, kCharDefault, 0, 1);
 	return 0;
 }
@@ -420,14 +428,25 @@ void group_action_attack_ground(Game& g, Group& gr, int32_t x, int32_t y, QueueP
 	const int32_t who = gr.who;
 	const int32_t owner = w.w(wcoord_of(x), wcoord_of(y)).who;
 	if (owner >= 0 && owner != who && is_peace(g, who, owner)) {
-		// TODO(messages): the "cannot attack in a peaceful territory" feedback and S_INVALID_ORDER for the local player.
+		order_feedback(g, who, 0x83a4, x, y);  // "You are not allowed to bombard allied territory" + S_INVALID_ORDER
 		return;
 	}
-	if (gr.num < 1 || gr.buildings) return;  // TODO(air): building groups (airbases) and carriers
-	const int32_t li = group_find_leader(g, gr);
+	if (gr.num < 1) return;
+	const int32_t li = gr.buildings ? 0 : group_find_leader(g, gr);
 	if (li < 0) return;
+	Object* LO = g.object(who, gr.list[size_t(li)]);
+	if (!LO) return;
+	const bool base = type_is(*LO->ptype, ptype::kAirbase, false) || type_is(*LO->ptype, ptype::kCarrier, false) ||
+	                  type_is(*LO->ptype, ptype::kMissileSilo, false);  // can_carry(AIR)
+	if (base || (LO->is_unit && unit_is_plane(*static_cast<Unit*>(LO)))) {
+		// Airbases, carriers, silos: the group becomes the aircraft inside them; planes: action_air_attack_ground.
+		std::vector<int32_t> objs(gr.list.begin(), gr.list.begin() + gr.num);
+		group_action_air_attack_ground(g, who, planes_in_bases(g, who, objs), x, y, q);
+		return;
+	}
+	if (gr.buildings) return;
 	Unit* L = g.unit(who, gr.list[size_t(li)]);
-	if (!L || unit_is_plane(*L)) return;  // TODO(air): action_air_attack_ground (and units carrying planes)
+	if (!L) return;
 	for (int32_t i = 0; i < gr.num; i++) {
 		Unit* m = g.unit(who, gr.list[size_t(i)]);
 		if (!m || !m->alive() || !m->on_map() || unit_is_plane(*m)) continue;
@@ -475,7 +494,7 @@ int32_t do_attack_ground(Game& g, Unit& u, Order& o) {
 			add_move_facing_order(g, u, ucoord(sx), ucoord(sy), a, 1, false, kQueueFirst, false, -1, -1, -1, false);
 			return 0;
 		}
-		// TODO(messages): "target out of range" feedback and S_INVALID_ORDER for the local player.
+		order_feedback(g, u.who, 0x11f58, X, Y);  // "Not able to reach target." + S_INVALID_ORDER
 		kill_current_order(g, u, false);
 		return 0;
 	}
@@ -493,7 +512,10 @@ int32_t do_attack_ground(Game& g, Unit& u, Order& o) {
 		o.attack_unit = 1;
 	}
 	set_attack(g, u, -1, -1);
-	// TODO(packers): packed siege (unit_flags2 & 4, packed) unpacks first (add_cast_order 0x28c).
+	if ((u.ptype->unit_flags2 & 4) && (u.unit_masks & umask::kPacked)) {
+		add_cast_order(g, u, -1, -1, -1, -1, spell::kUnpack, kQueueFirst, false);  // packed siege unpacks first
+		return 0;
+	}
 	u.unit_masks |= umask::kBlowCover | umask::kCoverBlown;  // 0x11000
 	if (a != u.angle) unit_set_angle(g, u, a, false);
 	o.flags |= orderflag::kFlag80;

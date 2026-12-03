@@ -1,0 +1,9 @@
+re/analysis/callers_pack.txt
+1
+Unit::add_cast_order
+UnitData::is_packing_or_unpacking
+UnitData::get_packer_stance
+UnitData::is_packing
+UnitData::is_unpacking
+SpellType::cast_pack
+SpellType::cast_unpack

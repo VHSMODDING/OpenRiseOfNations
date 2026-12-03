@@ -8,6 +8,10 @@
 #include <cstdlib>
 
 #include "sim/combat_internal.hpp"
+#include "sim/heroes.hpp"
+#include "sim/spells.hpp"
+#include "sim/fog.hpp"
+#include "sim/nuke.hpp"
 #include "sim/placement.hpp"
 #include "sim/compass.hpp"
 #include "sim/production.hpp"
@@ -187,7 +191,33 @@ void ammo_do_damage(Game& g, Ammo& a) {
 	}
 	// ---- splash
 	if (has_objmask(*sh, objmask::kMissile)) {
-		// TODO(combat-spec 4.11): cruise / nuclear missiles (missile defence, Nuke::add_nuke).
+		// Ammo::do_damage @6781a0: the land owner under the impact (the nearest land W-cell for open water).
+		const int32_t wx = wcoord_of(a.ex), wy = wcoord_of(a.ey);
+		int32_t owner = -1;
+		if (g.world.in_w(wx, wy) && !g.world.is_ocean(wx, wy)) {
+			owner = g.world.w(wx, wy).who;
+		} else {
+			for (int32_t k = 1; k <= 120; k++) {
+				const int32_t nx = wx + move_x[k], ny = wy + move_y[k];
+				if (!g.world.in_w(nx, ny) || g.world.is_ocean(nx, ny)) continue;
+				owner = g.world.w(nx, ny).who;
+				if (owner >= 0) break;
+			}
+		}
+		if (owner >= 0 && owner != a.who && has_preq(g, owner, 693)) {  // MISSILE_DEFENSE_BONUS: shot down
+			order_feedback(g, a.who, 0x690, wx * 0x300 + 0x180, wy * 0x300 + 0x180);
+			order_feedback(g, owner, 0x6a4, wx * 0x300 + 0x180, wy * 0x300 + 0x180);
+			ammo_close(a);
+			return;
+		}
+		if (type_is(*sh->ptype, 0x13b)) {
+			// Nuke: the blast (100 -> SPLASH * 0xc0), the crater revealed to all (set_seen2: presentation), damage now.
+			g.leaders[size_t(a.who)].nukes_in_flight = std::max(0, g.leaders[size_t(a.who)].nukes_in_flight - 1);
+			nuke_add(g, a.ex, a.ey, 100, sh->ptype->splash_area * 0xc0, a.who, a.o);
+			nuke_do_damage(g);
+			ammo_close(a);
+			return;
+		}
 	}
 	if (!ammo_hit_target(g, a)) ammo_check_hit(g, a, D);
 	const int32_t po = a.ox, pw = a.whom;
@@ -897,8 +927,10 @@ int32_t fight(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t p3, int32_t p4
 		// ---- packers and packable siege
 		if (!p5 && (u.ptype->unit_flags2 & utflag2::kPacker) && !type_is(*u.ptype, 62, true)) {
 			if (u.unit_masks & umask::kPacked) {
-				// TODO(packers): AI siege repositioning; add_cast_order(UNPACK 0x28c). Packing is not simulated:
-				// packed packers fire as they are (a known deviation).
+				// Unpack before firing (add_cast_order UNPACK, QUEUE_FIRST). TODO(AI armies): an AI-controlled
+				// packer first moves up to a find_attack_pos spot when it outranges a target that outranges it back.
+				add_cast_order(g, u, -1, -1, -1, -1, spell::kUnpack, kQueueFirst, false);
+				return 0;
 			} else if (g.object(whom, ox)->is_unit && type_is_siege(*u.ptype)) {
 				// TODO(attack ground): unpacked siege attacks units by ATTACK_GROUND at the target's position.
 			}
@@ -1279,14 +1311,25 @@ void process_healing(Game& g, Unit& u) {
 		return;
 	}
 	if (u.ptype->unit_flags2 & 0x40) return;  // UnitData::is_supply (UnitTypeData +0x2b8): supply wagons heal others
-	// TODO(combat-spec 7.2): supply wagons (Supplies::find_supply), Antipater / Wellington, the CTW hero and the
-	// government patriots (has_general) once supplies and generals exist.
+	// Antipater (0x169) / Wellington (0x170) heal the units in their radius at antipater_heal_rate.
+	// TODO(combat-spec 7.2): supply wagons (Supplies::find_supply, supply_heal_rate) and the CTW hero.
+	if (every(RON_K(g, "antipater_heal_rate")) && (has_general(g, u, 0, 0x169) >= 0 || has_general(g, u, 0, 0x170) >= 0))
+		heal_tick(g, u, RON_K(g, "antipater_heal_rate"), true);
 	if (has_tribe_bonus(g, who, 0x12) && (u.unit_masks & umask::kBlowCover) == 0 && !unit_is_moving(u) && u.ptype->domain == 0) {
 		// Iroquois: idle ground units in allied territory.
 		static const int off = constant_offset("iroquois_heal_rate");
 		const int32_t rate = off >= 0 ? g.rules->constants.at(uint32_t(off) + 4 * uint32_t(heal_level(g, who))) : 0;
 		const int32_t t = territory_at(g, u);
 		if (every(rate) && t >= 0 && is_ally(g, who, t)) heal_tick(g, u, rate, true);
+	}
+	// Government heroes, every french_supply_heal_rate frames: 0x161 in allied territory, 0x163 in allied or no
+	// territory, 0x165 (except for units with unit_masks 0x80 and not unit_masks2 0x40000 that are not supply wagons).
+	if (const int32_t fr = RON_K(g, "french_supply_heal_rate"); every(fr)) {
+		const int32_t t = territory_at(g, u);
+		if (t >= 0 && is_ally(g, who, t) && has_general(g, u, 0, 0x161) >= 0) heal_tick(g, u, fr, true);
+		if ((t < 0 || is_ally(g, who, t)) && has_general(g, u, 0, 0x163) >= 0) heal_tick(g, u, fr, true);
+		const bool skip = (u.unit_masks & 0x80) && !(u.unit_masks2 & umask2::kAttritionSafe);
+		if (!skip && has_general(g, u, 0, 0x165) >= 0) heal_tick(g, u, fr, true);
 	}
 	// Civilians (workers, caravans, merchants, fishermen) in allied territory or at sea.
 	const int32_t civ = RON_K(g, "civilian_heal_rate");

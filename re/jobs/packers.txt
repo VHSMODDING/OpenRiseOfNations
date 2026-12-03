@@ -1,0 +1,9 @@
+re/decomp/packers
+SpellType::cast_unpack
+SpellType::cast_pack
+UnitData::is_packing.*
+UnitData::is_unpacking
+UnitData::get_packer_stance
+UnitTypeData::needs_packing
+TypeData::is_unpack
+TypeData::is_pack

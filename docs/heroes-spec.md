@@ -1,7 +1,8 @@
 # Heroes, generals and spells
 
-Status: section 1 ported (`engine/sim/heroes.*`); section 2 ported for self-targeted spells and section 3 for
-ambush / forced march / restock supplies (`engine/sim/spells.*`); the rest is the work list. Decompiled C is local
+Status: section 1 ported (`engine/sim/heroes.*`); section 2 ported for self-targeted spells, STOP_SPELL and the
+AI's hero casts, section 3 for ambush / forced march / restock supplies / entrench / decoys and the armor, attack
+and healing auras (`engine/sim/spells.*`, `combat_damage.cpp`, `combat_fight.cpp`); the rest is the work list. Decompiled C is local
 only (`re/decomp/heroes*`, regenerated with `re/jobs/heroes*.txt`).
 
 ## 1. The Heroes list
@@ -57,8 +58,20 @@ Ported (`sim/spells.cpp`):
 - `get_job_time` @675800: ENTRENCH French `* french_entrench / 100`, ANTIPATER (0x169) `* antipater_entrench_rate /
   256`; BRIBE / 0x27f halved with tech 0x304 SPIES_CRAFT_FASTER; pack / sabotage terms TODO.
 
-To do: targeted casts (get_range, is_valid_target @6763c0, the move-into-range branch), STOP_SPELL (opcode 29),
-`is_castable` cases beyond the FROM test, `think_spellcaster` (AI casts), tribe grafts of FROM.
+- STOP_SPELL (opcode 29, no payload) → `Group::action_stop_spell` @6fd7a0 (ported): every live, on-map member whose
+  action is CAST_SPELL clears unit_masks 0x4000000, closes its orders, clears its partial path, updates its action
+  and resets spell_time. Costs already paid are not refunded. (Wall / gate pieces for types 0x3d / 0x3e / 400:
+  presentation.)
+- `Unit::think_spellcaster` @5f27a0, hero branch (ported): computer leaders at difficulty >= 2, not decoys. Idle
+  (not moving): no decoy of the leader alive and `mana >= mana_burn + mana(0x27a)` → CAST 0x27a. Moving with guys[0]
+  avg_speed != 0: when leader flag 0x8000 is clear and an odd `Random::get(0, 0xffff)`, forced march (mana check);
+  otherwise ambush when the unit stands in another player's territory (mana check). `add_cast_order(-1, -1, x, y,
+  t, QUEUE_FIRST, 0)`; no is_castable / cost test there (do_cast pays or kills the order).
+  `Army::use_generals` @6f4c30 (from Army::process every 128 frames): every live hero of the army's groups, the first
+  non-zero think_spellcaster ends the walk.
+
+To do: targeted casts (get_range, is_valid_target @6763c0, the move-into-range branch), `is_castable` cases beyond
+the FROM test, the spy / special branches of think_spellcaster, use_spies / use_scouts, tribe grafts of FROM.
 
 `CommandPackage::process_spell` @948340 → `Group::action_spell` @6fe1a0 → CAST_SPELL order → `Unit::do_cast` @5ebfe0
 → `SpellType::cast` @676ce0 (switch on type: 0x275 bribe … 0x29a disband). `Caster::process_spells` @739ad0 expires
@@ -84,8 +97,32 @@ Validity: `SpellTypeData::is_castable` @675bc0, `is_valid_target` @6763c0, `get_
   Objects::find_units (the same-region flag is TODO); semaphore byte2 0x10 taken as clear. Checked on cemicrowars:
   refused (no territory there), and with the territory test bypassed 14 squads / 42 units dig in.
 
-To do: decoy 0x27a,
-the other aura terms (armor rally, attack, LOS, healing, supply, siege speed 0x162).
+- `cast_create_decoy` @674370 (ported): max = (general_upgrade + 2) * 5, PORUS (0x16f) `* porus_decoys / 256`,
+  KUTUZOV (0x176) `* kutosov_decoys / 100`, minus the leader's live decoy captains. Candidates from the last slot
+  down: live captains, not decoys, land, attack != 0, not types 0x32..0x35, not caravans, not supply wagons (0x3d),
+  not the general, `vector_dist < radius * 192`. Spot: `find_nearby_spot(general's type, general x/y, 0x180, -1, 0,
+  0, FILTER_NOT_ME, ...)`; no spot ends the walk. `init_unit` of the candidate's type there; into the general's army
+  when it has unit_masks 0x40000; counted types give back control / active / units_built / track_unit_type; each
+  member of the chain gets unit_masks 1, mana_burn 0, update_hits / los / speed / armor. Nothing made: the cost comes
+  back (vslot 0xd8) and mana_burn -= min(mana_burn, mana).
+- Decoy life (`Unit::process`): mana_burn++ each frame; at `decoy_time * (general_upgrade + 2) / 2` the decoy closes
+  (vslot 0x150); else on the map in a fog cell an enemy detects, `suffer_attrition(frame % 7 == 0)` (the flag only
+  adds the attrition graphic).
+- `UnitData::armor` @610160 (ported): a hero itself, or any hero of the leader covering the unit (find_hero, mask 0,
+  type -1): `+ general_rally_armor * (upgrade + 1)`, then PTOLEMY 0x16a `ptolemy_armor`, DARIUS 0x16b `darius_armor`,
+  WELLINGTON 0x170 `wellington_defense`, BLUCHER 0x175 cavalry (`where` == 0x1ac) `blucher_cav_armor`, MEMNON 0x16c
+  for 0x18a `memnon_merc_armor`, 0x164 `thecitizen_armor_bonus`, 0x162 cavalry `themonarch_cav_armor` (each via
+  has_general, whose own num_units gate stands for the leader +0x59xx tests).
+- `UnitData::attack` @6103c0 (ported, x10 each): Terra Cotta 0x211, 0x164, Obsidian (rare bit 26) for obj masks 0x4000
+  and 0x400, Space Program for aircraft (`%`), ALEXANDER 0x166 (+ heavy infantry 0x84), NAPOLEON 0x167 siege,
+  PARMENIO 0x168 for 0xe3, PTOLEMY 0x16a for 0x109, SPITAMENES 0x16d for 0xbb, BLUCHER 0x175 cavalry, DJEZZAR 0x172,
+  MEMNON 0x16c for 0x18a, 0x162 cavalry.
+- `Unit::process_healing` @5e0670 auras (ported): ANTIPATER 0x169 / WELLINGTON 0x170 at `antipater_heal_rate`; gov
+  heroes at `french_supply_heal_rate`: 0x161 in allied territory, 0x163 in allied or no territory, 0x165 unless
+  unit_masks 0x80 without unit_masks2 0x40000.
+
+To do: `UnitData::los` (Ptolemy 0x16a for role 0x420, CEO 0x165), the supply-wagon heal (Supplies::find_supply),
+siege speed 0x162, BuildData::attack (general in a tower).
 
 ## 4. Government heroes, spies (to port)
 

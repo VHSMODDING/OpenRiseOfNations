@@ -1,0 +1,4 @@
+re/decomp/nuke
+Ammo::do_damage
+NukeOut::init
+Object::do_launch

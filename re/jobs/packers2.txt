@@ -1,0 +1,6 @@
+re/decomp/packers
+Unit::add_cast_order
+SpellTypeData::get_job_time
+Unit::do_cast
+Unit::update_gpiece
+SpellTypeData::is_castable

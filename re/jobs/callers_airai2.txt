@@ -1,0 +1,5 @@
+re/analysis/callers_airai2.txt
+2
+CommandManager::issue_flight
+CommandManager::issue_launch_patrol
+CommandManager::issue_attack_ground

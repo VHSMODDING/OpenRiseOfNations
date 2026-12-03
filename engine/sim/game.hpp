@@ -21,6 +21,7 @@
 
 #include "assets/files.hpp"
 #include "assets/scenario.hpp"
+#include "sim/nuke.hpp"
 #include "sim/ai_types.hpp"
 #include "sim/anims.hpp"
 #include "sim/compass.hpp"
@@ -416,7 +417,9 @@ struct Heights {
 // (Unit::explore_goody: who, value = good, o = amount, x / y), 14 attrition warning (Unit::suffer_attrition: who,
 // value = translated string offset), 15 planes crash without a landing place (Unit::check_fuel: who), 16 city
 // assimilated (City::assimilate: who, value = city), 17 city grew (City::check_upgrade: who, value = city, o = the new
-// city type), 18 caravan arrival (City::new_caravan: who, value = city, o = amount, o2 = good).
+// city type), 18 caravan arrival (City::new_caravan: who, value = city, o = amount, o2 = good), 19 order feedback
+// (MessageWin::add_feedback / add_message in RED + S_INVALID_ORDER for the console player: who, value = translated
+// string offset, x / y = the order's point or -1).
 struct GameEvent {
 	int32_t frame = 0, kind = 0, who = -1, other = -1, o = -1, o2 = -1, value = 0;
 	int32_t x = -1, y = -1, city = -1;
@@ -528,6 +531,7 @@ public:
 	// (frame of the last defeat / chairs elimination). docs/capture-spec.md 7.
 	bool game_over = false, victory_checked = false;
 	int32_t musical_chairs = 0;
+	std::vector<NukeBlast> nukes;   // nuclear blasts in progress (sim/nuke.hpp)
 	std::vector<GameEvent> events;  // tool log (see GameEvent); not simulation state
 	uint8_t attrition_warned = 0;   // Leader +0x1f8 as a presentation flag: the once-a-game attrition warning (event 14)
 	std::vector<PlacedRange> mountains; // MountainsData (placed ranges, scenario order)
@@ -627,6 +631,13 @@ bool unit_is_modern_infantry(const Game& g, const Unit& u);
 // 0), on the diplos table loaded from the scenario (chunk 41) over Leader::init's defaults.
 bool is_ally(const Game& g, int32_t a, int32_t b);
 bool is_enemy(const Game& g, int32_t a, int32_t b);
+// Event 19: an order's RED feedback line for player `who` (translated string offset `str`), shown by the front end
+// with S_INVALID_ORDER when `who` is the local player.
+inline void order_feedback(Game& g, int32_t who, int32_t str, int32_t x = -1, int32_t y = -1) {
+	GameEvent e;
+	e.frame = g.frame, e.kind = 19, e.who = who, e.value = str, e.x = x, e.y = y;
+	g.events.push_back(e);
+}
 // LeaderData::is_team @6ebd30 as Leader::init calls it (frame 0): self, or the same lobby team 0..3.
 bool is_team(const Game& g, int32_t a, int32_t b);
 

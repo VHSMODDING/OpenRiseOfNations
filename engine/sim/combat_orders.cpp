@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "sim/combat_internal.hpp"
+#include "sim/spells.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
@@ -898,7 +899,16 @@ void group_action_attack(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t m
 			if ((ignore & 4) && type_is_siege(*M->ptype)) continue;
 			if ((ignore & 2) && (M->ptype->unit_flags2 & utflag2::kSpecial)) continue;
 			if ((ignore & 1) && type_is(*M->ptype, 58)) continue;
-			if (unit_is_plane(*M)) continue;  // TODO(air): retarget a STRAFE in place
+			if (unit_is_plane(*M)) {
+				// A plane with fuel left on a STRAFE retargets it in place (@712e09); others keep their orders.
+				const int32_t fuel = std::max(0, M->ptype->mana - M->mana_burn);
+				if (fuel != 0 && M->order_type() == kStrafe) {
+					Order* so = update_order(*M);
+					const Object* to = g.object(whom, ox);
+					if (so && to) so->ox = ox, so->whom = whom, so->uid = to->uid, so->loaded = 0;
+				}
+				continue;
+			}
 			if (M->ptype->domain != dom) continue;
 			const Order* aa = get_action(*M);
 			if (aa && aa->type == kAttack && aa->ox == ox && aa->whom == whom && aa->mandatory && M->orders.size() <= 2 &&
@@ -907,7 +917,7 @@ void group_action_attack(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t m
 				const Order* f = M->front();
 				if (f && order_is_move(f->type) && is_in_range(g, *M, ox, whom, f->x, f->y, 0, nullptr)) continue;
 			}
-			const bool pk = false;  // TODO(packers): is_packing_or_unpacking
+			const bool pk = unit_is_packing_or_unpacking(*M);
 			if (!pk || q != kQueueNew) {
 				if (T.is_unit || is_wall(T)) {
 					if (T.is_unit) {
