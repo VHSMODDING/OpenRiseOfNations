@@ -46,6 +46,9 @@ void nuke_add(Game& g, int32_t x, int32_t y, int32_t r0, int32_t r1, int32_t who
 	NukeBlast n;
 	n.x = x, n.y = y, n.r0 = r0, n.r1 = std::max(1, r1), n.start = g.frame, n.who = who, n.o = o;
 	g.nukes.push_back(std::move(n));
+	GameEvent e;  // event 21: the impact, for NukeOut (mushroom cloud, rings, scorched earth)
+	e.frame = g.frame, e.kind = 21, e.who = who, e.value = std::max(1, r1), e.x = x, e.y = y;
+	g.events.push_back(e);
 }
 
 void nuke_do_damage(Game& g) {

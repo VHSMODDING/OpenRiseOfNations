@@ -1,0 +1,4 @@
+re/decomp/resign
+Player::resign
+LeaderOptionOut::update
+LeaderOption::.*

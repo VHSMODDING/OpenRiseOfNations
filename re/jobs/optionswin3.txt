@@ -1,0 +1,3 @@
+re/decomp/optionswin
+PlayerProfile::default_.*
+PlayerProfile::PlayerProfile

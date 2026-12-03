@@ -3,6 +3,8 @@
 #pragma once
 
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "platform.hpp"
 
@@ -18,4 +20,11 @@ struct Host {
 	virtual void* game_cursor(int cid) = 0;
 	// Text entry (dialog input fields) on / off: the shell delivers typed text while it is on.
 	virtual void text_input(bool on) = 0;
+	// The screen's native modes in pixels (largest first, no duplicates): the Resolution choices of the options.
+	virtual std::vector<std::pair<int, int>> display_modes() { return {}; }
+	// Full screen (the window covers the screen at its native resolution) or a window.
+	virtual bool fullscreen() { return false; }
+	virtual void set_fullscreen(bool on) { (void)on; }
+	// The language of the system ("fr", "de", ...; "" when unknown): the default language.
+	virtual std::string system_language() { return {}; }
 };

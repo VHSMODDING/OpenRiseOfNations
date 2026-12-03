@@ -104,6 +104,34 @@ public:
 		return (__bridge void*)c;
 	}
 	void text_input(bool on) override { text_on = on; }
+	std::vector<std::pair<int, int>> display_modes() override {
+		std::vector<std::pair<int, int>> out;
+		const CGDirectDisplayID disp = window.screen ? [window.screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue]
+		                                             : CGMainDisplayID();
+		NSDictionary* opts = @{(__bridge NSString*)kCGDisplayShowDuplicateLowResolutionModes: @YES};
+		CFArrayRef modes = CGDisplayCopyAllDisplayModes(disp, (__bridge CFDictionaryRef)opts);
+		if (modes) {
+			for (CFIndex i = 0; i < CFArrayGetCount(modes); i++) {
+				CGDisplayModeRef m = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
+				if (!CGDisplayModeIsUsableForDesktopGUI(m)) continue;
+				out.push_back({int(CGDisplayModeGetPixelWidth(m)), int(CGDisplayModeGetPixelHeight(m))});
+				out.push_back({int(CGDisplayModeGetWidth(m)), int(CGDisplayModeGetHeight(m))});
+			}
+			CFRelease(modes);
+		}
+		std::sort(out.begin(), out.end(), [](auto a, auto b) { return a.first != b.first ? a.first > b.first : a.second > b.second; });
+		out.erase(std::unique(out.begin(), out.end()), out.end());
+		out.erase(std::remove_if(out.begin(), out.end(), [](auto m) { return m.first < 800 || m.second < 600; }), out.end());
+		return out;
+	}
+	bool fullscreen() override { return window && (window.styleMask & NSWindowStyleMaskFullScreen); }
+	void set_fullscreen(bool on) override {
+		if (window && fullscreen() != on) [window toggleFullScreen:nil];
+	}
+	std::string system_language() override {
+		NSString* l = NSLocale.preferredLanguages.firstObject;
+		return l ? std::string(l.UTF8String).substr(0, 2) : std::string();
+	}
 
 	// ---- Shell
 	void* native_window() override { return (__bridge void*)window; }

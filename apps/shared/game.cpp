@@ -9,9 +9,10 @@
 #include "sim/guard.hpp"
 #include "sim/search.hpp"
 #include "../shared/command_card.hpp"
-#include "../shared/keymap_table.hpp"
+#include "keymap.hpp"
 #include "sim/placement.hpp"
 #include "sim/air.hpp"
+#include "sim/nuke.hpp"
 #include "sim/combat.hpp"
 #include "sim/garrison.hpp"
 
@@ -543,7 +544,9 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 		                                                     _builds, _units.units());
 		if (_simEnabled) {
 			try {
-				_simRules = std::make_unique<ron::sim::Rules>(ron::sim::load_rules(files));
+				ron::sim::LoadOptions lo;
+				lo.lang_suffix = ron::language_suffix(ron::current_language());  // display names only
+				_simRules = std::make_unique<ron::sim::Rules>(ron::sim::load_rules(files, lo));
 				ron::sim::start_game(*_simRules, ron::sim::GameSetup());
 				_art = ron::sim::load_anim_source(files, *_simRules);
 				_game = std::make_unique<ron::sim::Game>();
@@ -1563,6 +1566,136 @@ void MapRenderer::encodeGoods(rg::Encoder& enc) {
 	}
 }
 
+// NukeOut models (art/nukestem.bh3, nukecap.bh3, nukeglowring.bh3, nukedustring.bh3) with their textures.
+MapRenderer::NukeModel* MapRenderer::nukeModel(const std::string& bh3, const std::string& tga) {
+	auto it = _nukeModels.find(bh3);
+	if (it == _nukeModels.end()) {
+		std::unique_ptr<NukeModel> m;
+		try {
+			const std::string mp = _files->resolve(bh3), tp = _files->resolve(tga);
+			if (!mp.empty()) {
+				m = std::make_unique<NukeModel>();
+				m->model = std::make_unique<ron::BH3Model>(ron::parse_bh3(ron::read_file(mp)));
+				m->texture = tp.empty() ? _white : makeTexture(ron::parse_tga(ron::read_file(tp)));
+				const auto& ix = m->model->meshes[0].indices;
+				if (!ix.empty()) m->indices = rg::make_buffer(ix.data(), ix.size() * 2);
+				ron::pose_model(*m->model, nullptr, 0, m->posed);
+			}
+		} catch (const std::exception& e) {
+			std::fprintf(stderr, "nuke %s: %s\n", bh3.c_str(), e.what());
+			m.reset();
+		}
+		it = _nukeModels.emplace(bh3, std::move(m)).first;
+	}
+	return it->second && it->second->indices ? it->second.get() : nullptr;
+}
+
+// Nuke::draw @92b370 over NukeOut: t = frames since impact / Nuke Frames (110). The rings (fire, dust) follow the
+// blast front (spread delay 10, spread time 30); the mushroom (stalk, fire, top) rises and fades by t = 1; the
+// impact flash lights the first 5%. The camera shakes (Camera::set_loc_adjust) while 0.3 < t, strongest at 0.65.
+void MapRenderer::encodeNukes(rg::Encoder& enc) {
+	if (_nukeImpacts.empty() || !_game) return;
+	static const ron::RenderState& fire_rs = *ron::find_render_state("Explosion Blend");
+	static const ron::RenderState& smoke_rs = *ron::find_render_state("Smoke Blend");
+	auto draw = [&](NukeModel* m, const ron::RenderState& rs, simd_float3 at, float sxy, float sz, float alpha, uint8_t r, uint8_t g, uint8_t b) {
+		if (!m || alpha <= 0.0f) return;
+		float ext = 1.0f, hz = 1.0f;
+		for (const ron::PosedVertex& p : m->posed) ext = std::max(ext, std::hypot(p.px, p.py)), hz = std::max(hz, p.pz);
+		const float kx = sxy / ext, kz = sz / hz;
+		std::vector<ron::ColorVertex> verts;
+		verts.reserve(m->posed.size());
+		const uint8_t a = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f);
+		for (const ron::PosedVertex& p : m->posed) verts.push_back({-p.py * kx, -p.px * kx, p.pz * kz, -p.ny, -p.nx, p.nz, p.u, p.v, r, g, b, a});
+		const simd_float4x4 tm = simd_matrix(simd_make_float4(1, 0, 0, 0), simd_make_float4(0, 1, 0, 0), simd_make_float4(0, 0, 1, 0),
+		                                     simd_make_float4(at.x, at.y, at.z, 1));
+		rg::DrawUniforms du = rg::draw_uniforms(rs, tm);
+		enc.bind(rs, rg::VertexKind::Colored);
+		enc.no_cull();
+		rg::BufRef vb = rg::make_buffer(verts.data(), verts.size() * sizeof(ron::ColorVertex));
+		enc.vertex_buffer(vb, 0);
+		enc.draw_uniforms(du);
+		enc.texture(0, m->texture);
+		enc.draw_indexed(rg::kTriangles, int(m->model->meshes[0].indices.size()), m->indices, 0, rg::kIndexU16);
+	};
+	for (const NukeImpact& n : _nukeImpacts) {
+		const float f = float(_game->frame - n.frame);
+		const float t = f / float(ron::sim::kNukeFrames);
+		if (t < 0.0f || t > 1.0f) continue;
+		if (_fogOn && fogLevelAtX_y(n.x, n.y) == 0) continue;
+		const float gz = std::max(0.0f, _terrain.sample_height(n.x, n.y));
+		const simd_float3 L = simd_make_float3(n.x, n.y, gz);
+		// The blast front's progress (rings).
+		const float ring = std::clamp((f - float(ron::sim::kNukeSpreadDelay)) / float(ron::sim::kNukeSpreadTime), 0.0f, 1.0f);
+		const float fade = 1.0f - t * t;
+		if (f >= float(ron::sim::kNukeSpreadDelay) && ring < 1.0f) {
+			draw(nukeModel("art/nukeglowring.bh3", "art/nukeglow.tga"), fire_rs, L, n.r * ring, n.r * 0.08f, 1.0f - ring, 255, 200, 120);
+			draw(nukeModel("art/nukedustring.bh3", "art/nukeflame.tga"), smoke_rs, L, n.r * (0.2f + 0.8f * ring), n.r * 0.15f,
+			     (1.0f - ring) * 0.9f, 200, 170, 140);
+		}
+		// The mushroom: the stalk grows over the first half, the cap rises on it.
+		const float grow = std::min(1.0f, t / 0.5f);
+		const float rise = 1.0f - (1.0f - grow) * (1.0f - grow);
+		const float h = n.r * 1.1f * rise;
+		draw(nukeModel("art/nukestem.bh3", "art/nukestalk.tga"), smoke_rs, L, n.r * 0.12f, std::max(1.0f, h), fade, 230, 210, 190);
+		draw(nukeModel("art/nukecap.bh3", "art/nukesmoke.tga"), smoke_rs, L + simd_make_float3(0, 0, h * 0.85f), n.r * (0.25f + 0.25f * rise),
+		     n.r * 0.3f * (0.5f + 0.5f * rise), fade, 255, 220, 180);
+		if (t < 0.05f) {  // impact flash
+			const float a = 1.0f - t / 0.05f;
+			draw(nukeModel("art/nukeglowring.bh3", "art/nukeglow.tga"), fire_rs, L + simd_make_float3(0, 0, n.r * 0.1f), n.r * 0.4f, n.r * 0.4f, a, 255, 255,
+			     255);
+		}
+	}
+}
+
+// Nuke::draw_underlays @92b2f0 / NukeOut::draw_char_earth: the scorched earth (art/nukescorchedearth1..4.tga) stays
+// where a nuke went off, darkening in over the blast; a grid following the ground.
+void MapRenderer::encodeNukeUnderlays(rg::Encoder& enc) {
+	if (_nukeImpacts.empty() || !_game) return;
+	static const ron::RenderState& rs = *ron::find_render_state("Building Blend");
+	for (size_t i = 0; i < _nukeImpacts.size(); i++) {
+		const NukeImpact& n = _nukeImpacts[i];
+		const float f = float(_game->frame - n.frame);
+		if (f < 0.0f) continue;
+		if (_fogOn && fogLevelAtX_y(n.x, n.y) == 0) continue;
+		const std::string name = "art/nukescorchedearth" + std::to_string(int(i % 4) + 1) + ".tga";
+		auto it = _nukeTex.find(name);
+		if (it == _nukeTex.end()) {
+			rg::TexRef tex = nullptr;
+			try {
+				const std::string p = _files->resolve(name);
+				if (!p.empty()) tex = makeTexture(ron::parse_tga(ron::read_file(p)));
+			} catch (const std::exception&) {
+			}
+			it = _nukeTex.emplace(name, tex).first;
+		}
+		if (!it->second) continue;
+		const float rad = n.r * 0.9f * std::min(1.0f, f / float(ron::sim::kNukeSpreadDelay + ron::sim::kNukeSpreadTime));
+		const uint8_t a = uint8_t(255.0f * std::min(1.0f, f / 20.0f));
+		constexpr int kN = 12;
+		auto vtx = [&](int gi, int gj) {
+			const float u = float(gi) / kN, v = float(gj) / kN;
+			const float x = n.x + (u * 2 - 1) * rad, y = n.y + (v * 2 - 1) * rad;
+			const float z = std::max(0.0f, _terrain.sample_height(std::clamp(x, 0.0f, _mesh.width), std::clamp(y, 0.0f, _mesh.height))) + 3.0f;
+			return ron::ColorVertex{x, y, z, 0, 0, 1, u, v, 255, 255, 255, a};
+		};
+		std::vector<ron::ColorVertex> verts;
+		verts.reserve(kN * kN * 6);
+		for (int gj = 0; gj < kN; gj++)
+			for (int gi = 0; gi < kN; gi++) {
+				const ron::ColorVertex a0 = vtx(gi, gj), a1 = vtx(gi + 1, gj), a2 = vtx(gi, gj + 1), a3 = vtx(gi + 1, gj + 1);
+				verts.insert(verts.end(), {a0, a1, a2, a2, a1, a3});
+			}
+		rg::DrawUniforms du = rg::draw_uniforms(rs, matrix_identity_float4x4);
+		enc.bind(rs, rg::VertexKind::Colored);
+		enc.no_cull();
+		rg::BufRef vb = rg::make_buffer(verts.data(), verts.size() * sizeof(ron::ColorVertex));
+		enc.vertex_buffer(vb, 0);
+		enc.draw_uniforms(du);
+		enc.texture(0, it->second);
+		enc.draw(rg::kTriangles, 0, int(verts.size()));
+	}
+}
+
 BuildAsset* MapRenderer::buildAsset(const std::string& name) {
 	auto it = _buildAssets.find(name);
 	if (it != _buildAssets.end()) return it->second.get();
@@ -1939,7 +2072,67 @@ void MapRenderer::scrollByPixelsX_y(float dx, float dy) {
 	_lookAt.y = std::clamp(_lookAt.y, 0.0f, _mesh.height);
 }
 
+void MapRenderer::textInput(const std::string& utf8) {
+	if (_gameMenu == 3 && _opts) _opts->text(utf8);
+	else if (_chatOpen) {
+		for (char ch : utf8) {
+			if (static_cast<unsigned char>(ch) >= 0x20 && _chatText.size() < 200) _chatText += ch;
+		}
+	}
+}
+
+void MapRenderer::testChat(const std::string& text) {
+	if (!_game) return;
+	issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_chat(text, 1); });
+	const simd_float2 g = groundAt(toDrawable(Pt(_uiW / 2.0, _uiH / 3.0)));
+	issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_ping(int32_t(g.x), int32_t(g.y)); });
+	openChat(2);
+	_chatText = text;
+}
+
+void MapRenderer::openChat(int audience) {
+	_chatOpen = true, _chatAudience = audience, _chatText.clear();
+	if (host) host->text_input(true);
+}
+
+// ChatBox::on_redraw: the entry line above the bottom bar, "To Allies: " / "To All: " / "To Enemies: " and the text.
+void MapRenderer::drawChat() {
+	if (!_chatOpen) return;
+	const ron::StringTables& loc = locStrings();
+	// ChatBox::exec: loc 0x13c4 "Chat All: ", 0x13ec "Chat Allies: ", 0x1400 "Chat Enemies: ".
+	static const uint32_t kTo[4] = {0x13ec, 0x13c4, 0x13ec, 0x1400};
+	const std::string label = loc.translated_at_offset(kTo[std::clamp(_chatAudience, 0, 3)]);
+	const int f = _ui.font_tag("message_size");
+	const int w = std::min(_uiW - 40, 640), h = 28;
+	const int x = (_uiW - w) / 2, y = (hudVisible() ? _hud.bar_top() : _uiH) - h - 60;
+	_ui.next_layer();
+	_ui.fill(float(x), float(y), float(w), float(h), 0xC0000000);
+	_ui.next_layer();
+	const std::string caret = (int(_timeMs / 500) % 2) ? "_" : " ";
+	_ui.text(f, label + " " + _chatText + caret, float(x + 8), float(y + 6), 0xFFFFFFFF, 0xFF000000);
+	_ui.next_layer();
+}
+
 void MapRenderer::handleKey(const KeyEvent& event) {
+	if (_chatOpen && !_gameMenu) {
+		if (event.keyCode == 53) _chatOpen = false;  // Esc: cancel
+		else if (event.keyCode == 36 || event.keyCode == 76) {  // Return: send
+			const std::string t = _chatText;
+			_chatOpen = false;
+			if (_game) issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_chat(t, _chatAudience); });
+		} else if (event.keyCode == 51 && !_chatText.empty()) {  // Backspace: one UTF-8 character
+			size_t n = _chatText.size() - 1;
+			while (n > 0 && (static_cast<unsigned char>(_chatText[n]) & 0xC0) == 0x80) n--;
+			_chatText.resize(n);
+		}
+		if (!_chatOpen && host) host->text_input(false);
+		return;
+	}
+	if (_pingPick && event.keyCode == 53) {
+		_pingPick = false;
+		if (_sviewOn) _sview.set_instructions("");
+		return;
+	}
 	if (_gameMenu) {
 		gameMenuKey(event);
 		return;
@@ -2016,7 +2209,18 @@ void MapRenderer::renderInto(int w, int h, const rg::Output& output) {
 	rg::Encoder enc(&_states);
 
 	rg::SceneUniforms scene{};
-	camera_matrices(_lookAt, units_per_pixel(_zoom, float(w)), float(w), float(h), scene.view, scene.proj);
+	// Nuke::draw's Camera::set_loc_adjust: the view shakes while a blast's t is past 0.3 (strongest at 0.65).
+	simd_float3 shake = simd_make_float3(0, 0, 0);
+	if (_game)
+		for (const NukeImpact& n : _nukeImpacts) {
+			const float t = float(_game->frame - n.frame) / float(ron::sim::kNukeFrames);
+			if (t < 0.3f || t > 1.0f) continue;
+			float k = (t - 0.3f) / 0.7f;
+			if (k >= 0.5f) k = 1.0f - k;
+			const float amp = t * 500.0f * (2 * k) * (2 * k) * 4.0f * 0.1f, ph = t * 500.0f;
+			shake += kRight * (std::sin(ph) * amp) + kUp * (std::cos(ph) * amp);
+		}
+	camera_matrices(_lookAt + shake, units_per_pixel(_zoom, float(w)), float(w), float(h), scene.view, scene.proj);
 	scene.light_dir = simd_make_float4(ron::kSunDir[0], ron::kSunDir[1], ron::kSunDir[2], 0);
 	scene.ambient_light = simd_make_float4(_lighting.ambient_light[0], _lighting.ambient_light[1], _lighting.ambient_light[2], 1);
 	// Terrain pass: the Sun carries the tileset's diffuse light (prep_terrain_lighting).
@@ -2104,8 +2308,10 @@ void MapRenderer::renderInto(int w, int h, const rg::Output& output) {
 	(void)0;
 	encodeFootprint(enc);
 	encodeBuildings(enc);
+	encodeNukeUnderlays(enc);
 	encodeGoods(enc);
 	encodeUnits(enc);
+	encodeNukes(enc);
 	if (_treeVB) {
 		rg::DrawUniforms tu = rg::draw_uniforms(_treeState, matrix_identity_float4x4);
 		tu.diffuse = simd_make_float4(0.5f, 0.5f, 0.5f, 1);
@@ -2706,7 +2912,11 @@ hud::State MapRenderer::makeHudState() {
 			goods += std::string(L.bucket[size_t(k)] >= c ? "{*1" : "{*2") + "#ICON" + std::to_string(k + 1) + " " + std::to_string(c) + "}";
 		}
 		if (!goods.empty()) tip.cost = " (Cost: " + goods + ")";
-		// TODO(ui): hotkeys (KeyMap::get_hotkey_string) and the help.xml body (Scene::load_help_key).
+		// KeyMap::get_hotkey_string: the key that runs this button, after the name.
+		const int kopt = o.option == cmdcard::kOptPlaceBuild ? 0 : o.option;
+		const std::string hk = keymap::hotkey_for(kopt, o.object);
+		if (!hk.empty() && !tip.title.empty()) tip.title += " [[" + hk + "]]";
+		_hud.set_hotkey_text(hk);
 	};
 	s.res = hud_resources(_game.get(), me);
 	s.minilib = hud_mini_library(_game.get(), me);
@@ -2771,6 +2981,7 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 	_hud.layout(_uiW, _uiH);
 	if (!hudVisible()) {  // ui_hide (or H): only the script layers
 		if (_sviewOn) _sview.draw(_ui, pres(), scriptEnv());
+		drawChat();
 		drawDiplo();
 		drawGameMenu();
 		_ui.encode(int(w), int(h));
@@ -2784,6 +2995,7 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 	_hud.draw(_ui, _hudState);
 	// MessageWin, AnimNotice, ScreenArrowSpline, the modal windows (docs/ui-port.md "Script UI").
 	if (_sviewOn) _sview.draw(_ui, pres(), scriptEnv());
+	drawChat();
 	drawDiplo();
 	drawGameMenu();
 	_ui.encode(int(w), int(h));
@@ -2791,13 +3003,129 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 
 // ---------------------------------------------------------------- the game menu (docs/ui-port.md "Front end")
 
-std::vector<std::string> MapRenderer::gameMenuItems() {
-	if (_gameMenu == 2) return {"Return to Main Menu", "Keep Watching", "Quit"};
-	return {"Resume Game", "Save Game", "Return to Main Menu", "Quit"};
+// MainMenu::go @599e70 (re/decomp/gamemenu): Return to Game, Options, Save Game (the interface visible), Load Game
+// (solo), Game Stats (once out of the game), Show Tips, Resign Game / Resign Scenario (still playing), Quit Game
+// (Quit to Tutorial Menu in a tutorial). Labels: loc_str_array 0xcb5c... (translated_strings.xml).
+std::vector<MapRenderer::GmItem> MapRenderer::gameMenuItems() {
+	const ron::StringTables& L = locStrings();
+	auto t = [&](uint32_t off, const char* en) {
+		const std::string s = L.translated_at_offset(off);
+		return s.empty() ? std::string(en) : s;
+	};
+	if (_gameMenu == 4) return {{30, L.lookup_any("Previous Tip")}, {31, L.lookup_any("Next Tip")}, {32, L.lookup_any("Close")}};
+	if (_gameMenu == 2)
+		return {{20, L.lookup_any("Return to Main Menu")}, {21, L.lookup_any("Keep Watching")}, {22, t(0xcc38, "Quit Game")}};
+	std::vector<GmItem> v;
+	v.push_back({0, t(0xcb5c, "Return to Game")});
+	v.push_back({1, t(0xcb70, "Options")});
+	const bool out = _sviewOn && _sview.game_is_over();
+	if (!g_lan) {
+		if (hudVisible()) v.push_back({2, t(0xcb84, "Save Game")});
+		v.push_back({3, t(0xcb98, "Load Game")});
+	}
+	if (out) v.push_back({5, t(0x1309c, "Game Stats")});
+	v.push_back({6, t(0xcbc0, "Show Tips")});
+	const bool scenario = _scenarioArg.find("random:") == std::string::npos &&
+	                      _scenarioArg.find("skirmish") == std::string::npos;
+	if (!out) v.push_back({4, scenario ? t(0xcbd4, "Resign Scenario") : t(0xcbe8, "Resign Game")});
+	const bool tutorial = _scenarioArg.find("Tutorial") != std::string::npos || _scenarioArg.find("tutorial") != std::string::npos;
+	v.push_back({9, tutorial ? t(0xcc10, "Quit to Tutorial Menu") : t(0xcc38, "Quit Game")});
+	return v;
+}
+
+// OPTION_OPTIONS (F11) and the game menu's Options: the options window over the game (the game waits).
+void MapRenderer::openOptions() {
+	if (!_uiReady) return;
+	if (!_opts) {
+		_opts = std::make_unique<OptionsWin>();
+		if (!_opts->init(*_files, _ui, &locStrings(), host, true)) {
+			_opts.reset();
+			return;
+		}
+		_opts->onClose = [this](bool saved) {
+			_gameMenu = 0, _lastFrame = 0;
+			if (saved) {
+				applyOptions();
+				sendLeaderOptions();
+			}
+		};
+		_opts->onDisplay = [this]() {
+			if (host) host->set_fullscreen(prefs::get_int("Fullscreen", 0) != 0);
+		};
+		_opts->askText = [](const std::string&, const std::string&, std::function<void(const std::string&)>) {};
+	}
+	_gameMenu = 3;
+	_pressing = _boxing = _hudPress = _rightPress = false;
+	_opts->show();
+}
+
+// The settings the game reads (Options > Game / Mouse / Graphics), as PlayerProfile::prefs does.
+void MapRenderer::applyOptions() {
+	if (!g_lan) _speed = std::clamp(opt::get("game_speed"), 0, 3);
+	_relationColors = opt::on("friend_foe_color");
+	_hud.set_verbosity(opt::get("message_detail"));
+	if (_audio) {
+		_audio->set_volumes(opt::get("fx_volume") / 255.0f, opt::get("fx_volume") / 255.0f,
+		                    opt::on("allow_in_game_music") ? opt::get("music_volume") / 255.0f : 0.0f);
+	}
+	if (_uiReady) updateMinimapTerritory();
+}
+
+// LeaderOption::synch_with_prefs @6f1b50 + LEADER_OPTIONS: auto citizens, their delay, building stances and the flags
+// (1 craft as group, 2 scouts auto transport, 8 siege deploys when idle, 0x10 auto cast, 0x20 auto all-clear).
+void MapRenderer::sendLeaderOptions() {
+	if (!_game) return;
+	const int me = localPlayer();
+	if (me < 0 || me >= ron::sim::kNumLeaders) return;
+	uint32_t flags = 0;
+	if (opt::on("craft_as_group")) flags |= 1;
+	if (opt::on("auto_transport")) flags |= 2;
+	if (opt::on("auto_deploy")) flags |= 8;
+	if (opt::on("auto_cast")) flags |= 0x10;
+	if (opt::on("auto_all_clear")) flags |= 0x20;
+	issueAs_block(me, [&]() -> bool {
+		return _cm.issue_leader_options(opt::get("auto_peasants"), opt::get("auto_peasants_timing") != 0 ? 2 : 0,
+		                                opt::get("building_stances"), flags);
+	});
+}
+
+// Show Tips (TipWin): help.xml TIPS / T0..T72, Previous Tip / Next Tip.
+void MapRenderer::showTip(int step) {
+	if (_tips.empty()) {
+		try {
+			const std::string t = ron::read_localised(*_files, "help.xml", ron::current_language());
+			const size_t a = t.find("<TIPS"), b = t.find("</TIPS>", a);
+			for (size_t i = a; a != std::string::npos && (i = t.find("<STRING>", i)) != std::string::npos && i < b;) {
+				const size_t e = t.find("</STRING>", i);
+				std::string raw = t.substr(i + 8, e - i - 8), out;
+				bool sp = false;
+				for (char c : raw) {
+					if (c == '\r' || c == '\n' || c == '\t' || c == ' ') {
+						if (!out.empty()) sp = true;
+					} else {
+						if (sp) out += ' ';
+						sp = false;
+						out += c;
+					}
+				}
+				_tips.push_back(out);
+				i = e;
+			}
+		} catch (const std::exception&) {
+		}
+		if (_tips.empty()) return;
+	}
+	const int n = int(_tips.size());
+	_tip = _tip < 0 ? prefs::get_int("TipIndex", 0) % n : ((_tip + step) % n + n) % n;
+	prefs::set_int("TipIndex", (_tip + 1) % n);  // the next session starts on the following tip
+	_gameMenu = 4;
+	_gmHover = -1, _gmPress = -1;
 }
 
 void MapRenderer::openGameMenu(int kind) {
 	if (!_uiReady) return;
+	if (kind == 3) return openOptions();
+	if (kind == 4) return showTip(0);
 	_gameMenu = kind;
 	_gmHover = 0, _gmPress = -1;
 	_pressing = _boxing = _hudPress = _rightPress = false;
@@ -2807,14 +3135,43 @@ void MapRenderer::openGameMenu(int kind) {
 // 173 x 32 buttons (butnormal / buthighlight / butdown), centred on the screen.
 void MapRenderer::drawGameMenu() {
 	_gmRects.clear();
+	if (_gameMenu == 3) {  // the options window
+		if (_opts) _opts->draw(_uiW, _uiH);
+		return;
+	}
 	if (!_gameMenu || !_layout) return;
 	const ron::XmlElement* mm = nullptr;
 	for (const ron::XmlElement& c : _layout->root().children) {
 		if (ron::iface_tag_is(c, "MAINMENU")) mm = &c;
 	}
-	const std::vector<std::string> items = gameMenuItems();
+	const std::vector<GmItem> items = gameMenuItems();
+	const int tf = _ui.font(24, -1), bf = _ui.font(14, -1);
+	const ron::FontMetrics* bm = _ui.font_metrics(bf);
+	const int lh = bm ? bm->line_height : 16;
+	const bool tip = _gameMenu == 4;
 	const int bw = 173, bh = 32, gap = 8, pad = 22, titleH = 44;
-	const int w = bw + pad * 2, h = titleH + int(items.size()) * (bh + gap) - gap + pad * 2;
+	const int w = tip ? 3 * bw + 2 * gap + pad * 2 : bw + pad * 2;
+	std::vector<std::string> lines;
+	if (tip && _tip >= 0 && _tip < int(_tips.size())) {
+		// Word wrap (spaces; CJK text without spaces breaks per character).
+		std::string line, word;
+		const std::string& txt = _tips[size_t(_tip)];
+		auto flush = [&]() {
+			if (word.empty()) return;
+			const std::string cand = line.empty() ? word : line + " " + word;
+			if (!line.empty() && _ui.text_width(bf, cand) > w - pad * 2) lines.push_back(line), line = word;
+			else line = cand;
+			word.clear();
+		};
+		for (char ch : txt) {
+			if (ch == ' ') flush();
+			else word += ch;
+		}
+		flush();
+		if (!line.empty()) lines.push_back(line);
+	}
+	const int textH = tip ? int(lines.size()) * lh + 12 : 0;
+	const int h = tip ? titleH + textH + bh + pad * 2 : titleH + int(items.size()) * (bh + gap) - gap + pad * 2;
 	const int x = (_uiW - w) / 2, y = (_uiH - h) / 2 - 40;
 	_ui.next_window();
 	_ui.fill(0, 0, float(_uiW), float(_uiH), rg::argb(90, 0, 0, 0), rg::UiType::ColorBlend);
@@ -2834,11 +3191,20 @@ void MapRenderer::drawGameMenu() {
 		_ui.fill(float(x), float(y), float(w), float(h), rg::argb(224, 39, 40, 43), rg::UiType::ColorBlend);
 	}
 	_ui.next_layer();
-	const int tf = _ui.font(24, -1), bf = _ui.font(14, -1);
-	_ui.text_centered(tf, _gameMenu == 2 ? "Game Over" : "Game Menu", {x, x + w, y + pad - 6, y + pad - 6 + titleH}, 0xFFFFFFFF, 0xFF000000);
+	std::string title = _gameMenu == 2 ? locStrings().lookup_any("Game Over")
+	                    : tip          ? locStrings().translated_at_offset(0xcbc0)
+	                                   : locStrings().translated_at_offset(0xcb48);
+	if (title.empty()) title = _gameMenu == 2 ? "Game Over" : tip ? "Show Tips" : "Game Menu";
+	_ui.text_centered(tf, title, {x, x + w, y + pad - 6, y + pad - 6 + titleH}, 0xFFFFFFFF, 0xFF000000);
+	int ty = y + pad + titleH;
+	for (const std::string& line : lines) {
+		_ui.text(bf, line, float(x + pad), float(ty), 0xFFFFFFFF, 0xFF000000);
+		ty += lh;
+	}
 	for (size_t i = 0; i < items.size(); i++) {
-		const int by = y + pad + titleH + int(i) * (bh + gap);
-		const ron::IfaceRect r{x + pad, x + pad + bw, by, by + bh};
+		const int bx = tip ? x + pad + int(i) * (bw + gap) : x + pad;
+		const int by = tip ? y + pad + titleH + textH : y + pad + titleH + int(i) * (bh + gap);
+		const ron::IfaceRect r{bx, bx + bw, by, by + bh};
 		_gmRects.push_back(r);
 		const char* kind = _gmPress == int(i) ? "butdown" : _gmHover == int(i) ? "buthighlight" : "butnormal";
 		ron::IfacePiece p[3];
@@ -2849,7 +3215,7 @@ void MapRenderer::drawGameMenu() {
 		if (p[0].valid()) _ui.expander(p[0], p[1], p[2], r);
 		else _ui.fill(float(r.l), float(r.t), float(r.w()), float(r.h()), rg::argb(255, 70, 70, 70));
 		_ui.next_layer();
-		_ui.text_centered(bf, items[i], r, 0xFFFFFFFF, 0xFF000000);
+		_ui.text_centered(bf, items[i].label, r, 0xFFFFFFFF, 0xFF000000);
 	}
 }
 
@@ -2861,36 +3227,60 @@ int MapRenderer::gameMenuAt(Pt p) {
 }
 
 void MapRenderer::gameMenuChoose(int i) {
-	const std::vector<std::string> items = gameMenuItems();
+	const std::vector<GmItem> items = gameMenuItems();
 	if (i < 0 || size_t(i) >= items.size()) return;
-	const std::string& it = items[size_t(i)];
+	const int id = items[size_t(i)].id;
 	_gameMenu = 0;
 	_lastFrame = 0;  // no catch-up after the pause
-	if (it == "Save Game") {
-		// The saves folder, named after the scenario and the wall-clock time.
-		std::time_t now = std::time(nullptr);
-		char stamp[32];
-		std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H.%M.%S", std::localtime(&now));
-		std::string name = _scenarioArg;
-		if (const size_t k = name.find_last_of("/\\:"); k != std::string::npos) name = name.substr(k + 1);
-		if (const size_t k = name.rfind('.'); k != std::string::npos) name = name.substr(0, k);
-		const std::string path = savegame::folder() + "/" + name + " " + stamp + ".ronsave";
-		std::string e;
-		const bool ok = saveGame(path, &e);
-		if (_sviewOn) _sview.game_message(ok ? "Game saved." : "The game could not be saved: " + e, ok ? 0xFFFFFFFF : 0xFFFF0000, scriptEnv());
-		std::printf("save: %s\n", ok ? path.c_str() : e.c_str());
-	} else if (it == "Return to Main Menu" && onExit) onExit(false);
-	else if (it == "Quit") {
-		if (onExit) onExit(true);
-		else std::exit(0);
+	switch (id) {
+		case 1: openOptions(); break;
+		case 2: {
+			// The saves folder, named after the scenario and the wall-clock time.
+			std::time_t now = std::time(nullptr);
+			char stamp[32];
+			std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H.%M.%S", std::localtime(&now));
+			std::string name = _scenarioArg;
+			if (const size_t k = name.find_last_of("/\\:"); k != std::string::npos) name = name.substr(k + 1);
+			if (const size_t k = name.rfind('.'); k != std::string::npos) name = name.substr(0, k);
+			const std::string path = savegame::folder() + "/" + name + " " + stamp + ".ronsave";
+			std::string e;
+			const bool ok = saveGame(path, &e);
+			if (_sviewOn) _sview.game_message(ok ? locStrings().lookup_any("Game saved.") : "The game could not be saved: " + e, ok ? 0xFFFFFFFF : 0xFFFF0000, scriptEnv());
+			std::printf("save: %s\n", ok ? path.c_str() : e.c_str());
+			break;
+		}
+		case 3:  // Load Game: the front end's saved-game list (the game ends; the list resumes a save)
+			prefs::set("MenuScreen", "load");
+			if (onExit) onExit(false);
+			break;
+		case 4:  // Resign: CommandManager::issue_resign (local seat only)
+			issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_resign(); });
+			break;
+		case 5: runGlobalOption_param(123, -1); break;  // Game Stats: the statistics panel
+		case 6: _tip = -1, showTip(0); break;
+		case 9: case 20:
+			if (_scenarioArg.find("utorial") != std::string::npos) prefs::set("MenuScreen", "tutorials");
+			if (onExit) onExit(false);
+			break;
+		case 22:
+			if (onExit) onExit(true);
+			else std::exit(0);
+			break;
+		case 30: showTip(-1); break;  // Previous Tip
+		case 31: showTip(1); break;   // Next Tip
+		default: break;               // 0 Return to Game, 21 Keep Watching, 32 Close
 	}
 }
 
 void MapRenderer::gameMenuKey(const KeyEvent& e) {
+	if (_gameMenu == 3) {
+		if (_opts) _opts->key(e);
+		return;
+	}
 	const uint32_t c = e.ch;
 	const int n = int(gameMenuItems().size());
-	if (c == NSUpArrowFunctionKey) _gmHover = (std::max(_gmHover, 0) + n - 1) % n;
-	else if (c == NSDownArrowFunctionKey) _gmHover = (_gmHover + 1) % n;
+	if (c == NSUpArrowFunctionKey || c == NSLeftArrowFunctionKey) _gmHover = (std::max(_gmHover, 0) + n - 1) % n;
+	else if (c == NSDownArrowFunctionKey || c == NSRightArrowFunctionKey) _gmHover = (_gmHover + 1) % n;
 	else if (c == '\r' || c == 3) gameMenuChoose(std::max(_gmHover, 0));
 	else if (e.keyCode == 53 || e.keyCode == 109) _gameMenu = 0, _lastFrame = 0;  // Esc / F10: back to the game
 }
@@ -3359,6 +3749,10 @@ void MapRenderer::boxSelect_modifiers(UiRect r, uint32_t m) {
 void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t m, long clicks) {
 	_mouse = p;
 	_mouseInside = true;
+	if (_gameMenu == 3) {
+		if (_opts) _opts->mouseDown(int(p.x), int(p.y), right);
+		return;
+	}
 	if (_gameMenu) {
 		_gmPress = right ? -1 : gameMenuAt(p);
 		return;
@@ -3373,6 +3767,15 @@ void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t 
 		handleHudAction_modifiers(_hud.mouse_down(int(p.x), int(p.y), right, _hudState), m);
 		return;
 	}
+	if (_pingPick) {  // Options::picked_spot: PING at the clicked ground point (right click cancels)
+		_pingPick = false;
+		if (_sviewOn) _sview.set_instructions("");
+		if (!right && _game) {
+			const simd_float2 g = groundAt(toDrawable(p));
+			issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_ping(int32_t(g.x), int32_t(g.y)); });
+		}
+		return;
+	}
 	_hudPress = false;
 	_press = p;
 	if (right) {
@@ -3385,6 +3788,10 @@ void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t 
 
 void MapRenderer::uiMouseDragged_right_delta(Pt p, bool right, Pt d) {
 	_mouse = p;
+	if (_gameMenu == 3) {
+		if (_opts) _opts->mouseMoved(int(p.x), int(p.y));
+		return;
+	}
 	if (_gameMenu) {
 		_gmHover = gameMenuAt(p);
 		return;
@@ -3408,6 +3815,10 @@ void MapRenderer::uiMouseDragged_right_delta(Pt p, bool right, Pt d) {
 
 void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 	_mouse = p;
+	if (_gameMenu == 3) {
+		if (_opts) _opts->mouseUp(int(p.x), int(p.y));
+		return;
+	}
 	if (_gameMenu) {
 		const int i = gameMenuAt(p);
 		const int pressed = _gmPress;
@@ -3472,6 +3883,10 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 void MapRenderer::uiMouseMoved(Pt p) {
 	_mouse = p;
 	_mouseInside = true;
+	if (_gameMenu == 3) {
+		if (_opts) _opts->mouseMoved(int(p.x), int(p.y));
+		return;
+	}
 	if (_gameMenu) {
 		const int i = gameMenuAt(p);
 		if (i >= 0) _gmHover = i;
@@ -3505,6 +3920,7 @@ void MapRenderer::zoomBy_toward(int d, Pt p) {
 
 // A mouse wheel notch zooms (ZOOM_IN3 / ZOOM_OUT3); trackpad scrolling pans the map.
 void MapRenderer::uiScrollWheel_at(const ScrollEvent& e, Pt p) {
+	if (_gameMenu == 3 && _opts) _opts->scroll(int(p.x), int(p.y), e.precise ? e.dy / 24.0 : e.dy);
 	if (_gameMenu) return;
 	if (!e.precise) {
 		if (e.dy != 0) zoomBy_toward((e.dy > 0 ? 1 : -1), p);
@@ -3529,11 +3945,12 @@ void MapRenderer::edgeScroll(double dtMs) {
 	Pt mouse;
 	Sz win;
 	if (!host || !host->focused_mouse(mouse, win) || _hudPress || _rightDragged) return;
+	mouse = Pt(mouse.x * _ptToUi, mouse.y * _ptToUi), win = Sz(win.width * _ptToUi, win.height * _ptToUi);
 	if (pres() && (pres()->scroll_lock_flags & 1)) return;  // scrolling_lock (Camera::check_scroll)
 	if (_inPopup || (_sviewOn && _sview.modal())) return;
 	const float x = float(mouse.x), y = float(mouse.y), W = float(win.width), H = float(win.height);
 	static const float speeds[7] = {48, 32, 24, 16, 12, 9, 8};
-	const float step = float(std::min(1.0, dtMs / 67.0 * 0.5) * 63.9936) * speeds[std::clamp(_zoom, 0, 6)] * (_boxing ? 0.25f : 1.0f);
+	const float step = float(std::min(1.0, dtMs / 67.0 * 0.5) * 63.9936) * speeds[std::clamp(_zoom, 0, 6)] * (float(std::max(1, opt::get("scroll_speed"))) / 6.0f) * (_boxing ? 0.25f : 1.0f);
 	const bool sides = !hudVisible() || y < float(_hud.bar_top() - 40) || _boxing;
 	float dx = 0, dy = 0;
 	if (x < 2 && sides) dx = -1;
@@ -3613,54 +4030,16 @@ double MapRenderer::simFrameMs() const {
 	return timings[std::clamp(_speed, 0, 3)];
 }
 
-// The KeyMap key word of an event: Windows VK | 0x10000 Shift | 0x20000 Ctrl | 0x40000 Alt. Letters come from the
-// character (layout-aware, as VkKeyScan); the rest from the key position (US layout, as the original's VK_OEM_*).
-static int32_t keymap_word(const KeyEvent& e) {
-	int vk = -1;
-	const uint32_t ch = e.ch;
-	if (ch >= 'a' && ch <= 'z') vk = int(ch - 32);
-	else {
-		switch (e.keyCode) {
-			case 18: vk = '1'; break; case 19: vk = '2'; break; case 20: vk = '3'; break; case 21: vk = '4'; break;
-			case 23: vk = '5'; break; case 22: vk = '6'; break; case 26: vk = '7'; break; case 28: vk = '8'; break;
-			case 25: vk = '9'; break; case 29: vk = '0'; break;
-			case 24: vk = 0xbb; break; case 27: vk = 0xbd; break; case 30: vk = 0xdd; break; case 33: vk = 0xdb; break;
-			case 39: vk = 0xde; break; case 41: vk = 0xba; break; case 42: vk = 0xdc; break; case 43: vk = 0xbc; break;
-			case 44: vk = 0xbf; break; case 47: vk = 0xbe; break; case 50: vk = 0xc0; break;
-			case 36: case 76: vk = 0x0d; break; case 48: vk = 0x09; break; case 49: vk = 0x20; break;
-			case 51: vk = 0x08; break; case 53: vk = 0x1b; break; case 117: vk = 0x2e; break; case 114: vk = 0x2d; break;
-			case 115: vk = 0x24; break; case 119: vk = 0x23; break; case 116: vk = 0x21; break; case 121: vk = 0x22; break;
-			case 123: vk = 0x25; break; case 124: vk = 0x27; break; case 125: vk = 0x28; break; case 126: vk = 0x26; break;
-			case 69: vk = 0x6b; break; case 78: vk = 0x6d; break; case 67: vk = 0x6a; break; case 75: vk = 0x6f; break;
-			case 65: vk = 0x6e; break;
-			case 82: vk = 0x60; break; case 83: vk = 0x61; break; case 84: vk = 0x62; break; case 85: vk = 0x63; break;
-			case 86: vk = 0x64; break; case 87: vk = 0x65; break; case 88: vk = 0x66; break; case 89: vk = 0x67; break;
-			case 91: vk = 0x68; break; case 92: vk = 0x69; break;
-			case 122: vk = 0x70; break; case 120: vk = 0x71; break; case 99: vk = 0x72; break; case 118: vk = 0x73; break;
-			case 96: vk = 0x74; break; case 97: vk = 0x75; break; case 98: vk = 0x76; break; case 100: vk = 0x77; break;
-			case 101: vk = 0x78; break; case 109: vk = 0x79; break; case 103: vk = 0x7a; break; case 111: vk = 0x7b; break;
-			default: break;
-		}
-	}
-	if (vk < 0) return -1;
-	const uint32_t m = e.modifierFlags;
-	int32_t w = vk;
-	if (m & NSEventModifierFlagShift) w |= 0x10000;
-	if (m & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) w |= 0x20000;
-	if (m & NSEventModifierFlagOption) w |= 0x40000;
-	return w;
-}
-
 // Console::exec_keymap: an entry bound to the key in the current mode (1 = the build menu is open). An entry that
 // names a command card option runs that button when the card shows it enabled (the card already encodes the
 // selection context the entry's type stands for); the others are global options.
 bool MapRenderer::handleHotkey(const KeyEvent& e) {
 	if (!_game || e.repeat && e.keyCode != 116 && e.keyCode != 121) return false;
-	const int32_t w = keymap_word(e);
+	const int32_t w = keymap::word(e);
 	if (w < 0) return false;
 	const int mode = _buildPage >= 0 ? 1 : 0;
 	if (hudVisible()) _hudState = makeHudState();
-	for (const keymap::Entry& k : keymap::kDefaults) {
+	for (const keymap::Entry& k : keymap::active()) {
 		if (k.key != w || k.mouse != 0 || k.mode != mode) continue;
 		int opt = k.option, obj = k.param;
 		if (opt == 4) opt = cmdcard::kOptSpell;                                  // OPTION_SPELL / param
@@ -3691,7 +4070,7 @@ bool MapRenderer::handleHotkey(const KeyEvent& e) {
 	}
 	// The build menu keeps the standard global keys it does not rebind (pause, speed, zoom, menus...).
 	if (mode == 1) {
-		for (const keymap::Entry& k : keymap::kDefaults) {
+		for (const keymap::Entry& k : keymap::active()) {
 			if (k.key == w && k.mouse == 0 && k.mode == 0 && k.type == -1 && runGlobalOption_param(k.option, k.param)) return true;
 		}
 	}
@@ -3703,7 +4082,25 @@ bool MapRenderer::runGlobalOption_param(int option, int param) {
 	const ron::sim::ScriptPresentation* sp = pres();
 	const bool zoom_locked = sp && (sp->zoom_lock_flags & 1);
 	switch (option) {
-		case 89: case 90: if (!_inPopup) openGameMenu(1); return true;  // OPTION_MENU / OPTION_OPTIONS (F10 / F11)
+		case 82: case 83: case 84: case 85:  // OPTION_CHAT / _ALL / _ALLIES / _ENEMIES (ChatBox::exec 0..3)
+			if (_chatOpen) _chatOpen = false;
+			else openChat(option - 82);
+			return true;
+		case 86:  // OPTION_PING (Options::do_ping): pick a spot, loc 0xe9c0 as the instructions
+			if (!_game) return false;
+			_pingPick = true;
+			if (_sviewOn) _sview.set_instructions(locStrings().translated_at_offset(0xe9c0));
+			return true;
+		case 21: case 22: {  // OPTION_LEFT / OPTION_RIGHT (Options::do_rotate @71dfd0): turn the formation 60 degrees
+			if (!_game) return false;
+			const std::vector<int32_t> objs = ownSelectedUnits();
+			if (objs.empty()) return true;
+			const int32_t a = option == 21 ? -0x0aaaaaaa : 0x0aaaaaaa;
+			issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_form(*_game, objs, ron::sim::kFormSame, a); });
+			return true;
+		}
+		case 89: if (!_inPopup) openGameMenu(1); return true;  // OPTION_MENU (F10)
+		case 90: if (!_inPopup) openOptions(); return true;    // OPTION_OPTIONS (F11)
 		case 153:                                                        // OPTION_PAUSE
 			if (!(sp && sp->pause_disabled) && !g_lan) _paused = !_paused;
 			return true;
@@ -3749,6 +4146,19 @@ bool MapRenderer::runGlobalOption_param(int option, int param) {
 			updateMinimapTerritory();
 			return true;
 		}
+		case 166: {  // OPTION_QUEUE key (Options::exec 0xa6): drop the last queued item of the selected buildings, stop units' spells
+			if (!_game) return false;
+			const int me = localPlayer();
+			const int32_t n = param < 0 ? param : -1;
+			for (const auto& [who, o] : _selectedBuilds) {
+				if (who == me) issueAs_block(me, [&]() -> bool { return _cm.issue_unqueue(*_game, o, n); });
+			}
+			const std::vector<int32_t> units = ownSelectedUnits();
+			if (_selectedBuilds.empty() && !units.empty()) issueAs_block(me, [&]() -> bool { return _cm.issue_stop_spell(*_game, units); });
+			return true;
+		}
+		case 325: cycleSelect_how(8, 0); return true;  // OPTION_CYCLE_PATRIOT
+		case 326: cycleSelect_how(8, 1); return true;  // OPTION_CYCLE_PATRIOT_NOZOOM
 		case 95: cycleSelect_how(0, 0); return true;
 		case 110: cycleSelect_how(0, 1); return true;
 		case 103: cycleSelect_how(0, 2); return true;
@@ -3847,6 +4257,7 @@ void MapRenderer::cycleSelect_how(int kind, int how) {
 				case 3: ok = is(t, pt::kScout); break;
 				case 4: ok = is(t, pt::kSpy); break;
 				case 6: ok = citizen && !idle; break;
+				case 8: ok = ron::sim::is_gov_hero_type(t); break;  // OPTION_CYCLE_PATRIOT: the government heroes
 				default: break;
 			}
 			if (ok) hits.push_back({u.who, u.o, u.x, u.y, false});
@@ -3920,7 +4331,7 @@ void MapRenderer::startInteractive() {
 	try {
 		std::map<std::string, std::vector<std::string>> moods;
 		std::string win, lose;
-		const ron::XmlElement doc = ron::parse_xml(_files->read_text("Data/sound.xml"));
+		const ron::XmlElement doc = ron::parse_xml(ron::read_localised(*_files, "sound.xml", ron::current_language()));
 		auto file_of = [&](const ron::XmlElement& snd) { return _files->resolve(ron::normalize_game_path(snd.get("file"))); };
 		ron::for_each_element(doc, "TRACKS", [&](const ron::XmlElement& tracks) {
 			if (!moods.empty()) return;
@@ -3945,10 +4356,13 @@ void MapRenderer::startInteractive() {
 		});
 		_audio->set_music(moods, win, lose);
 		_audio->update(_timeMs);
-		_audio->music_start();
+		if (opt::on("allow_in_game_music")) _audio->music_start();
 	} catch (const std::exception& e) {
 		std::fprintf(stderr, "music unavailable: %s\n", e.what());
 	}
+	applyOptions();
+	sendLeaderOptions();
+	if (opt::on("start_paused") && !g_lan && _game) _paused = true;
 }
 
 // AppKit key codes -> Windows virtual keys for Game::keystate (key_down reads VkKeyScan of a character).
@@ -4119,7 +4533,7 @@ scriptview::Callbacks MapRenderer::scriptCallbacks() {
 const ron::StringTables& MapRenderer::locStrings() {
 	if (!_loc) {
 		try {
-			_loc = std::make_unique<ron::StringTables>(*_files, ron::Language::English);
+			_loc = std::make_unique<ron::StringTables>(*_files, ron::current_language());
 		} catch (const std::exception&) {
 			_loc = std::make_unique<ron::StringTables>();
 		}
@@ -4228,7 +4642,7 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		}
 		return text;
 	}
-	if (ev.kind >= 10 && ev.kind <= 19) return eventMessage2(ev, color, ticks, env);
+	if (ev.kind >= 10 && ev.kind <= 20) return eventMessage2(ev, color, ticks, env);
 	if (ev.kind != 1 || (ev.who != me && ev.other != me)) return {};
 	std::string city;
 	if (ev.who >= 0 && ev.who < 8 && ev.value >= 0 && size_t(ev.value) < _game->cities[size_t(ev.who)].size())
@@ -4359,6 +4773,17 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 			color = 0xFFFF0000;
 			_msgSound = "INVALID_ORDER";
 			return loc.translated_at_offset(uint32_t(ev.value));
+		case 20:
+			// Build::do_missile_launch: S_MISSILE_LAUNCHED (no line) / 0x8e8 "nuke launched" + S_NUKE_LAUNCHED for the
+			// owner; 0x8fc "missile detected" + S_MISSILE_DETECTED / 0x8d4 "nuke detected" + S_NUKE_DETECTED for the others.
+			color = 0xFFFFFFFF;
+			_msgX = ev.x, _msgY = ev.y;
+			if (ev.who == me) {
+				_msgSound = ev.value ? "NUKE_LAUNCHED" : "MISSILE_LAUNCHED";
+				return ev.value ? loc.translated_at_offset(0x8e8) : std::string();
+			}
+			_msgSound = ev.value ? "NUKE_DETECTED" : "MISSILE_DETECTED";
+			return loc.translated_at_offset(ev.value ? 0x8d4 : 0x8fc);
 		default: return {};
 	}
 }
@@ -4455,14 +4880,35 @@ void MapRenderer::consumeScript() {
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 			continue;
 		}
-		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 9 || (ev.kind >= 10 && ev.kind <= 19)) {
+		if (ev.kind == 40 || ev.kind == 41) {  // PING / CHAT (Leader::action_ping, CommandPackage::process_chat)
+			const bool mine = ev.who == me, ally = me >= 0 && ev.who >= 0 && ron::sim::is_ally(*_game, me, ev.who);
+			const uint32_t color = _sviewOn ? _sview.leader_neon(env, ev.who) : 0xFFFFFFFF;
+			if (ev.kind == 40) {
+				if (!mine && !ally) continue;
+				if (_sviewOn) _sview.add_event(float(ev.x), float(ev.y), color, env), _sview.play_global("PING", cb);
+				if (_headless) std::printf("frame %d: ping by %d at %d,%d\n", _game->frame, ev.who, ev.x, ev.y);
+				continue;
+			}
+			const bool show = mine || ev.value == 1 || (ev.value == 3 ? !ally : ally);
+			if (!show) continue;
+			const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
+			const std::string line = who + ": " + ev.text;
+			if (_sviewOn) _sview.game_message(line, color, env), _sview.play_global(mine ? "MY_OWN_CHAT" : "INCOMING_CHAT", cb);
+			if (_headless) std::printf("frame %d: chat: %s\n", _game->frame, line.c_str());
+			continue;
+		}
+		if (ev.kind == 21) {  // a nuke went off (NukeOut)
+			_nukeImpacts.push_back({ev.frame, float(ev.x), float(ev.y), float(ev.value)});
+			continue;
+		}
+		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 9 || (ev.kind >= 10 && ev.kind <= 20)) {
 			uint32_t color = 0;
 			int ticks = 0;
 			bool blink = false;
 			_msgSound.clear(), _msgX = _msgY = -1;
 			const std::string text = eventMessage(ev, color, ticks, blink, env);
 			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env, ticks, blink);
-			if (!text.empty()) messageExtras(color, env, cb);
+			if (!text.empty() || (ev.kind == 20 && !_msgSound.empty())) messageExtras(color, env, cb);
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 			if (!_pendingLine.empty()) {
 				if (_sviewOn) _sview.game_message(_pendingLine, _pendingColor, env, ticks, false);

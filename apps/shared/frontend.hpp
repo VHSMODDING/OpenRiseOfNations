@@ -3,6 +3,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,8 +11,10 @@
 #include "assets/files.hpp"
 #include "assets/iface_layout.hpp"
 #include "assets/mods.hpp"
+#include "assets/strings.hpp"
 #include "audio.hpp"
 #include "launcher.hpp"
+#include "optionswin.hpp"
 #include "setup_screen.hpp"
 #include "host.hpp"
 #include "logo_quad.hpp"
@@ -33,6 +36,9 @@ struct FrontEndHost {
 	virtual void frontEndModsChanged() {}
 	// "Folder…" on the Mods screen: pick the folder holding the mods, then call setModsDir.
 	virtual void frontEndChooseModsFolder() {}
+	// Options: the language or the display settings changed.
+	virtual void frontEndLanguageChanged() {}
+	virtual void frontEndDisplayChanged() {}
 	// "Load Game": resume the saved game at this path (savegame.hpp).
 	virtual void frontEndLoad(const std::string& path) { (void)path; }
 };
@@ -144,6 +150,27 @@ public:
 	void activate(int h);
 	void keyDown(const KeyEvent& e);
 	void* cursor();  // the menu cursor (Host::game_cursor)
+	// ---- the TopMenu pages (topmenu.xml MAINMENU / SOLO / MULTI / OPTIONS) and the localised text
+	struct MenuBtn {
+		std::string name, title, help;
+		bool enabled = true;
+	};
+	void loadStrings();
+	std::string tr(const std::string& english) const;  // String::lookup over the menu categories
+	std::string helpFor(const std::string& key) const;   // help.xml ENTRY
+	void loadPage(const std::string& tag, const std::string& focus = {});
+	void menuAction(const std::string& name);
+	void backToPage();
+	const std::string& pageTag() const { return _pageTag; }
+	// Options & Profiles (optionswin.xml) and the credits (credits.xml): optionswin.cpp.
+	void showOptions();
+	void drawOptions();
+	int hitOptions(int x, int y);
+	void activateOptions(int h, bool right);
+	void keyOptions(const KeyEvent& e);
+	void showCredits();
+	void drawCredits();
+	void showAbout();
 
 private:
 	std::string _dir;
@@ -188,6 +215,7 @@ private:
 		bool input = false;  // a one-line text field under the text
 		std::string value;
 	} _popup;
+	std::unique_ptr<OptionsWin> _opts;  // Options & Profiles
 	// The skirmish setup screen (kSetupScreen).
 	std::string _setupTitle;
 	std::vector<SetupRow> _setupRows;
@@ -198,6 +226,42 @@ private:
 	std::vector<std::string> _modsOn;  // enabled ids, in load order
 	bool _modsDirty = false;
 	std::vector<std::string> _setupHeaders;
+	// TopMenu pages.
+	std::vector<MenuBtn> _menu;
+	std::string _pageTag = "MAINMENU", _pageTitle;
+	std::string _listPage = "MAINMENU", _listButton;  // the page and button a list screen returns to
+	std::unique_ptr<ron::StringTables> _str;
+	std::map<std::string, std::string> _helpText;
+public:
+	// Options & Profiles state (optionswin.cpp).
+	struct OptRow {
+		std::string label, help, key;  // key: the preference
+		std::vector<std::string> choices;  // empty: a check box
+		std::vector<std::string> values;   // preference value of each choice
+		int sel = 0;
+		bool check = false;
+		bool restart = false;  // applies on the next start (language)
+	};
+	struct OptTab {
+		std::string title;
+		std::vector<OptRow> rows;
+	};
+	std::vector<OptTab> _optTabs;
+	int _optTab = 0;
+	std::vector<std::string> _optBodyLines;  // read-only text (key list) of the current tab
+	int _optScroll = 0;
+	bool _optDirty = false;
+	// Credits.
+	struct CreditScreen {
+		std::string title, media;
+		std::vector<std::string> lines;
+		double time = 6;
+	};
+	std::vector<CreditScreen> _credits;
+	size_t _creditIdx = 0;
+	double _creditT = 0;
+	rg::TexRef _creditPic;
+private:
 	int _setupReturn = 2;  // the list screen to return to
 	// animation / time
 	int _anim;

@@ -5,6 +5,7 @@
 // Usage: see apps/shared/app.hpp.
 #include <SDL.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -48,6 +49,31 @@ public:
 	void text_input(bool on) override {
 		if (on) SDL_StartTextInput();
 		else SDL_StopTextInput();
+	}
+	std::vector<std::pair<int, int>> display_modes() override {
+		std::vector<std::pair<int, int>> out;
+		const int d = std::max(0, SDL_GetWindowDisplayIndex(window));
+		for (int i = 0; i < SDL_GetNumDisplayModes(d); i++) {
+			SDL_DisplayMode m;
+			if (SDL_GetDisplayMode(d, i, &m) == 0 && m.w >= 800 && m.h >= 600) out.push_back({m.w, m.h});
+		}
+		std::sort(out.begin(), out.end(), [](auto a, auto b) { return a.first != b.first ? a.first > b.first : a.second > b.second; });
+		out.erase(std::unique(out.begin(), out.end()), out.end());
+		return out;
+	}
+	bool fullscreen() override { return (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0; }
+	void set_fullscreen(bool on) override { SDL_SetWindowFullscreen(window, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0); }
+	std::string system_language() override {
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+		std::string out;
+		if (SDL_Locale* l = SDL_GetPreferredLocales()) {
+			if (l[0].language) out = l[0].language;
+			SDL_free(l);
+		}
+		return out;
+#else
+		return {};
+#endif
 	}
 
 	// ---- Shell

@@ -16,6 +16,7 @@
 #include "sim/passability.hpp"
 #include "sim/placement.hpp"
 #include "sim/production.hpp"
+#include "sim/air.hpp"
 #include "sim/fog.hpp"
 
 namespace ron::sim {
@@ -533,6 +534,7 @@ void unit_process(Game& g, Unit& u) {
 	if (u.healing) u.healing--;
 	// 2./3. spell casters: running spells and mana (sim/spells.cpp). TODO(frame-spec 9): decoys, carried production.
 	unit_process_caster(g, u);
+	air_unit_process(g, u);  // aircraft fuel and refuelling (sim/air.cpp)
 	if (!u.alive()) return;
 	// 4.
 	process_healing(g, u);
@@ -552,6 +554,7 @@ void unit_process(Game& g, Unit& u) {
 		}
 		work(g, u);
 		if (!u.alive()) return;
+		if (u.inside_down >= 0 && u.type == ptype::kCarrier) do_launch(g, u);  // Unit::work -> Object::do_launch
 		const int32_t squad = u.ptype->squad_size;
 		for (int32_t i = 0; i < u.guy_mark && size_t(i) < u.guys.size(); i++) guy_process(g, u, u.guys[size_t(i)]);
 		for (int32_t i = squad; size_t(i) < u.guys.size(); i++) guy_process(g, u, u.guys[size_t(i)]);
@@ -608,6 +611,7 @@ void objects_process_all(Game& g) {
 				// Build::process @61edf0 with Wall::process @640450 (construct.cpp). TODO(fog-spec 6.1): the
 				// ACTIVE_PING territory reveal (needs territory).
 				build_process(g, *b);
+				if (b->alive() && (b->build_masks & bmask::kHoldsAir)) do_launch(g, *b);  // Build::process
 			} else if (b->hold_frames) {
 				b->hold_frames--;
 			}

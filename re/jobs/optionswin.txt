@@ -1,0 +1,8 @@
+re/decomp/optionswin
+OptionsWin::.*
+GamePane::.*
+GraphicsPane::.*
+SoundPane::.*
+ControlPane::.*
+PlayerPane::.*
+HotkeysPane::.*

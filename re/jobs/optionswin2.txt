@@ -1,0 +1,9 @@
+re/decomp/optionswin
+OptionsWinHotkeys::.*
+OptionsWinGame::.*
+OptionsWinGraphics::.*
+OptionsWinSound::.*
+OptionsWinControl.*::.*
+OptionsWinPlayer::.*
+OptionsWinBase::.*
+OptionsWinMouse::.*

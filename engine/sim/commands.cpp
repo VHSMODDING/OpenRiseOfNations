@@ -10,6 +10,7 @@
 #include "sim/spells.hpp"
 #include "sim/air.hpp"
 #include "sim/garrison.hpp"
+#include "sim/capture.hpp"
 
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
@@ -228,6 +229,22 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 			l.opt_buildings = c.buildings;
 			l.options_flags = c.option_flags;
 		}
+		return;
+	case Verb::Ping: {
+		GameEvent e;
+		e.frame = g.frame, e.kind = 40, e.who = play_who, e.x = c.x, e.y = c.y;
+		g.events.push_back(e);
+		return;
+	}
+	case Verb::Chat: {
+		GameEvent e;
+		e.frame = g.frame, e.kind = 41, e.who = play_who, e.value = c.num, e.text = c.text;
+		g.events.push_back(e);
+		return;
+	}
+	case Verb::Resign:
+		// Player::resign: flags |= 0x40, leave_game(6) -> Leader::defeat(6).
+		if (c.who >= 0 && c.who < kNumLeaders && c.who == play_who) leader_defeat(g, c.who, 6, -1, 0);
 		return;
 	case Verb::Unqueue: {
 		// process_unqueue @9466f0: object (who, o) alive with the matching uid; buildings -> Build::action_unqueue.
@@ -674,6 +691,34 @@ bool CommandManager::issue_leader_options(int32_t peasants, int32_t peasants_wai
 	c.peasants_wait = peasants_wait;
 	c.buildings = buildings;
 	c.option_flags = flags;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_ping(int32_t x, int32_t y) {
+	Command c;
+	c.verb = Verb::Ping;
+	c.x = x, c.y = y;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_chat(const std::string& text, int32_t audience) {
+	// issue_chat @942b10: trimmed, nothing sent when empty.
+	const size_t a = text.find_first_not_of(' '), b = text.find_last_not_of(' ');
+	if (a == std::string::npos) return false;
+	Command c;
+	c.verb = Verb::Chat;
+	c.text = text.substr(a, b - a + 1).substr(0, 255);
+	c.num = audience;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_resign() {
+	Command c;
+	c.verb = Verb::Resign;
+	c.who = play_who;
 	local_.push_back(c);
 	return true;
 }

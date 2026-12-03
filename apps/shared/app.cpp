@@ -1,5 +1,6 @@
 // The application shared by every edition; see app.hpp.
 #include "app.hpp"
+#include "assets/strings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -202,7 +203,8 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			o.bloom = false;
 		} else if (a == "--menu") {
 			o.menu = true;
-			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load"};
+			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load",
+			                                      "options", "credits", "solo", "multi", "tools"};
 			for (const char* s : screens) {
 				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
 			}
@@ -248,6 +250,7 @@ bool App::resolve_game_dir(const AppOptions& o) {
 	}
 	launcher::remember_install(dir_);
 	apply_mods();
+	apply_language();
 	g_pump_frame = [this]() {
 		nested_ = true;
 		const bool ok = shell_ && shell_->pump_events();
@@ -296,6 +299,7 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 	}
 	r->setScriptLog(o.script_log);
 	if (const char* t = std::getenv("RON_POPUP_TEST")) r->testPopup(t);
+	if (const char* t = std::getenv("RON_CHAT_TEST")) r->testChat(t);  // snapshot check: a sent line, a ping, the open box
 	if (const char* t = std::getenv("RON_GAME_MENU")) r->openGameMenu(std::atoi(t));  // 1 the game menu, 2 game over
 	if (o.play >= 0) r->setLocalPlayer(o.play);
 	for (const AppOptions::Select& s : o.selects) {
@@ -447,9 +451,42 @@ bool App::showMenu(const std::string& screen) {
 	return true;
 }
 
+// The game's screen resolution (Options > Graphics > Resolution, prefs "Resolution" = "WxH"): the UI is laid out in
+// that many pixels (the original has no UI scaling: a higher resolution shows more map) and the frame is scaled to the
+// window. "" (the default) uses the window's own points.
 float App::uiScale() {
 	const Sz w = shell_->window_size(), d = shell_->drawable_size();
-	return w.width > 0 ? float(d.width / w.width) : 1.0f;
+	const float backing = w.width > 0 ? float(d.width / w.width) : 1.0f;
+	int rw = 0, rh = 0;
+	if (std::sscanf(prefs::get("Resolution").c_str(), "%dx%d", &rw, &rh) == 2 && rw >= 640 && rh >= 480 && d.width > 0) {
+		// Fit the chosen resolution inside the drawable (the other axis gets more map, as a wider screen would).
+		return std::min(float(d.width) / float(rw), float(d.height) / float(rh));
+	}
+	return backing;
+}
+
+// The language (Options > Game > Language, prefs "Language"): the saved choice, else the system's when the install
+// has it, else English (LocalizationManager falls back the same way from Steam's language).
+void App::apply_language() {
+	try {
+		const ron::GameFiles files(dir_);
+		const std::vector<ron::Language> avail = ron::available_languages(files);
+		std::string want = std::getenv("RON_LANG") ? std::getenv("RON_LANG") : prefs::get("Language");  // RON_LANG: checks
+		if (want.empty() && shell_) want = shell_->system_language();
+		ron::Language l = ron::parse_language(want);
+		if (std::find(avail.begin(), avail.end(), l) == avail.end()) l = ron::Language::English;
+		ron::set_current_language(l);
+	} catch (const std::exception&) {
+		ron::set_current_language(ron::Language::English);
+	}
+}
+
+// Window points -> UI pixels.
+Pt App::toUi(Pt p) {
+	const Sz w = shell_->window_size(), d = shell_->drawable_size();
+	const float backing = w.width > 0 ? float(d.width / w.width) : 1.0f;
+	const double f = double(backing) / double(uiScale());
+	return Pt(p.x * f, p.y * f);
 }
 
 void App::frontEndLoad(const std::string& path) {
@@ -540,6 +577,17 @@ void App::frontEndModsChanged() {
 	menu_->openDialog(ron::mods::active().empty() ? "No mod is active."
 	                                               : "Mods active: " + ron::mods::fingerprint().substr(0, ron::mods::fingerprint().find('#')) + ".",
 	                  {"OK"}, nullptr);
+}
+
+// Options > Player > Display Language: the new language at once (the menu is rebuilt with its strings and fonts).
+void App::frontEndLanguageChanged() {
+	apply_language();
+	showMenu("options");
+}
+
+// Options > Graphics: full screen now; the resolution is read every frame (uiScale).
+void App::frontEndDisplayChanged() {
+	shell_->set_fullscreen(prefs::get_int("Fullscreen", 0) != 0);
 }
 
 void App::frontEndChooseModsFolder() {
@@ -768,6 +816,7 @@ void App::drawFrame() {
 	const Sz w = shell_->window_size(), d = shell_->drawable_size();
 	if (game_) {
 		game_->_uiScale = uiScale();
+		game_->_ptToUi = float(toUi(Pt(1, 1)).x);
 		game_->drawFrame(int(d.width), int(d.height));
 	} else if (menu_) {
 		menu_->drawFrame(int(d.width), int(d.height), w);
@@ -776,6 +825,10 @@ void App::drawFrame() {
 }
 
 void App::frame() {
+	if (!displayApplied_) {  // the saved full-screen choice, once the window is on screen
+		displayApplied_ = true;
+		if (prefs::get_int("Fullscreen", 0)) shell_->set_fullscreen(true);
+	}
 	if (returnToMenu_ && !nested_) {
 		returnToMenu_ = false;
 		showMenu("main");
@@ -784,7 +837,7 @@ void App::frame() {
 	drawFrame();
 }
 
-void* App::cursor_at(Pt p) { return game_ ? game_->cursorAt(p) : menu_ ? menu_->cursor() : nullptr; }
+void* App::cursor_at(Pt p) { return game_ ? game_->cursorAt(toUi(p)) : menu_ ? menu_->cursor() : nullptr; }
 
 void App::key(const KeyEvent& k) {
 	if (menu_) {
@@ -798,6 +851,7 @@ void App::key(const KeyEvent& k) {
 
 void App::text(const std::string& utf8) {
 	if (menu_) menu_->textInput(utf8.c_str());
+	else if (game_) game_->textInput(utf8);
 }
 
 void App::mouse_moved(Pt p, bool left, bool right, Pt delta) {
@@ -805,8 +859,8 @@ void App::mouse_moved(Pt p, bool left, bool right, Pt delta) {
 		if (left) menu_->mouseDragged(p);
 		else menu_->mouseMoved(p);
 	} else if (game_) {
-		if (left || right) game_->uiMouseDragged_right_delta(p, !left && right, delta);
-		else game_->uiMouseMoved(p);
+		if (left || right) game_->uiMouseDragged_right_delta(toUi(p), !left && right, toUi(delta));
+		else game_->uiMouseMoved(toUi(p));
 	}
 	shell_->set_cursor(cursor_at(p));
 }
@@ -816,7 +870,7 @@ void App::mouse_down(Pt p, bool right, uint32_t mods, int clicks) {
 		if (!right) menu_->mouseDown_clicks(p, clicks);
 		else menu_->mouseDownRight(p);
 	} else if (game_) {
-		game_->uiMouseDown_right_modifiers_clicks(p, right, mods, clicks);
+		game_->uiMouseDown_right_modifiers_clicks(toUi(p), right, mods, clicks);
 	}
 }
 
@@ -824,7 +878,7 @@ void App::mouse_up(Pt p, bool right, uint32_t mods) {
 	if (menu_) {
 		if (!right) menu_->mouseUp(p);
 	} else if (game_) {
-		game_->uiMouseUp_right_modifiers(p, right, mods);
+		game_->uiMouseUp_right_modifiers(toUi(p), right, mods);
 	}
 	shell_->set_cursor(cursor_at(p));
 }
@@ -836,12 +890,12 @@ void App::scroll(Pt p, double dx, double dy, bool precise) {
 		ScrollEvent s;
 		s.dx = dx, s.dy = dy;
 		s.precise = precise;
-		game_->uiScrollWheel_at(s, p);
+		game_->uiScrollWheel_at(s, toUi(p));
 	}
 }
 
 void App::magnify(Pt p, float amount) {
-	if (game_) game_->uiMagnify_at(amount, p);
+	if (game_) game_->uiMagnify_at(amount, toUi(p));
 }
 
 void App::modifiers(uint32_t mods) {

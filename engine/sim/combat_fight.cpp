@@ -12,6 +12,7 @@
 #include "sim/spells.hpp"
 #include "sim/fog.hpp"
 #include "sim/nuke.hpp"
+#include "sim/air.hpp"
 #include "sim/placement.hpp"
 #include "sim/compass.hpp"
 #include "sim/production.hpp"
@@ -292,8 +293,8 @@ void ammo_init(Game& g, Ammo& a, const AmmoPackage& pkg, int32_t index, int32_t 
 		if (a.ox < 0 || a.whom < 0 || !T || !T->alive()) return;  // not activated: the slot stays free
 		if (T->is_unit && T->ptype->domain == kDomainAir && !(T->ptype->unit_flags & utflag::kHelicopter) &&
 		    !has_objmask(*T, objmask::kMissile)) {
-			// Anti-air rolls. TODO(air): is_flying_low is not simulated (always high here).
-			const bool low = false;
+			// Anti-air rolls, against FLY_LOW within 0x900 of the plane's target / base (UnitData::is_flying_low).
+			const bool low = is_flying_low(g, *static_cast<Unit*>(T));
 			if (has_objmask(*sh, objmask::kAntiAir)) {
 				if (sh->ptype->domain != kDomainAir) {
 					const int32_t r1 = g.rng.get(0, 0xffff) % 100;  // @67c079

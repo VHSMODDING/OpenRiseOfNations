@@ -69,7 +69,36 @@ const char* language_suffix(Language l) {
 		case Language::Spanish: return ".10";
 		case Language::French: return ".12";
 		case Language::Italian: return ".16";
+		case Language::Chinese: return ".4";
+		case Language::Japanese: return ".17";
+		case Language::Korean: return ".18";
 		default: return "";
+	}
+}
+
+const char* language_code(Language l) {
+	switch (l) {
+		case Language::German: return "de";
+		case Language::Spanish: return "es";
+		case Language::French: return "fr";
+		case Language::Italian: return "it";
+		case Language::Chinese: return "zh";
+		case Language::Japanese: return "ja";
+		case Language::Korean: return "ko";
+		default: return "en";
+	}
+}
+
+const char* language_name(Language l) {
+	switch (l) {
+		case Language::German: return "Deutsch";
+		case Language::Spanish: return "Espa\xC3\xB1ol";
+		case Language::French: return "Fran\xC3\xA7" "ais";
+		case Language::Italian: return "Italiano";
+		case Language::Chinese: return "\xE7\xB9\x81\xE9\xAB\x94\xE4\xB8\xAD\xE6\x96\x87";
+		case Language::Japanese: return "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E";
+		case Language::Korean: return "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4";
+		default: return "English";
 	}
 }
 
@@ -79,7 +108,48 @@ Language parse_language(const std::string& s) {
 	if (l == "es" || l == "spanish" || l == ".10") return Language::Spanish;
 	if (l == "fr" || l == "french" || l == ".12") return Language::French;
 	if (l == "it" || l == "italian" || l == ".16") return Language::Italian;
+	if (l == "zh" || l == "chinese" || l == "tchinese" || l == ".4") return Language::Chinese;
+	if (l == "ja" || l == "japanese" || l == ".17") return Language::Japanese;
+	if (l == "ko" || l == "korean" || l == "koreana" || l == ".18") return Language::Korean;
 	return Language::English;
+}
+
+std::vector<Language> available_languages(const GameFiles& files) {
+	std::vector<Language> out{Language::English};
+	for (Language l : {Language::German, Language::Spanish, Language::French, Language::Italian, Language::Chinese,
+	                   Language::Japanese, Language::Korean}) {
+		if (!files.resolve(std::string("Data/translated_strings.xml") + language_suffix(l)).empty()) out.push_back(l);
+	}
+	return out;
+}
+
+namespace {
+Language g_language = Language::English;
+}
+Language current_language() { return g_language; }
+void set_current_language(Language l) { g_language = l; }
+
+// A text file as UTF-8: UTF-16 (LE / BE, with a BOM, as the Chinese files are) is converted, a UTF-8 BOM dropped.
+std::string text_as_utf8(const std::string& raw) {
+	const auto u = [&](size_t i) { return static_cast<unsigned char>(raw[i]); };
+	if (raw.size() >= 3 && u(0) == 0xEF && u(1) == 0xBB && u(2) == 0xBF) return raw.substr(3);
+	if (raw.size() < 2 || !((u(0) == 0xFF && u(1) == 0xFE) || (u(0) == 0xFE && u(1) == 0xFF))) return raw;
+	const bool le = u(0) == 0xFF;
+	std::string out;
+	out.reserve(raw.size());
+	for (size_t i = 2; i + 1 < raw.size(); i += 2) {
+		uint32_t c = le ? (u(i) | (u(i + 1) << 8)) : ((u(i) << 8) | u(i + 1));
+		if (c >= 0xD800 && c < 0xDC00 && i + 3 < raw.size()) {
+			const uint32_t d = le ? (u(i + 2) | (u(i + 3) << 8)) : ((u(i + 2) << 8) | u(i + 3));
+			if (d >= 0xDC00 && d < 0xE000) {
+				c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00);
+				i += 2;
+			}
+		}
+		append_utf8(out, c);
+	}
+	// The XML declaration may still say encoding="UTF-16"; the reader ignores it.
+	return out;
 }
 
 std::u32string utf8_to_utf32(const std::string& s) {
@@ -127,8 +197,8 @@ StringHash string_hash16(const std::u16string& s) {
 
 std::string read_localised(const GameFiles& files, const std::string& name, Language lang) {
 	const std::string loc = "Data/" + name + language_suffix(lang);
-	if (!files.resolve(loc).empty()) return files.read_text(loc);
-	return files.read_text("Data/" + name);
+	if (!files.resolve(loc).empty()) return text_as_utf8(files.read_text(loc));
+	return text_as_utf8(files.read_text("Data/" + name));
 }
 
 StringTables::StringTables(const GameFiles& files, Language lang) {
@@ -176,6 +246,24 @@ std::string StringTables::lookup(const std::string& text, const std::string& cat
 	}
 	for (const Entry& e : it->second) {
 		if (e.hash_i == h.hash_i) return e.text;
+	}
+	return text;
+}
+
+std::string StringTables::lookup_any(const std::string& text) const {
+	if (text.empty()) return text;
+	const StringHash h = string_hash(text);
+	for (const char* c : {"WINTITLE", "MISC", "DROPBUTTON", "CATTITLES"}) {
+		auto it = cats_.find(string_hash(c).hash);
+		if (it == cats_.end()) continue;
+		for (const Entry& e : it->second) {
+			if (e.hash == h.hash) return e.text;
+		}
+	}
+	for (const auto& [k, list] : cats_) {
+		for (const Entry& e : list) {
+			if (e.hash == h.hash) return e.text;
+		}
 	}
 	return text;
 }

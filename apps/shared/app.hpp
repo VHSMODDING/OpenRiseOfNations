@@ -146,6 +146,8 @@ public:
 	void frontEndQuit() override { quit_ = true; }
 	void frontEndModsChanged() override;
 	void frontEndChooseModsFolder() override;
+	void frontEndLanguageChanged() override;
+	void frontEndDisplayChanged() override;
 
 	const std::string& dir() const { return dir_; }
 
@@ -154,7 +156,9 @@ private:
 	void startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load = {});
 	void frontEndLoad(const std::string& path) override;
 	void apply_mods();
+	void apply_language();
 	float uiScale();
+	Pt toUi(Pt p);
 	void drawFrame();
 	std::string lobbyText() const;
 	void lobbyChoice(int b);
@@ -168,7 +172,7 @@ private:
 	std::string dir_;
 	std::unique_ptr<FrontEnd> menu_;
 	std::unique_ptr<MapRenderer> game_;
-	bool quit_ = false, returnToMenu_ = false, nested_ = false;
+	bool quit_ = false, returnToMenu_ = false, nested_ = false, displayApplied_ = false;
 	enum class Lan { None, Lobby, Joined } lanState_ = Lan::None;
 	std::string lobbyScenario_;
 	std::string lobbyLoad_;  // a save the LAN host resumes (Load Game while hosting)

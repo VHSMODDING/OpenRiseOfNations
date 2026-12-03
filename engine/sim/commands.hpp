@@ -37,7 +37,15 @@ enum class Verb : uint8_t {
 	Spell = 23, StopSpell = 29,
 	// economy (docs/economy-spec.md section 11)
 	Trade = 17, CityGather = 18, Gather = 19, Treaty = 37, Declare = 38, ClearTributes = 39, ClearAll = 40, Accept = 41, Reject = 42, Tribute = 43,
-	DemandTribute = 44, ProposeAttack = 45, Buy = 46, Sell = 47, LeaderOptions = 73
+	DemandTribute = 44, ProposeAttack = 45, Buy = 46, Sell = 47, LeaderOptions = 73,
+	// The port's resign (Player::resign @6edcb0 -> leave_game(6) is a network event in the original): a command so
+	// that every seat and the replay see it on the same frame.
+	Resign = 74,
+	// PING (CommandPackage::process_ping @9453f0, type '2'): i32 x, y; allies of the pinger see it on the minimap.
+	Ping = 50,
+	// The port's chat (the original sends it as a CommandPackage chat entry): `text`, `num` = ChatBox audience
+	// (0 = allies / default, 1 = all, 2 = allies, 3 = enemies).
+	Chat = 75
 };
 
 // One decoded command (the package payload of one verb).
@@ -70,6 +78,7 @@ struct Command {
 	// peasants, peasants_wait, buildings, BitMask<32> flags.
 	int32_t good = 0, amount = 0, flags = 0, peasants = 0, peasants_wait = 2, buildings = 0;
 	uint32_t option_flags = 0;
+	std::string text;  // CHAT
 };
 
 // CommandPackage: the executor. `group` (the current group set by GROUP) persists across packages.
@@ -173,6 +182,9 @@ public:
 	bool issue_respond(int32_t whom, bool accept);
 	// LEADER_OPTIONS: the auto-gather delay (peasants 0..5), the caravan delay and the building option.
 	bool issue_leader_options(int32_t peasants, int32_t peasants_wait, int32_t buildings, uint32_t flags);
+	bool issue_ping(int32_t x, int32_t y);
+	bool issue_chat(const std::string& text, int32_t audience);
+	bool issue_resign();  // the seat's leader resigns (defeat type 6)
 
 	// CommandManager::process_turn @93ef10 (solo): execute the local package in order and record it.
 	void process_turn(Game& g);
