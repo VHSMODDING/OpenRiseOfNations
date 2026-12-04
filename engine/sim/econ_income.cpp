@@ -751,11 +751,11 @@ void leader_calc_gather(Game& g, int32_t who, int32_t* out) {
 		l.bonus[size_t(k)] = 0;
 	}
 	if (tb(g, who, 0x13)) {
-		// TODO(garrisons): the garrisoned scout / stable / peasant counters (+0xa28..+0xa30) are 0.
-		out[0] += (l.stable_units + l.scouts + l.peasants) * K("lakota_food") * 16;
+		out[0] += (l.stable_units - l.garr_special - l.garr_stable - l.garr_peasants + l.scouts + l.peasants) *
+		          K("lakota_food") * 16;
 	}
 	if (tb(g, who, 0x14)) {
-		const int32_t a = l.barracks_units * K("americans_barracks_gather") * 16;  // (- barracks garrison: TODO)
+		const int32_t a = (l.barracks_units - l.garr_barracks) * K("americans_barracks_gather") * 16;
 		if (type_avail(g, who, 0, 1)) out[0] += a;
 		if (type_avail(g, who, 1, 1)) out[1] += a;
 		if (type_avail(g, who, 4, 1)) out[4] += a;

@@ -1,0 +1,5 @@
+re/decomp/heroes6
+Unit::take_damage
+Object::do_damage
+Unit::die
+ObjectData::kill_value.*

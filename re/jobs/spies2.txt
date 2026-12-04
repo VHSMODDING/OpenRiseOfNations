@@ -1,0 +1,3 @@
+re/decomp/spies2
+Army::use_spies
+Army::use_scouts

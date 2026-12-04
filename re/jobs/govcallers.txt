@@ -1,0 +1,3 @@
+re/decomp/heroes5/callers.txt
+1
+LeaderData::get_gov_hero

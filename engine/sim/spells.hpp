@@ -12,6 +12,7 @@ class Game;
 struct Group;
 
 namespace spell {
+constexpr int32_t kPilfer = 0x276, kCounterintel = 0x277, kInformer = 0x27f, kSabotage = 0x280, kSniper = 0x281;
 constexpr int32_t kBribe = 0x275, kAmbush = 0x27b, kMarch = 0x27c, kEntrench = 0x27d, kSupplies = 0x27e,
                   kDecoy = 0x27a;
 // SpellTypeData::spell_flags (craftrules FLAGS letters, a = bit 0).
@@ -36,6 +37,10 @@ bool unit_is_casting(const Unit& u, int32_t t);        // UnitData::is_casting @
 bool leader_has_spell(const Game& g, int32_t who, int32_t t);  // LeaderData::has_spell @6e0bc0
 // SpellTypeData::is_castable @675bc0: 0 no, 2 not here, 3 yes (only the cases of the ported casts are decoded).
 int32_t spell_is_castable(const Game& g, int32_t t, int32_t o, int32_t who, bool queued);
+// SpellTypeData::get_range @676a80 (world units; 0 = no range) for caster leader `who` on target (ox, whom).
+int32_t spell_get_range(const Game& g, int32_t t, int32_t who, int32_t ox, int32_t whom);
+// SpellTypeData::is_valid_target @6763c0 (caster leader `who`, target object (ox, whom)); *why gets the reason code.
+bool spell_is_valid_target(const Game& g, int32_t t, int32_t who, int32_t ox, int32_t whom, int32_t* why = nullptr);
 int32_t spell_job_time(const Game& g, int32_t t, int32_t o, int32_t who);  // SpellTypeData::get_job_time @675800
 
 // Unit::add_cast_order @5e4a60.
@@ -52,5 +57,8 @@ void caster_process_spells(Game& g, int32_t who, int32_t slot, bool all);
 void leader_verify_spell_flags(Game& g, int32_t who);  // Leader::verify_spell_flags @6ce190
 // Unit::process's caster part: running spells, then mana regeneration.
 void unit_process_caster(Game& g, Unit& u);
+
+// SpellType::cast_civilian @6704a0 (militia back to citizen).
+void cast_civilian(Game& g, int32_t o, int32_t who);
 
 }  // namespace ron::sim

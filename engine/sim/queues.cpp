@@ -3,6 +3,7 @@
 // Unit::come_out, unqueue and refunds, gather points, BUILDMASK, libraries, Unit::set_type, containment.
 #include <algorithm>
 
+#include "sim/plunder.hpp"
 #include "sim/air.hpp"
 #include "sim/ai.hpp"
 #include "sim/combat.hpp"
@@ -10,6 +11,7 @@
 #include "sim/fog.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
+#include "sim/heroes.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
 #include "sim/production_internal.hpp"
@@ -73,7 +75,29 @@ int32_t get_inside(const Game& g, const Unit& u, int32_t* who_out) {
 	return o;
 }
 
-// Object::insert_inside(o, who) @647e90 (the "in a building" leader counters +0xa28.. are not kept).
+// The "in a building" counters of insert_inside / remove_from_inside (Leader +0xa28..+0xa34): a captain that is not
+// a decoy, inside a building; a change asks for an income recompute when the Lakota / American bonus reads it.
+void count_in_building(Game& g, Unit& u, int32_t d) {
+	if ((u.unit_masks & umask::kDecoy) || u.o_up >= 0) return;
+	int32_t cw = -1;
+	const int32_t co = get_inside(g, u, &cw);
+	const Object* c = co >= 0 ? g.object(cw, co) : nullptr;
+	if (!c || c->is_unit) return;  // ObjectData::in_a_building
+	Leader& L = g.leaders[size_t(u.who)];
+	int32_t* n = nullptr;
+	bool lakota = true;
+	if (u.ptype->type == 0x32 || u.ptype->type == 0x33) n = &L.garr_peasants;  // ObjectData::is_peasant
+	else if (u.ptype->where == 0x1ac) n = &L.garr_stable;
+	else if (u.ptype->unit_flags2 & 0x10) n = &L.garr_special;  // UnitData::is_special
+	else if (u.ptype->where == 0x1ab) n = &L.garr_barracks, lakota = false;
+	if (!n) return;
+	*n += d;
+	if (lakota ? has_tribe_bonus(g, u.who, 0x13) && K("lakota_food") != 0
+	           : has_tribe_bonus(g, u.who, 0x14) && K("americans_barracks_gather") != 0)
+		L.flags |= leaderflag::kRecompute;
+}
+
+// Object::insert_inside(o, who) @647e90.
 void insert_inside(Game& g, Unit& u, int32_t o, int32_t who) {
 	Object* c = g.object(who, o);
 	if (!c) return;
@@ -89,11 +113,15 @@ void insert_inside(Game& g, Unit& u, int32_t o, int32_t who) {
 	bottom->inside_down_who = u.who;
 	u.inside_up = bottom->o;
 	u.inside_up_who = bottom->who;
+	count_in_building(g, u, 1);
 }
+
+}  // namespace
 
 // Object::remove_from_inside @6480f0.
 void remove_from_inside(Game& g, Unit& u) {
 	if (u.inside_up < 0) return;
+	count_in_building(g, u, -1);  // (the original tests the container first, then counts after unlinking)
 	Object* up = g.object(u.inside_up_who, u.inside_up);
 	if (up) {
 		up->inside_down = u.inside_down;
@@ -109,6 +137,8 @@ void remove_from_inside(Game& g, Unit& u) {
 	u.inside_down = -1;
 	add_to_world(g, u);
 }
+
+namespace {
 
 void unit_set_stance(Game& g, Unit& u, int32_t s) {
 	Unit* c = &u;
@@ -229,7 +259,14 @@ void unit_set_type(Game& g, Unit& u, int32_t t, int32_t mode) {
 	}
 	if (mode != 0) return;
 	for (int32_t gi = 0; gi < u.guy_mark; gi++) guy_set_new_location(g, u, u.guys[size_t(gi)], u.x, u.y, true);
-	// TODO(supplies): the xpack supply registration follows unit_flags2 & 0x40.
+	// Supplies registration follows unit_flags2 0x40 (Unit::set_type tail; only reached in NORMAL mode).
+	if (u.who < 8) {
+		if (!(T.unit_flags2 & 0x40) && u.supply >= 0) {
+			supplies_close(g, u.who, u.supply);
+			u.supply = -1;
+		}
+		if ((T.unit_flags2 & 0x40) && u.supply < 0) u.supply = int16_t(supplies_init(g, u.who, u.o));
+	}
 }
 
 // ---------------------------------------------------------------- gates (6.2.4)
@@ -1008,7 +1045,8 @@ int32_t build_finished(Game& g, Build& b, int32_t t) {
 	}
 	if (is_spell_type(t) && l.has_tech_bit(t)) {
 		// SpellType::cast(o, who): TODO(spells). DISBAND demolishes the building.
-		if (t == ptype::kDisband) {
+		if (t == ptype::kDisband) {  // SpellType::cast_disband @671ed0: the owner's plunder, then Object::disband(0)
+			if (b.alive() && (b.flags & objflag::kActive)) build_plunder(g, b, who);
 			build_disband(g, b, false);
 		}
 		return 1;
@@ -1031,7 +1069,19 @@ int32_t build_finished(Game& g, Build& b, int32_t t) {
 		return 1;
 	}
 	gain_tech(g, who, t, b.x, b.y, true, true);
-	// TODO(gov heroes): a Senate trains / converts the government hero.
+	// A Senate trains the government hero of the new government (none yet: gov_hero_frame < 0), else turns the
+	// existing one into it (Unit::set_type NORMAL).
+	if (type_is(*b.ptype, ptype::kSenate)) {
+		const int32_t h = get_gov_hero(g, who);
+		if (h >= 0) {
+			if (l.gov_hero_frame < 0) {
+				build_train(g, b, h);
+				return 1;
+			}
+			const int32_t o = find_gov_hero(g, b.x, b.y, who);
+			if (o >= 0) unit_set_type(g, *g.unit(who, o), h, 0);
+		}
+	}
 	return 1;
 }
 

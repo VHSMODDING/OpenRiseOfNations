@@ -9,6 +9,7 @@
 #include "sim/groups.hpp"
 #include "sim/orders.hpp"
 #include "sim/production.hpp"
+#include "sim/spells.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
@@ -57,7 +58,7 @@ void city_alarm(Game& g, int32_t who, int32_t ci) {
 	Build* center = g.build(who, C.o);
 	if (!center) return;
 	// The citizen capacity of the city: the city building, then every building of its list that takes citizens.
-	const int32_t ct = type_avail(g, who, ptype::kPeasants, 1) != 0 ? ptype::kPeasants : ptype::kPeasantsKorean;
+	const int32_t ct = tribe_can_type(g, who, ptype::kPeasants) ? ptype::kPeasants : get_graft(g, who, ptype::kPeasants);
 	int32_t inside = object_num_inside(g, *center, false);
 	int32_t limit = get_garrison_limit(g, center->type, who);
 	for (int32_t o = center->city_down, guard = 0; o >= 0 && guard < 4096; guard++) {
@@ -73,16 +74,41 @@ void city_alarm(Game& g, int32_t who, int32_t ci) {
 	Group tmp;
 	group_clear(tmp, -1);
 	const int32_t ctx = tcoord_of(C.x), cty = tcoord_of(C.y);
-	for_city_objects(g, who, C, radius, [&](Object& ob) {
-		if (inside >= limit) return true;
-		if (!ob.alive() || !ob.is_unit) return false;
-		Unit& u = static_cast<Unit&>(ob);
-		// TODO(alarm): citizens inside buildings of the city (vfunc +0x90 branch) are not collected.
-		if (!u.on_map() || !is_citizen(u)) return false;
-		if (vector_dist(tcoord_of(u.x) - ctx, tcoord_of(u.y) - cty) > radius) return false;
+	auto take = [&](Unit& u) {
 		if (group_add(g, tmp, u.o, who, 0, 0)) inside += unit_size(u);
-		return false;
-	});
+	};
+	// The wcoords of the circle that belong to this city (find_city_at); on each, the owner's citizens on the map
+	// within the radius, and the citizens gathering for a gather building standing there (BuildType vslot 0x90:
+	// its gatherer list, at any distance).
+	const Circles& CI = circles();
+	const int32_t wx0 = C.x / 0x300, wy0 = C.y / 0x300;
+	const int32_t ring = std::min((radius + 3) / 4, int32_t(CI.radius.size()) - 1);
+	for (int32_t i = 0; i < CI.radius[size_t(ring)] && inside < limit; i++) {
+		const int32_t cx = wx0 + CI.x[size_t(i)], cy = wy0 + CI.y[size_t(i)];
+		if (!g.world.in_w(cx, cy)) continue;
+		if (find_city_at(g, cx * 0x300 + 0x180, cy * 0x300 + 0x180, who, -1, 0) != ci) continue;
+		int32_t co = g.world.w(cx, cy).down, cw = g.world.w(cx, cy).down_who;
+		for (int guard = 0; co >= 0 && guard < 4096 && inside < limit; guard++) {
+			Object* ob = g.object(cw, co);
+			if (!ob) break;
+			const int32_t no = ob->down, nw = ob->down_who;
+			if (cw == who) {
+				if (ob->is_unit && static_cast<Unit&>(*ob).on_map()) {
+					Unit& u = static_cast<Unit&>(*ob);
+					if (is_citizen(u) && vector_dist(tcoord_of(u.x) - ctx, tcoord_of(u.y) - cty) <= radius) take(u);
+				} else if (!ob->is_unit && is_gather_type(*ob->ptype)) {
+					for (int32_t go = static_cast<Build&>(*ob).gather_down, k = 0; go >= 0 && k < 4096 && inside < limit; k++) {
+						Unit* gu = g.unit(who, go);
+						if (!gu) break;
+						if (is_citizen(*gu)) take(*gu);
+						go = gu->gather_down;
+					}
+				}
+			}
+			co = no;
+			cw = nw;
+		}
+	}
 	if (tmp.num == 0) return;
 	// action_garrison(city, who, QUEUE_NEW, find another building = 1)
 	for (int32_t i = 0; i < tmp.num; i++) {
@@ -115,8 +141,14 @@ void city_all_clear(Game& g, int32_t who, int32_t ci) {
 		Build* b = g.build(who, o);
 		if (!b) break;
 		if (b->flags & objflag::kActive) {
-			// TODO(spells): a garrisoned hero of type 0x42 casts its civilian spell (SpellType::cast_civilian).
-			object_eject_contents(g, *b);  // eject_contents(0, CITIZENS 0x32, 0, 0)
+			// The militia inside turn back into citizens at once (SpellType::cast_civilian), then the citizens leave.
+			for (int32_t io = b->inside_down, iw = b->inside_down_who, k = 0; io >= 0 && k < 4096; k++) {
+				Unit* iu = g.unit(iw, io);
+				if (!iu) break;
+				if (unit_is(g, *iu, ptype::kMilitia)) cast_civilian(g, io, iw);
+				io = iu->inside_down, iw = iu->inside_down_who;
+			}
+			object_eject_contents(g, *b, 0, ptype::kPeasants, 0);  // eject_contents(0, CITIZENS 0x32, 0, 0)
 		}
 		o = b->city_down;
 	}
@@ -158,13 +190,15 @@ void group_action_alarm(Game& g, Group& gr) {
 		if (size_t(ci) >= g.cities[size_t(who)].size()) continue;
 		const City& C = g.cities[size_t(who)][size_t(ci)];
 		if (!C.valid()) continue;
-		// (S_SOUND_ALARM / S_ALL_CLEAR for the local player: presentation.)
+		// S_SOUND_ALARM / S_ALL_CLEAR for the console player, on the first city of the command (event 28).
 		if (!(C.city_flags & cityflag::kAlarm)) {
 			if (cleared) continue;
+			if (!raised) game_notice(g, 28, who, 1);
 			raised = true;
 			city_alarm(g, who, ci);
 		} else {
 			if (raised) continue;
+			if (!cleared) game_notice(g, 28, who, 0);
 			cleared = true;
 			city_all_clear(g, who, ci);
 		}

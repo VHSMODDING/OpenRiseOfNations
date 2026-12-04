@@ -1,0 +1,6 @@
+re/decomp/heroes6
+Unit::plunder
+Build::plunder
+SpellType::cast_assimilate
+SpellType::cast_pilfer
+BuildData::attack

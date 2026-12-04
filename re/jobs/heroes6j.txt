@@ -1,0 +1,2 @@
+re/decomp/heroes6/vt_bt.txt
+BuildType

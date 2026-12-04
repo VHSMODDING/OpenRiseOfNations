@@ -1,0 +1,2 @@
+re/decomp/heroes6
+Build::process

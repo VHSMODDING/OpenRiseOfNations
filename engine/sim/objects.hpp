@@ -246,6 +246,10 @@ struct Unit : Object {
 	int16_t mana_burn = 0, spell_time = 0, myspeed = 0, myarmor = 0, attrition = 0, num_queued = 0, cavarch_o = -1,
 	        damage_o = -1;
 	uint16_t cavarch_uid = 0;
+	// The target of the last targeted cast (Unit +0xa2 o, +0xa8 leader, +0xa6 its uid; Group::action_spell / do_cast).
+	int16_t spell_o = -1;
+	uint16_t spell_uid = 0xffff;
+	int8_t spell_who = -1;
 	int8_t cavarch_who = -1, damage_who = 0, form = 0, form_mod = 0, full = 0, waiting = 0;
 	uint8_t recharging = 0, path_recursion = 0, idle = 0;
 	int8_t stance = 0, safe = 0, collide_who = -1, inside_up_who = -1, guy_mark = 0, play = 0;

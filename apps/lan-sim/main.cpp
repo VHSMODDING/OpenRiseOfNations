@@ -22,6 +22,7 @@
 #include "../shared/savegame.hpp"
 #include "net/setup.hpp"
 #include "mapgen/mapgen.hpp"
+#include "sim/snapshot.hpp"
 #include "sim/anim_assets.hpp"
 #include "sim/commands.hpp"
 #include "sim/game.hpp"
@@ -120,12 +121,21 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 		size_t k = 0;
-		auto run = [&]() {
-			while (k < sv.commands.size() && sv.commands[k].frame <= g->frame) cm.replay(*g, sv.commands[k++]);
-		};
-		while (g->frame < sv.frame) run(), g->do_frame();
-		run();
-		std::printf("resumed at frame %d (%zu commands)\n", g->frame, k);
+		if (!sv.snapshot.empty() && sv.snapshot_layout == sim::snapshot_layout() && !getenv("RON_NO_SNAPSHOT")) {
+			if (!sim::snapshot_load(*g, sv.snapshot, &err)) {
+				std::fprintf(stderr, "resume: %s\n", err.c_str());
+				return 1;
+			}
+			cm.recorded = sv.commands, k = sv.commands.size();
+			std::printf("resumed at frame %d from the snapshot\n", g->frame);
+		} else {
+			auto run = [&]() {
+				while (k < sv.commands.size() && sv.commands[k].frame <= g->frame) cm.replay(*g, sv.commands[k++]);
+			};
+			while (g->frame < sv.frame) run(), g->do_frame();
+			run();
+			std::printf("resumed at frame %d (%zu commands)\n", g->frame, k);
+		}
 	}
 	lan.begin(g->frame);
 	sim::GameView view = sim::make_view(*g);
@@ -172,6 +182,8 @@ int main(int argc, char** argv) {
 		sv.local_play = me;
 		sv.frame = g->frame;
 		sv.commands = cm.recorded;
+		sv.snapshot = sim::snapshot_save(*g);
+		sv.snapshot_layout = sim::snapshot_layout();
 		if (!savegame::write(save_to, sv, &err)) std::fprintf(stderr, "save: %s\n", err.c_str());
 	}
 	// Let the last packets (and a late desync report) arrive.

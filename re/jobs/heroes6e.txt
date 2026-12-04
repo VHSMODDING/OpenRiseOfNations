@@ -1,0 +1,4 @@
+re/decomp/heroes6
+ScenarioFuncSet::.*plunder.*
+LeaderData::init
+Leader::init

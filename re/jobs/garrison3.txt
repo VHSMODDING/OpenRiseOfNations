@@ -1,0 +1,6 @@
+re/decomp/garrison3
+Object::close
+Object::kill_contents
+Build::capture
+Build::close
+Object::die

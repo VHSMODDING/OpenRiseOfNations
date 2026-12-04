@@ -1,0 +1,3 @@
+re/decomp/heroes6/callers2.txt
+1
+Build::plunder

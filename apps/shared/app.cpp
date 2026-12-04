@@ -278,7 +278,15 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 	if (!r->init(dir_, o.scenario, o.simulate, o.seed, err)) return nullptr;
 	if (resume) {
 		std::string w;
-		r->resumeFrom(save, &w);
+		if (!r->resumeFrom(save, &w) && !save.snapshot.empty()) {
+			// A snapshot that does not load leaves a half-loaded game: start it again and replay the commands.
+			std::fprintf(stderr, "load: %s; replaying the commands\n", w.c_str());
+			save.snapshot.clear(), w.clear();
+			r = std::make_unique<MapRenderer>();
+			r->host = headless ? nullptr : shell_;
+			if (!r->init(dir_, o.scenario, o.simulate, o.seed, err)) return nullptr;
+			r->resumeFrom(save, &w);
+		}
 		if (!w.empty()) std::fprintf(stderr, "load: %s\n", w.c_str());
 		std::printf("load: resumed %s at frame %d\n", save.title.c_str(), save.frame);
 	}
@@ -364,7 +372,7 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 		}
 		if (f < o.frames) r->stepSimulation(1);
 	}
-	if (resume || !o.saves.empty()) std::printf("state checksum at frame %d: %08x\n", r->simFrame(), r->stateChecksum());
+	if (resume || !o.saves.empty()) std::printf("state checksum at frame %d: %08x, script %08x\n", r->simFrame(), r->stateChecksum(), r->scriptChecksum());
 	if (o.hover_x >= 0) r->hoverNow(o.hover_x, o.hover_y);
 	if (o.select_all) r->selectAll();
 	r->onExit = [this](bool q) {

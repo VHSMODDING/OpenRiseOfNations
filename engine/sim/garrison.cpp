@@ -3,16 +3,25 @@
 // Unit::do_garrison @5e6b80, Unit::action_come_out @5e20b0 (COME_OUT), Group::action_eject_all @710b40 (EJECTALL).
 // Entering and leaving (Unit::go_inside, Unit::come_out) are in queues.cpp; garrison arrows in combat_build.
 //
-// Simplified for now (TODO): Object::eject_contents is a loop of come_out (the original's per-unit placement and the
-// "back to work" re-gather are not ported); aircraft at airbases / carriers (strafe orders, can_carry); the
-// QUEUE_FIRST insert of action_garrison (treated as QUEUE_NEW); packing siege units before they enter; the city
-// branch of do_garrison (assimilation strength check); the "find another building of the city" retry; scholars'
-// university bookkeeping in action_come_out; scenario objects that ignore orders.
+// Object::eject_contents's capture branch (citizens of a destroyed building becoming militia or walking to another city)
+// is ported, though no call reaches it outside the editor: every kill call ejects everyone, which a building defers.
+// The transport tail of eject_contents (barge unloading: damage, caravan, orders / path or group hand-over) is
+// transport.cpp's transport_unload; its unload sound is presentation (not played).
+// Simplified for now (TODO): aircraft at airbases / carriers (strafe orders, can_carry); the QUEUE_FIRST insert of
+// action_garrison (treated as QUEUE_NEW); packing siege units before they enter; scholars' university bookkeeping in
+// action_come_out; scenario objects that ignore orders.
 #include "sim/garrison.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
+#include "sim/ai.hpp"
+#include "sim/air.hpp"
 #include "sim/combat.hpp"
+#include "sim/economy.hpp"
+#include "sim/pathfinder.hpp"
+#include "sim/spells.hpp"
 #include "sim/compass.hpp"
 #include "sim/groups.hpp"
 #include "sim/orders.hpp"
@@ -131,6 +140,25 @@ void group_action_garrison(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePo
 	}
 }
 
+int32_t find_garrison_build(const Game& g, const Unit& u, int32_t city, int32_t whom) {
+	// Unit::find_garrison_build @605040: the nearest active building of the city with room that the unit may enter.
+	if (city < 0 || size_t(city) >= g.cities[size_t(whom)].size()) return -1;
+	const City& C = g.cities[size_t(whom)][size_t(city)];
+	if (!C.valid()) return -1;
+	int32_t best = -1, best_d = 99999999;
+	for (int32_t o = C.o, guard = 0; o >= 0 && guard < 4096; guard++) {
+		const Build* b = g.build(whom, o);
+		if (!b) break;
+		if (b->alive() && (b->flags & objflag::kActive) && garrison_has_room(g, *b, u) &&
+		    type_can_garrison(g, *u.ptype, b->type)) {
+			const int32_t d = vector_dist(u.x - b->x, u.y - b->y);
+			if (d < best_d) best = o, best_d = d;
+		}
+		o = b->city_down;
+	}
+	return best;
+}
+
 int32_t do_garrison(Game& g, Unit& u, Order& ord) {
 	const int32_t ox = ord.ox, whom = ord.whom;
 	Build* b = (ox >= 0 && whom >= 0) ? g.build(whom, ox) : nullptr;
@@ -155,11 +183,40 @@ int32_t do_garrison(Game& g, Unit& u, Order& ord) {
 		add_move_order(g, u, sx, sy, 1, false, kQueueFirst, false, -1, -1);
 		return 0;
 	}
+	// A city takes units only once assimilated and while above a tenth of its hit points (feedback lines 0x12048 /
+	// 0x1205c for the unit's owner).
+	if (b->flags & objflag::kCity) {
+		const City* C = b->city >= 0 && size_t(b->city) < g.cities[size_t(whom)].size() ? &g.cities[size_t(whom)][size_t(b->city)] : nullptr;
+		if (!C || C->race != whom) {
+			order_feedback(g, u.who, 0x12048);
+			return fail();
+		}
+		if (obj_hits(g, *b) / 10 > obj_hits(g, *b) - b->damage) {
+			order_feedback(g, u.who, 0x1205c);
+			return fail();
+		}
+	}
 	// At the building: in if there is room and it does not stand in hostile territory.
-	if (!garrison_has_room(g, *b, u)) return fail();  // TODO: retry another garrison building of the city
+	if (!garrison_has_room(g, *b, u)) {
+		// Full: an order that may look further (find, +0x14) goes to the nearest building of the same city with room.
+		if (ord.goto_build && b->city >= 0 && size_t(b->city) < g.cities[size_t(whom)].size() &&
+		    g.cities[size_t(whom)][size_t(b->city)].valid()) {
+			const int32_t nb = find_garrison_build(g, u, b->city, whom);
+			if (nb >= 0) {
+				kill_current_order(g, u, false);
+				add_garrison_order(g, u, nb, whom, true, kQueueFirst);
+				return 0;
+			}
+		}
+		order_feedback(g, u.who, 0x12070);  // "$1 cannot fit in $2" (names: presentation)
+		return fail();
+	}
 	const int32_t wx = wcoord_of(b->x), wy = wcoord_of(b->y);
 	const int32_t terr = (wx >= 0 && wy >= 0 && wx < g.world.xs && wy < g.world.ys) ? g.world.w(wx, wy).who : -1;
-	if (terr >= 0 && terr != whom && !is_ally(g, whom, terr)) return fail();
+	if (terr >= 0 && terr != whom && !is_ally(g, whom, terr)) {
+		order_feedback(g, u.who, 0x12084);
+		return fail();
+	}
 	Unit& c = captain_of(g, u);
 	unit_go_inside(g, c, ox, whom);
 	kill_current_order(g, c, false);  // Unit::kill_garrison_order
@@ -171,25 +228,143 @@ void unit_action_come_out(Game& g, Unit& u) {
 	unit_come_out(g, u, 0);
 }
 
-void object_eject_contents(Game& g, Object& ob) {
-	// Object::eject_contents (simplified): every captain inside comes out.
-	for (int guard = 0; ob.inside_down >= 0 && guard < 2000; guard++) {
-		Object* c = g.object(ob.inside_down_who, ob.inside_down);
-		if (!c || !c->is_unit) break;
-		Unit& u = captain_of(g, static_cast<Unit&>(*c));
-		const int32_t before = ob.inside_down;
-		unit_come_out(g, u, 0);
-		if (ob.inside_down == before) break;  // could not get out
+// ObjectData::can_carry(AIR): airbases and missile silos (HOLDS_AIR), aircraft carriers.
+bool carries_air(const Game& g, const Object& ob) {
+	if (ob.is_unit) return type_is(*ob.ptype, ptype::kCarrier, true);
+	(void)g;
+	return (static_cast<const Build&>(ob).build_masks & bmask::kHoldsAir) != 0;
+}
+
+void unit_die_uber(Game& g, Unit& u, int32_t dt) {
+	// A member first takes its captain's chain down (recursively), then its own followers, then itself.
+	if (u.o_up >= 0)
+		if (Unit* up = g.unit(u.who, u.o_up)) unit_die_uber(g, *up, dt);
+	for (int guard = 0; guard < 64 && u.o_down >= 0; guard++) {
+		Unit* d = g.unit(u.who, u.o_down);
+		if (!d || !d->alive()) break;
+		unit_die(g, *d, dt);
+	}
+	unit_die(g, u, dt);
+}
+
+void object_kill_contents(Game& g, Object& ob) {
+	if (ob.is_unit && !static_cast<Unit&>(ob).on_map()) return;
+	for (int guard = 0; guard < 4000 && ob.inside_down >= 0; guard++) {
+		Unit* u = g.unit(ob.inside_down_who, ob.inside_down);
+		if (!u) break;
+		unit_come_out(g, *u, 0);
+		unit_die_uber(g, *u, 0);
+	}
+}
+
+void build_process_ejection(Game& g, Build& b) {
+	if (b.inside_down < 0) {
+		b.build_masks &= ~bmask::kEjecting;
+		return;
+	}
+	// The first occupant's captain comes out (Unit::come_out(1): placed around the building).
+	if (Unit* u = g.unit(b.inside_down_who, b.inside_down)) {
+		Unit* c = u;
+		for (int guard = 0; c->o_up >= 0 && guard < 64; guard++) {
+			Unit* up = g.unit(c->who, c->o_up);
+			if (!up) break;
+			c = up;
+		}
+		const int32_t r = unit_come_out(g, *c, 1);
+		static const bool trace = std::getenv("RON_GARRISON_TRACE") != nullptr;
+		if (trace)
+			std::printf("  f%-5d EJECT %d:%d from %d:%d%s -> %d (at %d,%d)\n", g.frame, c->who, c->o, b.who, b.o,
+			            b.alive() ? "" : " (destroyed)", r, c->x, c->y);
+	}
+	if (!b.alive()) b.hold_frames++;  // a destroyed building keeps its slot until it is empty
+}
+
+void object_eject_contents(Game& g, Object& ob, int32_t kill, int32_t only_type, int32_t clear) {
+	if (ob.inside_down < 0) return;
+	// A building ejecting everyone does it one occupant per frame (Build::process_ejection), outside the editor.
+	if (only_type < 0 && !ob.is_unit && !g.editor && !carries_air(g, ob)) {
+		static_cast<Build&>(ob).build_masks |= bmask::kEjecting;
+		return;
+	}
+	// (prev_o, prev_who): the last occupant left inside; the next one is its inside_down (or ob's first).
+	int32_t prev_o = -1, prev_who = -1;
+	for (int guard = 0; guard < 4000; guard++) {
+		const Object* prev = prev_o >= 0 ? g.object(prev_who, prev_o) : &ob;
+		if (!prev || prev->inside_down < 0) break;
+		const int32_t co = prev->inside_down, cwho = prev->inside_down_who;
+		Object* cob = g.object(cwho, co);
+		if (!cob || !cob->is_unit) break;
+		Unit& c = static_cast<Unit&>(*cob);
+		bool cast_branch = !clear;
+		if (only_type >= 0 && !unit_is(g, c, only_type)) {
+			// Militia (0x42) come out with the citizens, unless their orders are cleared.
+			const bool citizens = only_type == ptype::kPeasants || only_type == ptype::kPeasantsKorean;
+			if (!(citizens && unit_is(g, c, ptype::kMilitia) && !clear)) {
+				prev_o = co;
+				prev_who = cwho;
+				continue;
+			}
+		}
+		if (cast_branch) {
+			// Back to work: the unit keeps its orders; militia cast the civilian spell (back to citizens).
+			if (get_action(c)) repath(g, c);
+			if (unit_is(g, c, ptype::kMilitia) && spell_is_castable(g, etype::kCivilianSpell, co, cwho, false))
+				add_cast_order(g, c, -1, -1, ob.x, ob.y, etype::kCivilianSpell, kQueueFirst, true);
+		} else {
+			c.unit_masks &= ~umask::kMultimove;
+			c.path.clear();
+			close_orders(g, c, false);
+			clear_partial_path(c);
+			update_action(g, c);
+		}
+		if (unit_come_out(g, c, 0) != 0) {
+			if (!kill) return;
+			unit_die(g, c, 0);
+			continue;
+		}
+		// Citizens (50..53) leaving a destroyed building (kill): with the militia line researched they arm (Unit::set_type
+		// to the current militia upgrade, orders cleared); otherwise they walk to the nearest friendly city of the
+		// region. Reached only in the editor (a building defers ejecting everyone).
+		const int32_t ct = c.ptype->type;
+		if (kill && !ob.is_unit && ct >= 0x32 && ct <= 0x35) {
+			const int32_t city = static_cast<Build&>(ob).city;
+			bool armed = false;
+			if (ct == 0x32 || ct == 0x33) {
+				const int32_t mil = tribe_can_type(g, cwho, ptype::kMilitia) ? ptype::kMilitia
+				                                                            : get_graft(g, cwho, ptype::kMilitia);
+				if (g.leaders[size_t(cwho)].has_tech_bit(mil)) {
+					unit_set_type(g, c, current_upgrade(g, cwho, mil), 0);
+					clear_orders(g, c);
+					armed = true;
+				}
+			}
+			if (!armed && city >= 0 && ob.who < 8 && size_t(city) < g.cities[size_t(ob.who)].size()) {
+				const int32_t to = objects_find_city(g, ob.x, ob.y, search::kFriendly, cwho, 0x200, filter::kNotMe,
+				                                     g.cities[size_t(ob.who)][size_t(city)].o, ob.who);
+				if (to >= 0 && cwho < 8 && size_t(to) < g.cities[size_t(cwho)].size()) {
+					const City& C = g.cities[size_t(cwho)][size_t(to)];
+					add_move_order(g, c, C.x, C.y, 4, false, kQueueNew, false, -1, -1);
+				}
+			}
+		}
+		if (!ob.is_unit && type_is(*ob.ptype, ptype::kAirbase))
+			add_strafe_order(g, c, -1, -1, kQueueNew, -1, -1, true, false);
+		// (A transport's unloading tail: transport_unload, transport.cpp.)
 	}
 }
 
 void group_action_eject_all(Game& g, Group& gr, int32_t back_to_work, int32_t who, int32_t eject_o, int32_t eject_who) {
-	(void)back_to_work;  // TODO: back_to_work re-gathers ejected workers
+	// TODO(scenarios): the ScenarioData::ignore_orders prelude.
 	if ((eject_who < 0 && who == gr.who) || who < 0) {
 		for (int32_t i = gr.num - 1; i >= 0; i--) {
 			Object* ob = g.object(gr.who, gr.list[size_t(i)]);
-			if (!ob || !ob->alive() || object_num_inside(g, *ob, true) <= 0) continue;
-			object_eject_contents(g, *ob);
+			if (!ob || !ob->alive() || object_num_inside(g, *ob, true) <= 0 || carries_air(g, *ob)) continue;
+			// Back to work: only the citizens (and militia) come out, keeping their gather orders.
+			object_eject_contents(g, *ob, 0, back_to_work ? ptype::kPeasants : -1, back_to_work ? 0 : 1);
+			// Empty transport barges (0x140) and transports (0x13e) are spent.
+			if (ob->is_unit && ob->alive() && (unit_is(g, static_cast<Unit&>(*ob), 320) || unit_is(g, static_cast<Unit&>(*ob), 318)) &&
+			    object_num_inside(g, *ob, false) == 0)
+				unit_die(g, static_cast<Unit&>(*ob), 0);
 		}
 	} else if (eject_o >= 0) {
 		// One container: its units of leader `who` come out.
@@ -209,7 +384,7 @@ void group_action_eject_all(Game& g, Group& gr, int32_t back_to_work, int32_t wh
 				w = c->inside_down_who;
 			}
 			if (!found) break;
-			unit_come_out(g, *found, 0);
+			if (unit_come_out(g, *found, 0) != 0) break;
 		}
 	}
 }

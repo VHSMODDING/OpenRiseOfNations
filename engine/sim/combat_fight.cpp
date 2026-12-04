@@ -1313,7 +1313,7 @@ void process_healing(Game& g, Unit& u) {
 	}
 	if (u.ptype->unit_flags2 & 0x40) return;  // UnitData::is_supply (UnitTypeData +0x2b8): supply wagons heal others
 	// Antipater (0x169) / Wellington (0x170) heal the units in their radius at antipater_heal_rate.
-	// TODO(combat-spec 7.2): supply wagons (Supplies::find_supply, supply_heal_rate) and the CTW hero.
+	// TODO(combat-spec 7.2): the CTW hero (semaphore byte2 & 2, conquest_game->hero_type) at unit_heal_rate[0].
 	if (every(RON_K(g, "antipater_heal_rate")) && (has_general(g, u, 0, 0x169) >= 0 || has_general(g, u, 0, 0x170) >= 0))
 		heal_tick(g, u, RON_K(g, "antipater_heal_rate"), true);
 	if (has_tribe_bonus(g, who, 0x12) && (u.unit_masks & umask::kBlowCover) == 0 && !unit_is_moving(u) && u.ptype->domain == 0) {
@@ -1331,6 +1331,17 @@ void process_healing(Game& g, Unit& u) {
 		if ((t < 0 || is_ally(g, who, t)) && has_general(g, u, 0, 0x163) >= 0) heal_tick(g, u, fr, true);
 		const bool skip = (u.unit_masks & 0x80) && !(u.unit_masks2 & umask2::kAttritionSafe);
 		if (!skip && has_general(g, u, 0, 0x165) >= 0) heal_tick(g, u, fr, true);
+	}
+	// Supply wagons (Supplies::find_supply) at supply_heal_rate, + french_supply_heal_rate with tribe bonus 10;
+	// Versailles (0x218) gives versailles_supply_heal_rate alone, or a quarter of the sum.
+	{
+		int32_t rate = RON_K(g, "supply_heal_rate");
+		if (has_tribe_bonus(g, who, 10)) rate += RON_K(g, "french_supply_heal_rate");
+		if (has_wonder(g, who, 0x218)) {
+			const int32_t v = RON_K(g, "versailles_supply_heal_rate");
+			if (v != 0) rate = rate == 0 ? v : (v + rate) / 4;
+		}
+		if (every(rate) && find_supply(g, u.x, u.y, who) >= 0) heal_tick(g, u, rate, true);
 	}
 	// Civilians (workers, caravans, merchants, fishermen) in allied territory or at sea.
 	const int32_t civ = RON_K(g, "civilian_heal_rate");

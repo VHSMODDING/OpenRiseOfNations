@@ -1,0 +1,3 @@
+re/decomp/garrison3
+SpellType::cast_civilian
+SpellType::cast_militia

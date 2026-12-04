@@ -8,6 +8,7 @@
 #include "sim/ai.hpp"
 #include "sim/capture.hpp"
 #include "sim/combat.hpp"
+#include "sim/heroes.hpp"
 #include "sim/fog.hpp"
 #include "sim/production_internal.hpp"
 #include "sim/territory.hpp"
@@ -568,7 +569,14 @@ void city_assimilate(Game& g, int32_t who, int32_t c) {
 			build_new_library(g, *b);
 			b->flags |= objflag::kActive;
 		}
-		// TODO(gov heroes): an active SENATE respawns the government hero as in Build::activate.
+		// An active SENATE trains the government hero as in Build::activate.
+		if ((b->flags & objflag::kActive) && type_is(*b->ptype, ptype::kSenate)) {
+			const Leader& l = LD(g, who);
+			if (l.gov_hero_frame >= 0 && find_gov_hero(g, b->x, b->y, who) < 0 && l.gov_hero_frame <= g.frame) {
+				const int32_t h = get_gov_hero(g, who);
+				if (h >= 0) build_train(g, *b, h);
+			}
+		}
 	}
 }
 

@@ -1,0 +1,5 @@
+re/decomp/heroes5
+Build::process
+Build::activate
+Build::finished
+City::assimilate

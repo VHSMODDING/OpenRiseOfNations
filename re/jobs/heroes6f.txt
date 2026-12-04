@@ -1,0 +1,3 @@
+re/decomp/heroes6/disasm.txt
+ScenarioFuncSet::plunder_enable
+ScenarioFuncSet::get_plunder_scale

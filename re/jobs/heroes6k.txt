@@ -1,0 +1,2 @@
+re/decomp/heroes6
+BuildTypeData::is_fort

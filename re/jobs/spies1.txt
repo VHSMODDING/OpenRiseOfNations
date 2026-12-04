@@ -1,0 +1,6 @@
+re/decomp/spies
+ObjectData::is_infiltrated
+ObjectData::is_active_build
+LeaderData::get_spy_upgrade
+UnitData::is_seen
+BuildData::is_seen

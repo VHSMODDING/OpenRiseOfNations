@@ -6,6 +6,7 @@
 #include "sim/attrition.hpp"
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
+#include "sim/garrison.hpp"
 #include "sim/game.hpp"
 #include "sim/heroes.hpp"
 #include "sim/spells.hpp"
@@ -437,6 +438,8 @@ void unit_init(Game& g, Unit& u, int32_t who, int32_t type, int32_t o, int32_t x
 		g.leaders[size_t(who)].active++;
 	}
 	if (u.ptype->unit_flags2 & 8) g.leaders[size_t(who)].caras++;
+	// Supplies::init_supply for supply wagons (UnitData::is_supply, unit_flags2 0x40).
+	if (who < 8 && (u.ptype->unit_flags2 & 0x40)) u.supply = int16_t(supplies_init(g, who, o));
 	// Heroes::init_hero for heroes (unit_flags2 0x20; a government hero stamps gov_hero_frame), else
 	// Caravans::init_caravan for land caravans (economy-spec 6.1). TODO(supplies / specials).
 	if (who < 8 && (u.ptype->unit_flags2 & 0x20)) {
@@ -613,6 +616,8 @@ void objects_process_all(Game& g) {
 				build_process(g, *b);
 				if (b->alive() && (b->build_masks & bmask::kHoldsAir)) do_launch(g, *b);  // Build::process
 			} else if (b->hold_frames) {
+				// A destroyed building still ejecting its occupants (Build::process_ejection holds the slot).
+				if (b->build_masks & bmask::kEjecting) build_process_ejection(g, *b);
 				b->hold_frames--;
 			}
 		}

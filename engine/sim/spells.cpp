@@ -18,6 +18,11 @@
 #include "sim/production.hpp"
 #include "sim/rules.hpp"
 #include "sim/attrition.hpp"
+#include "sim/capture.hpp"
+#include "sim/combat_internal.hpp"
+#include "sim/economy.hpp"
+#include "sim/guard.hpp"
+#include "sim/placement.hpp"
 #include "sim/movement.hpp"
 #include "sim/search.hpp"
 #include "sim/trig.hpp"
@@ -274,6 +279,122 @@ int32_t unit_packer_stance(const Unit& u) {
 	return unit_stance_type(*u.ptype) == kStancePacker ? u.stance : 1;  // PACKER_NEVER
 }
 
+// ---------------------------------------------------------------- targets (spies, commandos)
+
+namespace {
+
+using combat_detail::has_objmask;
+using combat_detail::is_worker_type;
+// Game::teams_locked (costs.cpp): locked unless team_style 0, 8 or 11.
+bool teams_locked(const Game& g) { return g.info.team_style != 0 && g.info.team_style != 8 && g.info.team_style != 11; }
+
+// LeaderData::get_spy_upgrade @6e1090: SPIES_UPGRADE_1..3 (776..778) held.
+int32_t spy_upgrade(const Game& g, int32_t who) {
+	int32_t n = 0;
+	for (int32_t t = 776; t <= 778; t++) n += has_preq(g, who, t) ? 1 : 0;
+	return n;
+}
+// ObjectData::is_infiltrated @653750: a spy of `p` (p < 0: anyone but the owner) is planted in the object.
+bool is_infiltrated(const Object& ob, int32_t p) {
+	if (p == ob.who || ob.infiltrated == 0) return false;
+	return p < 0 || (int32_t(ob.infiltrated) & (1 << p)) != 0;
+}
+bool obj_unit(const Object& ob) { return ob.is_unit; }  // vslot 0x18 (0x1c / 0x20: a building, walls included)
+bool is_merchant_obj(const Object& ob) { return ob.is_unit && unit_is_merchant(static_cast<const Unit&>(ob)); }
+bool is_caravan_obj(const Object& ob) { return ob.is_unit && (ob.ptype->unit_flags2 & 8); }
+bool is_supply_obj(const Object& ob) { return ob.is_unit && (ob.ptype->unit_flags2 & 0x40); }
+bool is_hero_obj(const Object& ob) { return ob.is_unit && (ob.ptype->unit_flags2 & 0x20); }
+bool is_gov_hero_obj(const Object& ob) { return ob.is_unit && (ob.ptype->unit_flags & 0x4000000); }
+int32_t obj_attack(const Object& ob) { return ob.ptype->attack; }  // vslot 0x120 tested against 0 only
+bool obj_is(const Game& g, const Object& ob, int32_t t) { return ob.is_unit ? unit_is(g, static_cast<const Unit&>(ob), t) : type_is(*ob.ptype, t); }
+
+}  // namespace
+
+int32_t spell_get_range(const Game& g, int32_t t, int32_t who, int32_t ox, int32_t whom) {
+	int32_t r = T(g, t).spell_range;
+	if (r == 0) return 0;
+	const Object* tg = (ox >= 0 && whom >= 0) ? g.object(whom, ox) : nullptr;
+	if (t == spell::kBribe || t == spell::kCounterintel) {
+		r += spy_upgrade(g, who) * konst(g, "spy_bribe_upgrade_range") * 0xc0;
+		if (has_wonder(g, who, 0x211)) r += konst(g, "terra_cotta_range") * 0xc0;
+		// Siege, supply wagons and buildings are bribed / checked from point blank.
+		if (tg && (type_is_siege(*tg->ptype) || is_supply_obj(*tg) || !obj_unit(*tg))) r = 0xc0;
+	}
+	if (t == spell::kInformer) {
+		r += spy_upgrade(g, who) * konst(g, "spy_informer_upgrade_range") * 0xc0;
+		if (tg && !obj_unit(*tg)) r = (r + 1) / 2;
+	}
+	if (t == spell::kSniper && tg && obj_unit(*tg) && has_objmask(*tg, 0x200000)) r = 0xc0;
+	return r;
+}
+
+bool spell_is_valid_target(const Game& g, int32_t t, int32_t who, int32_t ox, int32_t whom, int32_t* why) {
+	if (why) *why = 0;
+	const uint32_t f = T(g, t).spell_flags;
+	if ((f & 0xe) == 0 || (f & 8)) return true;
+	const Object* tg = (ox >= 0 && whom >= 0) ? g.object(whom, ox) : nullptr;
+	if (!tg) return false;
+	auto no = [&](int32_t w) {
+		if (why) *why = w;
+		return false;
+	};
+	if (obj_unit(*tg) && !(f & 2) && t == spell::kSabotage && !has_objmask(*tg, 0x200000)) return no(1);
+	if (!obj_unit(*tg) && !(f & 4)) return no(2);
+	if (who == whom) {
+		if (!(f & 0x10)) return no(3);
+	} else if (is_enemy(g, who, whom)) {
+		if (!(f & 0x20)) return no(6);
+	} else if (is_ally(g, who, whom)) {
+		if (!(f & 0x80)) return no(4);
+	} else if (is_peace(g, who, whom) && !(f & 0x400)) {
+		return no(5);
+	}
+	if (why) *why = 8;
+	if (obj_unit(*tg)) {
+		if ((f & 0x100) && !has_objmask(*tg, 0x200000)) return false;
+		if ((f & 0x200) && has_objmask(*tg, 0x200000)) return false;
+	}
+	if (t == spell::kPilfer && (!(tg->alive() && (tg->flags & objflag::kActive)) || !(tg->flags & objflag::kCity)))
+		return false;
+	if (t == spell::kInformer && is_infiltrated(*tg, who)) return false;
+	if (t == spell::kBribe) {
+		if (has_general(g, *tg, 0, 0x165) >= 0) return false;  // THECEO nearby: no bribes
+		if (is_gov_hero_obj(*tg) || whom == who) return false;
+		if (!is_ally(g, who, whom)) {
+			if (!is_enemy(g, who, whom)) return false;
+			if (obj_unit(*tg)) {
+				if (obj_is(g, *tg, 0x3a)) return false;  // spies
+				if (obj_attack(*tg) == 0 && !is_hero_obj(*tg)) return false;
+				if (is_caravan_obj(*tg) || is_worker_type(tg->type) || is_supply_obj(*tg) || is_merchant_obj(*tg)) return false;
+				if (tg->ptype->domain != 0) return false;
+			} else {
+				// A building: only on the caster's own territory.
+				const int32_t wx = wcoord_of(tg->x), wy = wcoord_of(tg->y);
+				if (!g.world.in_w(wx, wy) || g.world.w(wx, wy).who != who) return false;
+			}
+		} else if (!teams_locked(g) || (g.leaders[size_t(whom)].flags & leaderflag::kActive)) {
+			return false;  // an ally's things: only a departed ally's, with locked teams
+		}
+	}
+	if (t == spell::kSniper) {
+		if (has_general(g, *tg, 0, 0x165) >= 0 || is_gov_hero_obj(*tg) || tg->ptype->domain != 0) return false;
+		if (obj_attack(*tg) == 0 && !is_hero_obj(*tg) && !is_supply_obj(*tg) && !obj_is(g, *tg, 0x45)) return false;
+		if (is_caravan_obj(*tg) || is_worker_type(tg->type) || is_merchant_obj(*tg)) return false;
+	}
+	if (t != spell::kCounterintel) {
+		if (why) *why = 0;
+		return true;
+	}
+	// Counterintelligence: a seen target; own: infiltrated by anyone; ally: infiltrated, not by us; enemy: a spy.
+	if (!obj_is_seen(g, *tg, who, 0)) return false;
+	bool ok = false;
+	if (whom == who) ok = is_infiltrated(*tg, -1);
+	else if (is_ally(g, who, whom)) ok = is_infiltrated(*tg, -1) && !is_infiltrated(*tg, who);
+	else if (is_enemy(g, who, whom)) ok = obj_is(g, *tg, 0x3a);
+	if (ok && why) *why = 0;
+	return ok;
+}
+
 int32_t spell_job_time(const Game& g, int32_t t, int32_t o, int32_t who) {
 	int32_t jt = int32_t(T(g, t).job_time);
 	if (t == spell::kEntrench && who >= 0) {
@@ -289,7 +410,11 @@ int32_t spell_job_time(const Game& g, int32_t t, int32_t o, int32_t who) {
 		if (u && u->alive() && (u->ptype->unit_flags2 & 4) && has_general(g, *u, 0, 0x167) >= 0)
 			jt = (konst(g, "napoleon_pack") * jt) / 100;
 	}
-	// TODO(spies): sabotage times.
+	if ((t == spell::kSniper || t == spell::kSabotage) && who >= 0) {
+		if (has_tribe_bonus(g, who, 9)) jt /= 2;
+		const Unit* u = o >= 0 ? g.unit(who, o) : nullptr;
+		if (u && u->alive() && unit_is(g, *u, 0x177, true)) jt = 10;
+	}
 	return jt;
 }
 
@@ -321,6 +446,98 @@ Order* add_cast_order(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t x, int
 	return add_order(g, u, o, q);
 }
 
+// Unit::do_cast @5ebfe0, the targeted branch: follow the target (its captain, the object holding it), check it, walk
+// into range (find_nearby_spot + a QUEUE_FIRST move), face it and reveal the caster to its owner, then cast after
+// get_job_time frames. Presentation (sounds, the target owner's notice, feedback lines) is left out.
+int32_t do_cast_targeted(Game& g, Unit& u, Order& o, int32_t st) {
+	const Type& S = T(g, st);
+	const uint32_t f = S.spell_flags;
+	int32_t ox = o.ox, whom = o.whom;
+	auto stop = [&]() {
+		kill_current_order(g, u, false);
+		return 0;
+	};
+	const Object* tg = (ox >= 0 && whom >= 0) ? g.object(whom, ox) : nullptr;
+	if (tg && !tg->alive()) {  // a dead follower: its captain
+		ox = obj_captain(g, *tg);
+		tg = ox >= 0 ? g.object(whom, ox) : nullptr;
+		o.ox = ox;
+		if (tg) o.uid = tg->uid;
+	}
+	if (tg && tg->is_unit && !static_cast<const Unit*>(tg)->on_map()) {  // inside something: the outermost holder
+		const Unit* tu = static_cast<const Unit*>(tg);
+		ox = tu->inside_up, whom = tu->inside_up_who;
+		tg = (ox >= 0 && whom >= 0) ? g.object(whom, ox) : nullptr;
+		if (!tg) return stop();
+		o.ox = ox, o.whom = whom, o.uid = tg->uid;
+	}
+	if (!spell_is_valid_target(g, st, u.who, ox, whom)) return stop();
+	if (st == spell::kBribe && unit_is(g, u, 0x161, true)) {
+		// The government hero 0x161 bribes only what stands on allied territory ("must be in your territory").
+		const int32_t wx = wcoord_of(tg->x), wy = wcoord_of(tg->y);
+		const int32_t ow = g.world.in_w(wx, wy) ? g.world.w(wx, wy).who : -1;
+		if (ow < 0 || !is_ally(g, u.who, ow)) {
+			order_feedback(g, u.who, 0x11fe4);
+			return stop();
+		}
+	}
+	u.spell_o = int16_t(ox);
+	u.spell_who = int8_t(whom);
+	u.spell_uid = tg ? tg->uid : uint16_t(0xffff);
+	int32_t tx, ty, slack = 0;
+	if (!(f & 8)) {
+		if (!tg || !tg->alive()) return stop();
+		tx = tg->x, ty = tg->y;
+		slack = tg->is_unit ? tg->ptype->big_radius : (tg->ptype->x_size + tg->ptype->y_size) * 0x30;
+	} else {
+		tx = o.x, ty = o.y;
+	}
+	const int32_t r = spell_get_range(g, st, u.who, ox, whom);
+	if (r != 0 && vector_dist(u.x - tx, u.y - ty) > r + slack) {
+		int32_t sx = tx, sy = ty;
+		if (find_nearby_spot(g, *u.ptype, tx, ty, &sx, &sy, slack - 0xc0 + r, slack - 0x30 + r, 0,
+		                     find_angle(u.x - tx, u.y - ty), kFilterNotMe, u.o, u.who, 0, 0, -1, 0, -1) != 0)
+			return 0;
+		if (vector_dist(sx - tx, sy - ty) > r + slack) return 0;  // the spot found is still out of range
+		add_move_order(g, u, sx, sy, 1, false, kQueueFirst, false, -1, -1);
+		return 0;
+	}
+	if (whom != u.who && ox >= 0 && tg) {
+		// Face the target; its owner sees the caster (Unit +0x40), like an attacker.
+		if (!obj_is_seen(g, *tg, u.who, 0)) return stop();
+		u.flags |= objflag::kAttacking;
+		if (whom >= 0 && whom < 8 && !(u.visible & (1 << whom))) {
+			u.visible = int8_t(u.visible | (1 << whom));
+			if (!is_seen(g, floor_div3(u.x >> 7), floor_div3(u.y >> 7), whom)) object_update_local_seen(g, u);
+		}
+		unit_set_angle(g, u, find_angle(tx - u.x, ty - u.y), true);
+	}
+	if (u.spell_time == 0) {
+		// The animation: spies and commandos ATTACK3 (bribe / sniper), ATTACKWALK (informer / sabotage), else ATTACK2
+		// on a scout and ATTACK1; other casters ATTACK1 (decompile of the 0x3a / 0x45 tests; presentation only).
+		const bool agent = unit_is(g, u, 0x3a) || unit_is(g, u, 0x49);  // SPY / COMMANDO
+		int32_t anim = kCharAttack1, p3 = 1;
+		if (agent) {
+			p3 = 0;
+			if (st == spell::kBribe || st == spell::kSniper) anim = kCharAttack3;
+			else if (st == spell::kInformer || st == spell::kSabotage) anim = kCharAttackWalk;
+			else if (tg && obj_is(g, *tg, 0x45)) anim = kCharAttack2;
+		}
+		unit_set_anim(g, u, anim, 0, p3);
+	}
+	u.unit_masks |= umask::kCasting;  // (the target owner's notice is given once)
+	if (unit_is_cloaked(u) && !(f & 0x800) && st != spell::kSniper) u.unit_masks |= 0x11000;
+	if (st == spell::kBribe) u.unit_masks2 |= 0x60;
+	u.spell_time++;
+	if (u.spell_time < spell_job_time(g, st, u.o, u.who)) return 0;
+	if (unit_is_cloaked(u) && !(f & 0x800)) u.unit_masks |= 0x11000;
+	u.spell_time = 0;
+	if (!(f & 8)) spell_cast(g, st, u.o, u.who, ox, whom);
+	else spell_cast(g, st, u.o, u.who, tx, ty);
+	o.paid = 0;
+	return stop();
+}
+
 int32_t do_cast(Game& g, Unit& u, Order& o) {
 	const int32_t t = o.spell;
 	if (t < 0) {
@@ -335,11 +552,7 @@ int32_t do_cast(Game& g, Unit& u, Order& o) {
 		}
 		o.paid = 1;
 	}
-	if (st != 0x296 && (T(g, st).spell_flags & spell::kTargetMask) != 0) {
-		// TODO(spells): targeted casts (move into get_range, is_valid_target, face the target).
-		kill_current_order(g, u, false);
-		return 0;
-	}
+	if (st != 0x296 && (T(g, st).spell_flags & spell::kTargetMask) != 0) return do_cast_targeted(g, u, o, st);
 	if (u.spell_time == 0 && t == kSpellTransport && !transport_can_start(g, u)) {
 		kill_current_order(g, u, false);  // no barge spot near the unit
 		return 0;
@@ -384,12 +597,161 @@ int32_t do_cast(Game& g, Unit& u, Order& o) {
 	return 0;
 }
 
+// ---------------------------------------------------------------- spy and commando casts
+
+namespace {
+
+using combat_detail::has_objmask;
+
+// SpellType::unpay_cast_costs @676ff0: the casting cost back, and the mana (mana_burn -= min(mana_burn, mana)).
+void unpay_cast_costs(Game& g, int32_t t, int32_t o, int32_t who) {
+	refund_cast(g, t, who);
+	if (Unit* u = g.unit(who, o)) u->mana_burn = int16_t(u->mana_burn - std::min<int32_t>(u->mana_burn, T(g, t).mana));
+}
+
+// The kill credit of cast_counterintel / cast_sabotage on a lone, real captain: units_killed, score_combat += kv / 5.
+void credit_kill(Game& g, int32_t who, const Object& tg) {
+	if (!tg.is_unit) return;
+	const Unit& tu = static_cast<const Unit&>(tg);
+	if (tu.o_up >= 0 || unit_curr_uber_size(g, tu) != 1 || (tu.unit_masks & umask::kDecoy)) return;
+	Leader& L = g.leaders[size_t(who)];
+	L.units_killed++;
+	L.score_combat += get_kill_value(g, tg.type, tg.who) / 5;
+}
+
+// SpellType::cast_counterintel @673740: on an enemy spy, kill it (die 2); on an own or allied object, every planted
+// spy is removed (infiltrated = 0).
+void cast_counterintel(Game& g, int32_t who, int32_t ox, int32_t whom) {
+	Object* tg = g.object(whom, ox);
+	if (!tg) return;
+	if (tg->is_unit && static_cast<Unit*>(tg)->o_up >= 0) {
+		ox = obj_captain(g, *tg);
+		tg = g.object(whom, ox);
+		if (!tg) return;
+	}
+	if (whom != who && !is_ally(g, who, whom)) {
+		credit_kill(g, who, *tg);
+		object_die(g, *tg, 2, -1, 0.0f);
+		return;
+	}
+	tg->infiltrated = 0;  // (the infiltrators are told: presentation)
+}
+
+// SpellType::cast_double_agent @673a80 (INFORMER): the target is infiltrated by `who` and re-stamps its sight.
+void cast_informer(Game& g, int32_t who, int32_t ox, int32_t whom) {
+	Object* tg = g.object(whom, ox);
+	if (!tg) return;
+	if (tg->is_unit && static_cast<Unit*>(tg)->o_up >= 0) {
+		ox = obj_captain(g, *tg);
+		tg = g.object(whom, ox);
+		if (!tg) return;
+	}
+	tg->infiltrated = int8_t(tg->infiltrated | (1 << who));
+	object_update_seen(g, *tg, false);
+}
+
+// SpellType::cast_sabotage @6720e0 (SABOTAGE and SNIPER): a building loses half its hit points left, at least
+// commando_min_damage (special forces 0x4b special_min_damage, elite 0x4d elite_min_damage), quietly with death 3; a
+// unit dies (die 3 with obj mask 0x200000, else the sniper's die 2). A dead target refunds the cast.
+void cast_sabotage(Game& g, int32_t t, int32_t o, int32_t who, int32_t ox, int32_t whom) {
+	Object* tg = g.object(whom, ox);
+	if (!tg || !tg->alive()) {
+		unpay_cast_costs(g, t, o, who);
+		return;
+	}
+	const int32_t ttype = tg->type;
+	if (!tg->is_unit) {
+		int32_t dmg = obj_hits_left(g, *tg) / 2;
+		const Unit* c = g.unit(who, o);
+		const char* k = "commando_min_damage";
+		if (c && unit_is(g, *c, 0x4d, true)) k = "elite_min_damage";
+		else if (c && unit_is(g, *c, 0x4b, true)) k = "special_min_damage";
+		dmg = std::max(dmg, konst(g, k));
+		if (take_damage(g, *tg, dmg, 0, 3, -1, true, 0x55555555u, -1, -1, false) != 0) {
+			Leader& L = g.leaders[size_t(who)];
+			L.buildings_razed++;
+			L.score_combat += get_kill_value(g, ttype, whom) / 5;
+		}
+		return;
+	}
+	const Unit& tu = static_cast<const Unit&>(*tg);
+	if (tu.o_up < 0 && unit_curr_uber_size(g, tu) == 1 && !(tu.unit_masks & umask::kDecoy)) {
+		g.leaders[size_t(whom)].deaths_current_frame++;
+		g.leaders[size_t(who)].kills_current_frame++;
+		credit_kill(g, who, *tg);
+	}
+	object_die(g, *tg, has_objmask(*tg, 0x200000) ? 3 : 2, -1, 0.0f);
+}
+
+// SpellType::cast_bribe @672d00. Own targets refund. Allied targets (and units covered by THECEO 0x165) refund unless
+// the ally has left with locked teams. A unit changes sides (Unit::swap_team; bribes counted); a city is captured
+// (Cities::capture_city) when it belongs to such an ally; another building must stand on the caster's territory and
+// is copied to the caster (Build::swap_team), the original closed, then activated (or, unfinished, re-masked).
+void cast_bribe(Game& g, int32_t t, int32_t o, int32_t who, int32_t ox, int32_t whom) {
+	Object* tg = g.object(whom, ox);
+	if (!tg || whom == who) {
+		unpay_cast_costs(g, t, o, who);
+		return;
+	}
+	const bool departed_ally = is_ally(g, who, whom) && teams_locked(g) && !(g.leaders[size_t(whom)].flags & leaderflag::kActive);
+	if ((is_ally(g, who, whom) && !departed_ally) || (tg->is_unit && has_general(g, *tg, 0, 0x165) >= 0)) {
+		unpay_cast_costs(g, t, o, who);
+		return;
+	}
+	if (tg->is_unit) {
+		g.leaders[size_t(who)].bribes++;
+		unit_swap_team(g, *static_cast<Unit*>(tg), who);
+		return;
+	}
+	Build& b = *static_cast<Build*>(tg);
+	if (b.flags & objflag::kCity) {
+		if (!departed_ally || b.city < 0) {
+			unpay_cast_costs(g, t, o, who);
+			order_feedback(g, who, 0x10a68);
+			return;
+		}
+		cities_capture_city(g, who, b.city, whom);
+		return;
+	}
+	const int32_t wx = wcoord_of(b.x), wy = wcoord_of(b.y);
+	if (!g.world.in_w(wx, wy) || g.world.w(wx, wy).who != who) {
+		unpay_cast_costs(g, t, o, who);
+		order_feedback(g, who, 0x10a18);
+		return;
+	}
+	if (!is_enemy(g, who, whom) && !departed_ally) {
+		unpay_cast_costs(g, t, o, who);
+		order_feedback(g, who, 0x10a2c);
+		return;
+	}
+	const bool active = (b.flags & objflag::kActive) != 0;
+	const int32_t n = build_swap_team(g, b, who);
+	build_close(g, b, 0);
+	if (n < 0) return;
+	Build& nb = *g.build(who, n);
+	if (!active) {
+		// (patch > 3) an unfinished site: mask_me(REGEN_FORCE) and mark_behind_tiles(1).
+		wall_mask_me(g, nb, true, Regen::Force);
+		mark_behind_tiles(g.world, *nb.ptype, nb.x, nb.y, true);
+		return;
+	}
+	build_activate_full(g, nb, false, true, false);
+	wall_mask_me(g, nb, true, Regen::Total);
+}
+
+}  // namespace
+
 void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y) {
-	(void)x, (void)y;
 	if (spell_is_castable(g, t, o, who, true) != 3) return;
 	Unit* u = g.unit(who, o);
 	if (!u) return;
 	switch (t) {
+	case spell::kBribe: cast_bribe(g, t, o, who, x, y); return;
+	case spell::kCounterintel:
+		if (spell_is_valid_target(g, t, who, x, y)) cast_counterintel(g, who, x, y);
+		return;
+	case spell::kInformer: cast_informer(g, who, x, y); return;
+	case spell::kSabotage: case spell::kSniper: cast_sabotage(g, t, o, who, x, y); return;
 	case spell::kAmbush: cast_ambush(g, t, *u); return;
 	case spell::kMarch: cast_march(g, t, *u); return;
 	case spell::kSupplies: u->mana_burn = 0; return;  // SpellType::cast_supplies @6714c0
@@ -407,12 +769,26 @@ void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y
 		unit_set_new_location(g, *u, u->x, u->y, true, true);
 		return;
 	}
+	case 659: cast_civilian(g, o, who); return;  // etype::kCivilianSpell
 	default:
-		// TODO(spells): bribe, pilfer, counterintel, assimilate, decoy, entrench, double agent, sabotage, paradrop,
-		// research project, depopulate, move capital, gates, civilian, to arms, immortals,
+		// TODO(spells): pilfer (disabled in the shipped rules), assimilate, paradrop,
+		// research project, depopulate, move capital, gates, to arms, immortals,
 		// air defence, disband.
 		return;
 	}
+}
+
+// SpellType::cast_civilian @6704a0: a militia turns back into the citizen it was armed from (rare: its former type,
+// the tribe's citizen when unknown), keeping its damage ratio; formation 9.
+void cast_civilian(Game& g, int32_t o, int32_t who) {
+	Unit* u = g.unit(who, o);
+	if (!u) return;
+	const int32_t h0 = u->myhits, d0 = u->damage;
+	if (u->rare == 0) u->rare = tribe_can_type(g, who, ptype::kPeasants) ? ptype::kPeasants : get_graft(g, who, ptype::kPeasants);
+	unit_set_type(g, *u, current_upgrade(g, who, u->rare), 0);
+	const int32_t v = u->myhits * ((d0 << 8) / std::max(1, h0));
+	u->damage = (v + ((v >> 31) & 0xff)) >> 8;
+	u->form = 9;
 }
 
 // Group::action_spell @6fe1a0, the self-targeted path: pick the casters, check mana and costs, add CAST_SPELL.
@@ -444,11 +820,19 @@ void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom,
 		const int32_t have = std::min(unit_mana(g, *u), pending + unit_mana_left(g, *u));
 		if (st.mana != 0 && have < st.mana) continue;  // (no mana feedback)
 		if (can_pay_cast(g, t, who) == 0) continue;
-		// TODO(spells): SpellTypeData::is_valid_target for targeted spells (self spells accept no target).
-		if ((st.spell_flags & spell::kTargetMask) != 0) continue;
+		if (!spell_is_valid_target(g, t, who, ox, whom)) continue;  // (feedback counters: presentation)
 		if (unit_is_casting(*u, t)) continue;
 		// (UnitData::is_busy: pack / unpack casts and building entry are not simulated: never busy.)
-		u->spell_time = 0;
+		// A new target restarts the cast; the target is remembered with its uid (Unit +0xa2 / +0xa8 / +0xa6).
+		if (ox != u->spell_o || whom != u->spell_who) {
+			u->spell_time = 0;
+			u->spell_o = int16_t(ox);
+			u->spell_who = int8_t(whom);
+			if (ox >= 0) {
+				const Object* tg = g.object(whom, ox);
+				u->spell_uid = tg ? tg->uid : uint16_t(0xffff);
+			}
+		}
 		QueuePos q = kQueueNew;
 		if (st.spell_flags & spell::kNoCancel) {
 			while (!u->orders.empty() && u->orders.front().type == kCastSpell) kill_current_order(g, *u, false);
