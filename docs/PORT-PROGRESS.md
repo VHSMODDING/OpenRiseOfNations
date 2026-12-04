@@ -178,15 +178,48 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Leurres (cast_create_decoy, durée decoy_time, attrition en vue ennemie), STOP_SPELL (opcode 29), auras d'armure
   (UnitData::armor), d'attaque (UnitData::attack) et de soins (Antipater / Wellington, héros de gouvernement), IA :
   branche héros de think_spellcaster + Army::use_generals (2026-12-02).
-- Reste : sorts ciblés (espions), aura de LOS (Ptolémée, PDG), soins des chariots de ravitaillement, héros de
-  gouvernement (apparition / réapparition), branches espions / spéciales de l'IA, bouton STOP_SPELL dans l'interface.
+- Aura de LOS (Ptolémée, PDG) : déjà portée dans `object_los` (fog.cpp). Vitesse de siège ×2 près de 0x162 et
+  repli de l'infanterie moderne seulement sans général en marche forcée (movement.cpp) faits le 2026-12-04.
+- Chariots de ravitaillement (2026-12-04) : liste `Supplies` (`supplies_init` / `close` / `find_supply` /
+  `supply_radius`, sim/heroes.*) tenue par Unit::init, Unit::close et Unit::set_type ; branchée sur l'attrition
+  (`process_supply` : chariot, ou Darius / Koutouzov / 0x16e), les soins (supply_heal_rate, + français, Versailles) et
+  `in_supply` (cadence de tir du siège). SUPPLY_HEAL_RATE vaut 0 dans les règles livrées : seuls les Français et
+  Versailles soignent par les chariots, comme l'original.
+- Héros de gouvernement (2026-12-04) : FILTER_GOV_HERO (23) dans valid_filter, `find_gov_hero` ; apparition à
+  l'achèvement du Sénat (Build::activate), conversion du héros vivant ou formation quand le Sénat finit un
+  gouvernement (Build::finished), Sénat d'une ville assimilée, minuteur de réapparition gov_hero_respawn × 15 à la
+  mort (Unit::close) ; drapeau de l'espion du Kremlin à sa mort.
+- Bouton de sort grisé quand tous les lanceurs sont occupés ou lancent déjà ce sort (indicateur d'Options::add) ;
+  l'arrêt passe par la touche QUEUE (STOP_SPELL), comme l'original, qui n'a pas de bouton dédié.
+- Sorts ciblés (2026-12-04, `heroes-spec.md` 4) : corruption, contre-espionnage, agent double, sabotage, tireur
+  d'élite (get_range, is_valid_target @6763c0, do_cast ciblé avec approche, révélation et durée, casts et
+  remboursements). Ciblage dans l'interface (Options::do_spell / target_spell : mode de visée, curseurs par sort,
+  clic sur la cible). IA : branches espion et unité spéciale de think_spellcaster, Army::use_spies / use_scouts,
+  FILTER_SPELL_TARGET (20) et ObjectsData::find (`objects_find`).
+- Pillage (2026-12-04, `sim/plunder.*`) : Unit::plunder @605b00 (bonus aztèque de massacre, THEDESPOT /
+  SPITAMÉNÈS, généraux / caravanes / chariots, remboursement inca), Build::plunder @623660 (valeur et bien du type,
+  part construite d'un chantier, part du despote, vol russe, mines allemandes, Tikal), appelés comme l'original par
+  Object::take_damage, Object::do_damage, Object::disband (marque aztèque 0x4000) et la démolition (cast_disband) ;
+  ScenarioData::plunder et l'échelle de pillage par leader (+0x914) avec les builtins plunder_enable / _disable,
+  set / get_plunder_scale. Messages 26 / 27 (« Pillage : +N ... », sons CARAVAN / BUILDING_PLUNDERED).
+- THECITIZEN (0x164) : les villes ennemies dans son rayon s'assimilent plus vite (Build::process @61ff27 :
+  minuteur d'assimilation reculé de thecitizen_assimilation_speed - 1 par image). Le sort Assimilate (cast_assimilate
+  @671820) et le vol (PILFER, cast_pilfer @673e80) n'ont aucun lanceur dans les règles livrées (FROM None, aucune
+  exception dans is_castable) : non portés, comme inutilisables dans l'original.
+- BuildData::attack @62e610 : tours, forts et villes + general_building_attack avec un général dedans, Obsidienne,
+  + antipater_garrison_attack_bonus avec Antipater en garnison.
+- Reste : héros CtW (avec le mode Conquête du monde, non porté) ; type exact des cibles d'agent double pour l'IA
+  (slots +0x4c / +0x178, sans effet : aucune branche IA ne le lance).
 
 ## Simplifications connues (TODO)
-- Garnisons : placement à la sortie, retour au travail, avions sur aérodromes / porte-avions, ville (assimilation).
-- Alertes d'attaque : branche héros CtW (2683) et `Armies::emergency` (local_30) de `do_damage` absentes ; éclaireur
+- Garnisons : avions des aérodromes / porte-avions (ordres de mitraillage, can_carry), insertion QUEUE_FIRST
+  d'action_garrison, emballage du siège avant d'entrer, comptes de l'université à la sortie des érudits. (Faits le
+  2026-12-04 : branche capture, bâtiments détruits / capturés, kill_contents, compteurs +0xa28.., ville et autre
+  bâtiment de la ville dans do_garrison ; la fin de transport était déjà dans transport_unload.)
+- Alertes d'attaque : branche héros CtW (2683) et `Armies::emergency` (local_30) de `do_damage` absentes (l'alerte IA
+  de ville sur coup reçu par un bâtiment de collecte ou la ville est faite, 2026-12-04) ; éclaireur
   = type 69 (pas le type de remplacement de la civilisation).
-- Alarme : citoyens dans les bâtiments d'une ville (branche vfunc +0x90) non rappelés, sort civil des héros 0x42 à la
-  fin d'alerte non lancé, sons d'alarme absents.
+- Alarme : faite le 2026-12-04 (reste le prélude ScenarioData::ignore_orders, commun aux actions de groupe).
 - Emballage : les marchands (types 0x3d / 0x3e / 400) ne se déballent pas encore (bloc 2x2 du marché, `unpack_merchant`) ;
   l'IA ne repositionne pas son artillerie avant de déballer.
 - Infobulles : seulement sur la carte de commandes (pas sur les objets de la carte, les panneaux, la minicarte) ; pas
@@ -239,24 +272,27 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    (2026-12-02 ; reste son bonus de vitesse, lié au terme de niveau de leader encore en TODO dans `update_speed`). Chaînes uber vérifiées. Restent l'ajout de points de patrouille (QUEUE_LAST), tir au sol des avions
    (action_air_attack_ground), dépliage de l'artillerie avant de tirer (packers), messages « hors de portée » /
    « territoire en paix ».
-3. **Héros** : sorts ciblés (espions), aura de LOS, soins des chariots de ravitaillement, apparition et
-   réapparition des héros de gouvernement, IA espions / spéciales, bouton STOP_SPELL (interface).
+3. **Héros** : terminés hors CtW (pillage, THECITIZEN, attaque des bâtiments avec général faits le 2026-12-04).
 4. **Aviation** : terminée le 2026-12-03 (voir la section Aviation).
-5. **Sauvegardes / chargement** : faits en format « rejeu » (`apps/shared/savegame.*`). Restent : les scripts qui
-   lisent l'interface (tutoriels : sélection, curseur) ne sont pas rejoués à l'identique ; réponses aux popups de
-   script non rejouées en LAN ; temps de chargement proportionnel à la durée de la partie ; format natif `.rsv` non lu.
+5. **Sauvegardes / chargement** : terminées le 2026-12-04. Format v3 (`apps/shared/savegame.*`) : instantané de tout
+   l'état de la simulation (`engine/sim/snapshot.*`, compressé zlib, 0,7 Mo pour europe à f3000) en plus des
+   commandes ; le chargement l'applique sur une partie neuve du même départ (≈ 2 ms au lieu du rejeu). Les commandes
+   restent le repli (autre build : empreinte de disposition `snapshot_layout` différente, fichiers v1 / v2) et
+   l'historique des sauvegardes suivantes. Reste hors périmètre : le format natif `.rsv` de l'original (non lu).
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : routes des caravanes (packers), CTW, terraformation, bonus de leader (techs, raretés, merveilles),
    règles CBP.
-8. **Simplifications à reprendre** : garnisons (placement à la sortie,
-   retour au travail, avions, assimilation par la ville) ; alarme (bâtiments de ville, sort civil, sons).
+8. **Simplifications à reprendre** : garnisons (sortie et retour au travail faits le 2026-12-03, bâtiments détruits /
+   capturés, ville et autre bâtiment de la ville le 2026-12-04 ; restent les avions et les détails de la liste) ; alarme faite le 2026-12-04 ; voir « Simplifications connues ».
 
 ## Outils de test
 - Jeu sur ce Mac : `/Users/yohanmbp/Library/Application Support/Steam/steamapps/common/Rise of Nations`
   (scénarios dans `scenario/`, ex. `Chess Exercise/cegeneral3.scx` pour les généraux).
   x86_64 : `UNIVERSAL=1 bash build-mac.sh` puis `arch -x86_64 ./build/ron-sim ...`.
 - `build/ron-sim <jeu> <scx> --frames N --digest-every K` : empreintes déterministes (comparer arm64 / x86_64).
-- `build/ron-lan-sim` : hôte + client LAN simulés.
+- `build/ron-sim ... --snap-at F` : instantané de l'état à l'image F, rechargé dans une partie neuve (re-sauvegarde
+  comparée), la suite continue dans la partie chargée ; avec l'auto-contrôle, vérifie la sauvegarde complète.
+- `build/ron-lan-sim` : hôte + client LAN simulés (`--save` / `--load`, `RON_NO_SNAPSHOT=1` : reprise par rejeu).
 - `build/ronmap <jeu> "random:STYLE:TAILLE:SEED:JOUEURS:VILLE:EQUIPES" --no-fog --no-hud --snapshot x.png`.
 - Ghidra : `re/tools/ghidra-run.sh DecompileFunctions.java re/jobs/<args>.txt`.
 
@@ -626,3 +662,103 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   « Pyramides terminé(e) ! », « Cité de Cuenca fondée. », « Citoyen(s) créé(s). » (file de 25 citoyens, 700 images). ron-sim caribbean 600 images : A/B avec / sans ces changements
   identique (`a845769a2431ef42`, auto-contrôle OK). Non faits : bulles de texte, sons d'unité S_CREATED, do_notice,
   les ~50 autres sources (sorts d'espion, pause, abandon / déconnexion, victoire, guerre autorisée, attrition...).
+- 2026-12-03 (garnisons) : `Object::eject_contents` @64cd20 porté avec ses paramètres (`object_eject_contents(kill,
+  only_type, clear)`) : tout éjecter d'un bâtiment passe par l'éjection différée (`kEjecting`, une unité par image)
+  hors éditeur ; filtre par type (citoyens, plus la milice si les ordres sont gardés) ; « retour au travail » = ordres
+  gardés + repath, la milice lance le sort civil 659 (redevient citoyen) ; ordres effacés sinon ; occupant bloqué tué
+  si `kill` ; ordre STRAFE en sortant d'un aérodrome. `Group::action_eject_all` @710b40 : bases aériennes ignorées,
+  `back_to_work` = citoyens seulement avec leurs ordres, barges / transports vides détruits. La fin d'alerte de la
+  ville passe par ce chemin (le TODO du sort civil retiré). Le placement à la sortie était déjà fidèle
+  (`unit_come_out`). Test ceaging1 (`--alarm 0:2000@10 --alarm 0:2000@200`) : 5 citoyens à l'abri, tous ressortent
+  à f200, 3 reprennent les fermes ; 0:4 / 0:5 partent marcher loin vers le nord-ouest (non expliqué). Déterminisme OK ;
+  caribbean 600 images inchangé (`a845769a2431ef42`). Restent : branche capture (milice / autre ville), fin de transport.
+- 2026-12-04 (héros) : chariots de ravitaillement (liste Supplies @73ab50.., attrition, soins, in_supply), héros de
+  gouvernement (Sénat : apparition, conversion au changement de gouvernement, réapparition gov_hero_respawn × 15,
+  ville assimilée ; FILTER_GOV_HERO 23), vitesse de siège 0x162, repli de l'infanterie moderne, bouton de sort grisé
+  pendant le sort. Décompilés : `re/decomp/supplies`, `re/decomp/heroes5`. Tests : cemicrowars (find_supply trouve les
+  chariots du joueur 1 pendant le combat) ; europe `--starting-resources 12 --build 0:0,1,2,3@438@71400,50400` :
+  Despote formé à f1047 à l'achèvement du Sénat, devenu Monarque à f1967 (Monarchie finie), et avec
+  `--disband 0:344@2000` mort à f2000 puis Monarque reformé à f2449. Déterminisme OK (europe 3000 images
+  `cbcbc621b95fbbb2`) ; caribbean 600 images inchangé (`a845769a2431ef42`). Non testé : arm64 / x86_64.
+- 2026-12-04 : espions : sorts ciblés (`spells.cpp` : spell_get_range, spell_is_valid_target @6763c0, do_cast ciblé,
+  cast_bribe / counterintel / informer / sabotage, sniper ; `ron-sim --spell WHO:o@TWHO:TO[@FRAME]/TYPE`). Ciblage
+  Mac + SDL (`apps/shared` : `_targetSpell`, commandSpellAt, curseurs 0x1f / 0x21 / 0x3b / 0xc / 4, bouton enfoncé
+  pendant la visée). IA : think_spellcaster (humain : contre-espionnage auto des spéciaux ; ordinateur : espions
+  camouflés contre-espionnage puis corruption à 5x la portée, spéciaux tireur d'élite puis contre-espionnage),
+  use_spies / use_scouts, filtre 20 FILTER_SPELL_TARGET, `objects_find` (@65c6b0). Décompilés :
+  `re/decomp/spies`, `re/decomp/spies2`. Tests cemicrowars : tireur d'élite sur le général 1:57 (kill crédité),
+  corruption du général (passé à L0), contre-espionnage d'un espion ennemi à f187 (seulement avec un éclaireur
+  détecteur à côté : l'espion n'est pas détecteur), agent double sur 1:57 à f445. Europe 6000 images : l'espion IA
+  0:343 corrompt 4:41 (f1816) et 3:27 (f2328). Déterminisme : caribbean 600 inchangé (`a845769a2431ef42`), europe
+  3000 sans options `ace123221c6f4500` (avant IA espions : `a710aaee2f390ec4`), auto-contrôles OK. Reste ouvert :
+  un espion lancé sur une cible lointaine (base ennemie, ~12 000 unités) n'avance pas (chemin non trouvé ?).
+- 2026-12-04 (sauvegardes) : format v2 (`savegame.*`, v1 toujours lu) : `fillScriptInput` enregistre chaque image où il
+  change l'état d'interface lu par les scripts (sélection, commande armée, curseur, caméra, touches, rectangles,
+  avertissements de l'image ; par différences d'octets), plus les réponses is_on_screen dans l'ordre ;
+  `replayScriptInput` les rend au chargement. Test tut1 (sélection, zooms, regard, curseur ; sauvegarde f450) :
+  empreinte de script `30a74e78` identique après chargement, `f1339769` sans les entrées (v1). Empreinte de script
+  ajoutée à la ligne « state checksum » (ronmap --save / --load). Popups LAN : BasePop::exec décompilé
+  (`re/decomp/popup`), réponse locale comme l'original (question ouverte 2 de script-spec close). Temps de
+  chargement mesuré : europe 6 000 images en 5 s.
+- 2026-12-04 (héros) : pillage (`sim/plunder.*`, décompilés `re/decomp/heroes6`), THECITIZEN (assimilation 4x),
+  BuildData::attack, builtins plunder_* / *_plunder_scale, messages 26 / 27. Trace `RON_PLUNDER_TRACE=1`. Europe
+  8 000 images : 18 pillages de bâtiments (métal) et 1 de général (+100 richesse). Déterminisme : caribbean 600
+  inchangé (`a845769a2431ef42`), europe 3000 `d5c17fdb1ccf83ac` (avant : `ace123221c6f4500`, le pillage change la
+  partie), auto-contrôles OK, arm64 = x86_64 (europe 3000). Espion lointain : non reproduit (cemicrowars, cible à 17 700 ; europe, cible à 14 000 :
+  l'espion avance et suit sa cible). Assimilate et PILFER sans lanceur dans les règles livrées : non portés.
+- 2026-12-04 (sauvegardes, instantané) : `engine/sim/snapshot.*` : parcours de tout l'état (`snap::Ar`) : types
+  trivialement copiables en octets, conteneurs récursifs, `blob` = les octets d'une structure sauf ses membres non
+  triviaux listés (un champ trivial ajouté plus tard est pris sans rien changer), pointeurs exclus et reconstruits
+  (ptype, blocklist), `shared_ptr` partagés une fois puis par index (valeurs de script, nœuds XML), recherches de
+  chemin découpées (`SavedSearch`, nœuds par index dans pathfinder.cpp), tables de règles réécrites par les scripts
+  (own_rules), variables statiques et déclencheurs des scripts par fichier source. Non gardés : `Game::events`,
+  `local_play`, `ScriptInput` (rempli par l'interface à chaque image), statistiques des scripts. Sauvegarde v3 :
+  instantané zlib + `snapshot_layout` ; `MapRenderer::resumeFrom` l'applique (journaux d'entrées / popups / regards
+  et commandes repris tels quels, `finishResume` commun), sinon rejoue ; `App::makeGame` relance la partie et rejoue
+  si l'instantané ne se charge pas. `ron-sim --snap-at F` (instantané, partie neuve, chargement, re-sauvegarde
+  comparée octet à octet, puis la suite dans la partie chargée ; `RON_SNAP_TRACE=1` liste les décalages) ;
+  `ron-lan-sim` écrit et lit l'instantané (`RON_NO_SNAPSHOT=1` force le rejeu). Tests : re-sauvegarde identique et
+  empreintes identiques à la partie continue sur europe 3000 (`d5c17fdb1ccf83ac`, instantané à f1 et f1500) et 8000
+  (f5000), caribbean 600 (`a845769a2431ef42`), cemicrowars, cegeneral3, ceaging1, les 7 tutoriels ; ronmap
+  `--save`/`--load` : europe f3000 → f6000 `1f969832` / script `010c56d3`, tut1 f450 → f1200 `bb2c245f` / `2ef7f304`,
+  cemicrowars `2b8c9e04` (aussi sauvé en arm64, chargé en x86_64) ; LAN cemicrowars f600 → f1200 `1ef3529e` en sync
+  par instantané, par rejeu et en mixte (hôte rejeu, client instantané). Chargement europe f3000 : 1,4 s app comprise.
+  Instantané : 2 à 6 Mo, écrit en 1 à 3 ms. Exe Windows compilé.
+- 2026-12-04 (garnisons, bâtiments détruits) : décompilés `re/decomp/garrison3` (Object::close, kill_contents,
+  Build::swap_team, Unit::die_uber, is_special, in_a_building, is_peasant). Object::close : occupants d'un bâtiment
+  éjectés (`eject_contents(1, -1, 0, 1)`), ceux d'un transport ou d'un porte-avions tués (`object_kill_contents` :
+  come_out puis `unit_die_uber`) ; unité qui meurt dedans : `remove_from_inside`. Un bâtiment détruit continue
+  d'éjecter un occupant par image après sa mort (`build_process_ejection` appelé par objects_process_all sur les
+  bâtiments morts, l'emplacement reste tenu : +1 / -1 par image, comme Objects::process_all @65dce0). take_damage :
+  éjection quand dégâts >= PV, et alerte IA de la ville (ordinateur, get_diff > 1, bâtiment de collecte ou ville, pas
+  déjà en alerte : Group::action_alarm). Build::swap_team : silo vidé (kill_contents), autres occupants éjectés de
+  l'ancien bâtiment. Branche capture d'eject_contents portée (citoyens : milice si la lignée est recherchée, sinon
+  marche vers la cité amie la plus proche de la région) ; elle n'est atteinte que dans l'éditeur (tout appel avec
+  kill éjecte tout le monde, ce qu'un bâtiment diffère). Compteurs « dans un bâtiment » (Leader +0xa28..+0xa34 :
+  `garr_peasants / stable / special / barracks`) tenus par insert_inside / remove_from_inside, déduits des bonus
+  lakota et américain (economy-spec 3). `ron-sim --garrison WHO:o@TWHO:TO@F` ; `RON_GARRISON_TRACE=1` (éjections,
+  fermetures, occupants et compteurs toutes les 50 images). Tests : ceraiding1 `--disband 1:2031@500` : université
+  détruite à f757 avec 5 érudits, sortis un par image f758..f762 ; instantané pris à f759 (en pleine éjection) :
+  suite identique ; ceaging1 alerte : 5 citoyens comptés puis 0. Empreintes inchangées : caribbean 600
+  (`a845769a2431ef42`), europe 3000 (`d5c17fdb1ccf83ac`) et 8000 (`bc70f953c36f6432`), cemicrowars 1500
+  (`b94b217309ebc0dd`).
+- 2026-12-04 (garnisons, do_garrison) : `Unit::find_garrison_build` @605040 décompilé (`re/decomp/garrison3`) et
+  porté. do_garrison : une ville n'accepte que si elle est assimilée (race == propriétaire, sinon ligne 0x12048) et
+  au-dessus d'un dixième de ses PV (0x1205c) ; bâtiment plein avec un ordre « chercher » (+0x14, alarme) : ordre
+  reporté en tête vers le bâtiment de la ville le plus proche qui a de la place (find_garrison_build), sinon ligne
+  0x12070 ; territoire hostile : ligne 0x12084 (événements 19). La fin de transport d'eject_contents était déjà portée
+  dans `transport_unload` (TODO de garrison.cpp périmé) ; son test `get_army < 0` est fait (une unité de l'IA hors
+  armée reprend le groupe de sa barge) : europe 3000 passe à `191a8959aff05ec7` (la même partie sans ce test redonne
+  `d5c17fdb1ccf83ac`), instantané à f1500 identique. Inchangés : caribbean 600, cemicrowars 1500 ; ceraiding1 1500
+  `6d6b6e002095b992`.
+- 2026-12-04 (alarme) : Group::action_alarm @70ec30 relu : la collecte ne parcourt que les cases du cercle qui
+  appartiennent à la ville (`find_city_at`), y prend les citoyens sur la carte dans le rayon et, pour un bâtiment de
+  collecte (BuildType vslot 0x90), tous ses collecteurs citoyens (liste gather_down, sans test de distance) ; type
+  citoyen par tribe_can_type / get_graft. Fin d'alerte : les milices dans les bâtiments de la ville redeviennent
+  citoyens tout de suite (`SpellType::cast_civilian` @6704a0, décompilé dans `re/decomp/garrison3` et porté : type
+  d'origine `rare` ou citoyen de la tribu, current_upgrade, rapport de dégâts gardé, formation 9) puis sortent. Le
+  sort civil (659) n'était lancé par personne : il est branché dans do_cast (retour au travail des milices
+  d'eject_contents). Sons S_SOUND_ALARM / S_ALL_CLEAR : événement 28 (une fois par commande), joués par le front end
+  pour le joueur local. Tests : ceaging1 (milice 0:6 créée, mise en garnison, alerte f10 puis fin f200 : redevenue
+  citoyen et repartie) ; empreintes inchangées : caribbean 600, europe 3000 (`191a8959aff05ec7`), cemicrowars 1500,
+  ceraiding1 1500.

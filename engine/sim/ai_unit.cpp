@@ -63,15 +63,46 @@ int32_t base_type_of(const Game& g, const Unit& u) {  // UnitType vslot 0xe4 (ba
 
 }  // namespace
 
-// Unit::think_spellcaster @5f27a0. Heroes cast their self spells (decoys when idle, forced march or ambush on the
-// move); special units make the S1 draw. Targeted casts are not simulated yet: every test of a targeted spell
-// (COUNTERINTEL 631, SNIPER 641, BRIBE) is taken as not castable. TODO(spells): the human COUNTERINTEL branch, spies.
+// Unit::think_spellcaster @5f27a0. Humans: special units cast COUNTERINTEL on the nearest valid target in range.
+// Computer (difficulty >= 2, not a decoy): cloaked spies cast COUNTERINTEL on a friendly target within 5x range, else
+// BRIBE on an undamaged enemy combat unit within 5x range; heroes cast their self spells (decoys when idle, forced
+// march or ambush on the move); special units SNIPE an undamaged enemy combat unit in range, then make the S1 draw
+// and (one time in three, or always in an army) cast COUNTERINTEL in range.
 int32_t think_spellcaster(Game& g, Unit& u) {
 	const Leader& L = LD(g, u.who);
-	if (L.flags & leaderflag::kHuman) return 0;  // (is_special && castable 631 && target: not simulated)
-	if (get_diff(g, u.who) < 2 || (u.unit_masks & umask::kDecoy)) return 0;
-	if (type_is(*u.ptype, ptype::kSpy)) return 0;  // needs is_cloaked and castable spells
 	auto mana_for = [&](int32_t t) { return unit_mana(g, u) >= u.mana_burn + g.type(t).mana; };
+	auto castable = [&](int32_t t) { return spell_is_castable(g, t, u.o, u.who, false) != 0 && mana_for(t); };
+	auto cast_at = [&](int32_t o, int32_t t) {
+		add_cast_order(g, u, o, g.find_who, u.x, u.y, t, kQueueFirst, false);
+		return 1;
+	};
+	// ObjectsData::find(..., FILTER_SPELL_TARGET, t, who) / find_unit(SEARCH_ENEMY, ..., FILTER_COMBAT).
+	auto find_any = [&](int32_t s, int32_t t, int32_t mul) {
+		return objects_find(g, u.x, u.y, s, u.who, spell_get_range(g, t, u.who, -1, -1) * mul, filter::kSpellTarget, t,
+		                    u.who);
+	};
+	auto find_enemy = [&](int32_t t, int32_t mul) {
+		return objects_find_unit(g, u.x, u.y, search::kEnemy, u.who, spell_get_range(g, t, u.who, -1, -1) * mul, 0,
+		                         filter::kSpellTarget, t, u.who, filter::kCombat, 0, 0);
+	};
+	if (L.flags & leaderflag::kHuman) {
+		if (!is_special(u) || !castable(spell::kCounterintel)) return 0;
+		const int32_t o = find_any(search::kAll, spell::kCounterintel, 1);
+		return o < 0 ? 0 : cast_at(o, spell::kCounterintel);
+	}
+	if (get_diff(g, u.who) < 2 || (u.unit_masks & umask::kDecoy)) return 0;
+	if (type_is(*u.ptype, ptype::kSpy)) {
+		if (!unit_is_cloaked(u)) return 0;
+		if (castable(spell::kCounterintel)) {
+			const int32_t o = find_any(search::kFriendly, spell::kCounterintel, 5);
+			if (o >= 0) return cast_at(o, spell::kCounterintel);
+		}
+		if (castable(spell::kBribe)) {
+			const int32_t o = find_enemy(spell::kBribe, 5);
+			if (o >= 0) return cast_at(o, spell::kBribe);
+		}
+		return 0;
+	}
 	if (!is_special(u)) {
 		if (!(u.ptype->unit_flags2 & 0x20)) return 0;  // UnitData::is_hero
 		int32_t t;
@@ -101,10 +132,15 @@ int32_t think_spellcaster(Game& g, Unit& u) {
 		add_cast_order(g, u, -1, -1, u.x, u.y, t, kQueueFirst, false);
 		return 1;
 	}
-	// SNIPER (641) not castable; then the S1 draw (always made here).
+	if (castable(spell::kSniper)) {
+		const int32_t o = find_enemy(spell::kSniper, 1);
+		if (o >= 0) return cast_at(o, spell::kSniper);
+	}
 	const int32_t r = rnd_raw(g);
 	if (r % 3 != 0 && object_get_army(g, u) < 0) return 0;
-	return 0;  // COUNTERINTEL (631) not castable
+	if (!castable(spell::kCounterintel)) return 0;
+	const int32_t o = find_any(search::kAll, spell::kCounterintel, 1);
+	return o < 0 ? 0 : cast_at(o, spell::kCounterintel);
 }
 
 namespace {

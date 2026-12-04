@@ -4,7 +4,7 @@
 // Usage: ron-sim <game dir> <scenario.scx> [--frames N] [--seed S] [--list]
 //                [--move WHO:o1,o2,...@X,Y[@FRAME][/form][%queue]]... [--halt WHO:o1,...@FRAME]...
 //                [--form WHO:o1,...@FRAME/form[,rotate]]... [--attack WHO:o1,...@TWHO:TO[@FRAME][%queue]]...
-//                [--dump-every K] [--digest-every K] [--combat-every K] [--quiet] [--no-selfcheck] [--anims] [--no-art]
+//                [--dump-every K] [--digest-every K] [--combat-every K] [--snap-at F] [--quiet] [--no-selfcheck] [--anims] [--no-art]
 //                [--reveal N] [--fog WHO] [--fog-check]
 //                [--build WHO:o1,..@TYPE@X,Y[@FRAME][%queue]]... [--queue WHO:b1,..@TYPE[*N][@FRAME]]...
 //                [--research ...(= --queue)] [--rally WHO:b1,..@X,Y[@FRAME][/action]]... [--swarm WHO:o1,..@TWHO:TO[@FRAME][/order]]...
@@ -42,6 +42,7 @@
 // fog map of that seat at the end; --fog-check verifies at every refresh (frame % 100 == 33) that the stale trail of
 // moving units is cleared and stationary areas survive. --dump prints the circle / ring tables or every stamp range
 // in the format of `node re/tools/los-ref.mjs dump circle|ring|stamps` (diff them).
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -65,6 +66,8 @@
 #include "sim/ai.hpp"
 #include "sim/production.hpp"
 #include "sim/game.hpp"
+#include "sim/garrison.hpp"
+#include "sim/snapshot.hpp"
 #include "sim/guys.hpp"
 #include "sim/rules.hpp"
 #include "sim/script_host.hpp"
@@ -77,7 +80,7 @@ using namespace ron::sim;
 
 struct Script {
 	enum Kind { Move, Halt, Form, Attack, Build, Queue, Rally, Swarm, Disband, Unqueue, Gather, CityGather, Buy, Sell,
-		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm, Guard, Follow, AttackGround, SetTransport, Disembark, Spawn, StopSpell } kind = Move;
+		        Tribute, Respond, Peasants, Select, Option, Spell, Patrol, AttackTo, Explore, Alarm, Guard, Follow, Garrison, AttackGround, SetTransport, Disembark, Spawn, StopSpell } kind = Move;
 	int32_t who = 0;
 	std::vector<int32_t> objs;
 	int32_t x = 0, y = 0, frame = 0, form = -1, queue = 2, rotate = 0;
@@ -253,6 +256,7 @@ Script parse_prod(Script::Kind kind, const std::string& a) {
 		break;
 	case Script::Guard:
 	case Script::Follow:
+	case Script::Garrison:
 	case Script::Swarm: {
 		if (parts.size() < 2) throw std::runtime_error("bad --swarm / --guard / --follow " + a);
 		const size_t c2 = parts[1].find(':');
@@ -262,6 +266,14 @@ Script parse_prod(Script::Kind kind, const std::string& a) {
 		next = 2;
 		break;
 	}
+	case Script::Spell:  // optional target TWHO:TO
+		if (parts.size() >= 2 && parts[1].find(':') != std::string::npos) {
+			const size_t c2 = parts[1].find(':');
+			s.twho = int32_t(std::strtol(parts[1].substr(0, c2).c_str(), nullptr, 0));
+			s.to = int32_t(std::strtol(parts[1].c_str() + c2 + 1, nullptr, 0));
+			next = 2;
+		}
+		break;
 	case Script::Unqueue:
 		if (parts.size() < 2) throw std::runtime_error("bad --unqueue " + a);
 		s.num = int32_t(std::strtol(parts[1].c_str(), nullptr, 0));
@@ -616,6 +628,7 @@ struct FogOpts {
 	bool scripts = true;              // --no-scripts: no scenario / general powers / AI production scripts
 	bool script_log = false;          // --script-log: script run-time messages and prints
 	std::string scenario_path;        // the scenario file (the scenario script is <dir>/<base>.bhs)
+	int32_t snap_at = -1;             // --snap-at F: after frame F, snapshot the game and go on in a fresh one loaded from it
 };
 
 // The presentation queue of the scenario builtins (sim/script_ui.hpp), printed as it fills (--script-log).
@@ -1205,18 +1218,22 @@ void print_event(const Game& g, const GameEvent& e) {
 RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules& rules, const AnimSource* anims,
               uint32_t seed, int32_t frames, const std::vector<Script>& scripts, int32_t dump_every,
               int32_t digest_every, bool print, const FogOpts& fo, int32_t combat_every = 0, int32_t prod_every = 0) {
-	auto g = std::make_unique<Game>();
-	g->anims = anims;
-	if (fo.reveal >= 0) g->info.reveal_map = uint8_t(fo.reveal);
-	if (fo.starting_resources >= 0) g->info.starting_resources = uint8_t(fo.starting_resources);
-	if (fo.difficulty >= 0) g->info.difficulty = uint8_t(fo.difficulty);
-	g->load(files, sc, rules, seed);
-	size_t ev_seen = g->events.size();
 	ScriptLoadReport srep;
-	if (fo.scripts) {
-		srep = script_host_load(*g, files, fo.scenario_path, sc);
-		g->scripts->verbose = fo.script_log;
-	}
+	auto make_game = [&]() {
+		auto ng = std::make_unique<Game>();
+		ng->anims = anims;
+		if (fo.reveal >= 0) ng->info.reveal_map = uint8_t(fo.reveal);
+		if (fo.starting_resources >= 0) ng->info.starting_resources = uint8_t(fo.starting_resources);
+		if (fo.difficulty >= 0) ng->info.difficulty = uint8_t(fo.difficulty);
+		ng->load(files, sc, rules, seed);
+		if (fo.scripts) {
+			srep = script_host_load(*ng, files, fo.scenario_path, sc);
+			ng->scripts->verbose = fo.script_log;
+		}
+		return ng;
+	};
+	auto g = make_game();
+	size_t ev_seen = g->events.size();
 	FogCheck fc;
 	CommandManager cm;
 	RunResult rr;
@@ -1289,10 +1306,12 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				else cm.issue_move_to(*g, s.objs, s.x, s.y, kQueueNew, -1, false, 0, kAttackTo);
 				if (print) std::printf("  f%-5d %s (%d, %d) by %d:%d%s\n", g->frame, s.kind == Script::Patrol ? "PATROL" : "ATTACK_TO",
 				                       s.x, s.y, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
-			} else if (s.kind == Script::Guard || s.kind == Script::Follow) {
+			} else if (s.kind == Script::Guard || s.kind == Script::Follow || s.kind == Script::Garrison) {
 				if (s.kind == Script::Guard) cm.issue_guard(*g, s.objs, s.to, s.twho);
+				else if (s.kind == Script::Garrison) cm.issue_garrison(*g, s.objs, s.to, s.twho);
 				else cm.issue_follow(*g, s.objs, s.to, s.twho);
-				if (print) std::printf("  f%-5d %s %d:%d by %d:%d%s\n", g->frame, s.kind == Script::Guard ? "GUARD" : "FOLLOW",
+				if (print) std::printf("  f%-5d %s %d:%d by %d:%d%s\n", g->frame,
+				                       s.kind == Script::Guard ? "GUARD" : s.kind == Script::Garrison ? "GARRISON" : "FOLLOW",
 				                       s.twho, s.to, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
 			} else if (s.kind == Script::AttackGround) {
 				cm.issue_attack_ground(*g, s.objs, s.x, s.y);
@@ -1342,7 +1361,7 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 				if (print) std::printf("  f%-5d AUTO_EXPLORE by %d:%d%s\n", g->frame, s.who, s.objs.empty() ? -1 : s.objs[0],
 				                       s.objs.size() > 1 ? "+" : "");
 			} else if (s.kind == Script::Spell) {
-				cm.issue_spell(*g, s.objs, s.action);
+				cm.issue_spell(*g, s.objs, s.action, s.to, s.twho);
 				if (print) std::printf("  f%-5d SPELL %s (%d) by %d:%d%s\n", g->frame, type_name(*g, s.action).c_str(),
 				                       s.action, s.who, s.objs.empty() ? -1 : s.objs[0], s.objs.size() > 1 ? "+" : "");
 			} else if (s.kind == Script::Unqueue) {
@@ -1385,6 +1404,48 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 			cm.process_turn(*g);
 		}
 		g->do_frame();
+		if (print && std::getenv("RON_GARRISON_TRACE") && g->frame % 50 == 0) {
+			for (int32_t w = 0; w < 8; w++) {
+				const Leader& L = g->leaders[size_t(w)];
+				if (L.garr_peasants || L.garr_stable || L.garr_special || L.garr_barracks)
+					std::printf("  f%-5d IN BUILDINGS L%d: citizens %d stable %d special %d barracks %d\n", g->frame, w,
+					            L.garr_peasants, L.garr_stable, L.garr_special, L.garr_barracks);
+			}
+			for (int32_t w = 0; w < 8; w++)
+				for (int32_t o = kBuildBase; o < g->objects[size_t(w)].build_mark; o++) {
+					const Build* b = g->build(w, o);
+					if (b && b->inside_down >= 0)
+						std::printf("  f%-5d INSIDE %d:%d holds %d%s\n", g->frame, w, o, object_num_inside(*g, *b, true),
+						            b->alive() ? "" : " (destroyed)");
+				}
+		}
+		if (print && g->frame == fo.snap_at) {
+			const auto t0 = std::chrono::steady_clock::now();
+			const std::vector<uint8_t> snap = ron::sim::snapshot_save(*g);
+			const auto t1 = std::chrono::steady_clock::now();
+			auto ng = make_game();
+			const auto t2 = std::chrono::steady_clock::now();
+			std::string err;
+			if (!ron::sim::snapshot_load(*ng, snap, &err)) {
+				std::printf("snapshot: load failed: %s\n", err.c_str());
+				std::exit(1);
+			}
+			const auto t3 = std::chrono::steady_clock::now();
+			const bool same = ron::sim::snapshot_save(*ng) == snap;
+			auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+			std::printf("snapshot at frame %d: %zu bytes, save %.1f ms, fresh game %.1f ms, load %.1f ms, re-save %s\n",
+			            g->frame, snap.size(), ms(t0, t1), ms(t1, t2), ms(t2, t3), same ? "identical" : "DIFFERENT");
+			if (!same) {
+				const std::vector<uint8_t> again = ron::sim::snapshot_save(*ng);
+				size_t k = 0;
+				while (k < snap.size() && k < again.size() && snap[k] == again[k]) k++;
+				std::printf("snapshot: first difference at byte %zu of %zu / %zu (RON_SNAP_TRACE=1 lists the fields' offsets)\n", k,
+				            snap.size(), again.size());
+				std::exit(1);
+			}
+			ng->events = g->events;
+			g = std::move(ng);
+		}
 		if (print) {
 			for (; ev_seen < g->events.size(); ev_seen++) print_event(*g, g->events[ev_seen]);
 			if (fo.script_log) print_script_events(*g, script_seq, objectives_seen, objectives_done);
@@ -1580,6 +1641,7 @@ int main(int argc, char** argv) {
 			else if (std::strcmp(argv[i], "--disband") == 0) scripts.push_back(parse_prod(Script::Disband, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--patrol") == 0) scripts.push_back(parse_prod(Script::Patrol, argv[i + 1]));  // WHO:o@X,Y@FRAME
 			else if (std::strcmp(argv[i], "--attack-to") == 0) scripts.push_back(parse_prod(Script::AttackTo, argv[i + 1]));
+			else if (std::strcmp(argv[i], "--garrison") == 0) scripts.push_back(parse_prod(Script::Garrison, argv[i + 1]));  // WHO:o1,o2@TWHO:TO@FRAME
 			else if (std::strcmp(argv[i], "--guard") == 0) scripts.push_back(parse_prod(Script::Guard, argv[i + 1]));  // WHO:o@TWHO:TO@FRAME
 			else if (std::strcmp(argv[i], "--follow") == 0) scripts.push_back(parse_prod(Script::Follow, argv[i + 1]));
 			else if (std::strcmp(argv[i], "--attack-ground") == 0) scripts.push_back(parse_prod(Script::AttackGround, argv[i + 1]));  // WHO:o@X,Y@FRAME
@@ -1647,6 +1709,7 @@ int main(int argc, char** argv) {
 		if (const char* ae = arg_value(argc, argv, "--ai-every")) fo.ai_every = int32_t(std::strtol(ae, nullptr, 0));
 		if (const char* sr = arg_value(argc, argv, "--starting-resources"))
 			fo.starting_resources = int32_t(std::strtol(sr, nullptr, 0));
+		if (const char* sa = arg_value(argc, argv, "--snap-at")) fo.snap_at = int32_t(std::strtol(sa, nullptr, 0));
 		if (const char* df = arg_value(argc, argv, "--difficulty")) fo.difficulty = int32_t(std::strtol(df, nullptr, 0));
 		fo.scripts = !has_flag(argc, argv, "--no-scripts");
 		fo.script_log = has_flag(argc, argv, "--script-log");

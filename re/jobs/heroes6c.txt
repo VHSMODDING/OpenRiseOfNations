@@ -1,0 +1,6 @@
+re/decomp/heroes6/callers.txt
+1
+Unit::plunder
+SpellType::cast_assimilate
+SpellType::cast_pilfer
+BuildData::attack

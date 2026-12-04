@@ -195,7 +195,9 @@ public:
 	bool saveGame(const std::string& path, std::string* error);
 	int simFrame() const { return _game ? _game->frame : 0; }
 	uint32_t stateChecksum() { return _game ? netChecksum() : 0; }
+	uint32_t scriptChecksum();  // the scripts' objectives and presentation sequence (save / load checks)
 	bool resumeFrom(const savegame::Save& s, std::string* error);
+	void finishResume();
 	void buildTrees_tileset_files(const ron::Terrain& terrain, const ron::Tileset& ts, const ron::GameFiles& files);
 	rg::TexRef makeTexture(const ron::Image& img);
 	bool placeBuilding_x_y_team(const std::string& name, float x, float y, int team);
@@ -222,6 +224,7 @@ public:
 	void commandAdvance(uint32_t m);
 	// Citizens on an own or allied building: SWARM_AROUND, BUILD_AT for an unfinished site, REPAIR when damaged.
 	bool commandRepairAt(Pt p, bool repair_only);
+	bool commandSpellAt(Pt p);                    // Options::picked_spot -> target_spell: the pending targeted spell
 	bool commandAirstrikeAt(Pt p);                // FLIGHT at the enemy under the cursor (planes / their bases)
 	void commandAirPatrolAt(Pt p);                // LAUNCH_PATROL at the ground point
 	std::vector<int32_t> ownAirObjects();         // own selected planes, and own selected bases holding planes
@@ -540,6 +543,7 @@ private:
 	// Command modes.
 	int _targeting;  // OptionIndex of a pending target mode (MOVE_TO / ATTACK_TO), -1 none
 	int _buildPage;  // -1 unit orders; 0 civic, 1 military, 2 wonders (Options::set_mode BUILD_OPTIONS)
+	int _targetSpell = -1;  // spell type of a pending kOptSpell target mode (Options::do_spell selecting_spot)
 	int _placeType;  // building being placed, -1 none (docs/ui-spec.md 4.5)
 	bool _ghostValid;
 	float _ghostX, _ghostY;
@@ -587,6 +591,12 @@ private:
 	std::vector<savegame::Save::Popup> _popupLog;   // script popup answers so far (saves)
 	std::vector<savegame::Save::Popup> _replayPopups;  // answers to give back while resuming
 	size_t _replayPopupNext = 0;
+	std::vector<savegame::Save::Input> _inputLog;  // what scripts read of the interface, by change (saves)
+	std::vector<savegame::Save::Look> _lookLog;    // is_on_screen answers so far (saves)
+	std::vector<uint8_t> _inputState;              // the last recorded (or replayed) interface state
+	const savegame::Save* _replaySave = nullptr;    // while resuming: the inputs and answers to give back
+	size_t _replayInputNext = 0, _replayLookNext = 0;
+	void replayScriptInput();
 	bool _replaying = false;
 	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
 	const ron::StringTables& locStrings();

@@ -1135,8 +1135,8 @@ unknown name or no VM. `enable_trigger`/`disable_trigger` are keywords, not buil
 
 1. Lockstep behaviour of the two command builtins in live multiplayer (`rename_city` by name, `unit_eject_order`):
    every machine running the script issues its own command (idempotent for rename; check `issue_come_out`).
-2. `popup_choice` in multiplayer: Popup gets the MP flag (`<< 0x16`); does `BasePop::exec` then return a fixed value?
-   If not, its result is local. Shipped uses are CTW (single player) only.
+2. Closed (2026-12-04): `popup_choice` in multiplayer: the MP flag (0x400000) only silences the popup wave in
+   `BasePop::exec`; the result is the local button. Shipped uses are CTW (single player) only.
 3. Token text of the varargs type id 0x64ea2a (irrelevant to behaviour; only `parse` uses it).
 4. TypeData +0xb0 (the alternate name `get_type_index` can match) — confirm in rules-spec.
 5. The 262 unused builtins are categorised by name rule only (plus closure evidence); read each body when it is ported.

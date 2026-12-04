@@ -45,6 +45,7 @@ struct Leader {
 	uint32_t flags = 0, flags2 = 0;
 	int32_t tribe = 0, color = 0, age = 0;
 	std::string name;
+	float plunder_scale = -1.0f;  // +0x914: set_plunder_scale (< 0 = not set; Unit / Build::plunder multiply by it)
 	// LeaderOptions: default stances per stance type (Unit::init reads them).
 	int8_t combat_stance = 0, worker_stance = 0;
 	uint32_t options_flags = 0;  // leader_options +0x1c (caster/packer defaults, transport bit 2)
@@ -83,6 +84,7 @@ struct Leader {
 	// Combat statistics and stamps (walked LeaderData; combat-spec 5.3, 5.4, 6.4). score_combat +0x44,
 	// units_killed +0x80c, units_lost +0x810, buildings_razed +0x818, buildings_lost +0x81c, frame_attacked +0xa40,
 	// deaths/kills/hits_current_frame +0xa58/+0xa5a/+0xa5c, retarget_budget +0x9f4 (zeroed every frame).
+	int32_t bribes = 0;  // +0x8f4: units bribed (cast_bribe)
 	int32_t score_combat = 0, units_killed = 0, units_lost = 0, buildings_razed = 0, buildings_lost = 0;
 	int32_t frame_attacked = 0, retarget_budget = 0;
 	int16_t deaths_current_frame = 0, kills_current_frame = 0, hits_current_frame = 0;
@@ -110,6 +112,10 @@ struct Leader {
 	int32_t barracks_queued = 0, stable_queued = 0, factory_queued = 0, combat_queued = 0, dock_queued = 0,
 	        air_queued = 0;
 	int32_t peasants = 0, scholars = 0, scouts = 0, scholar_militia = 0;
+	// +0xa28..+0xa34: captains inside a building (Object::insert_inside / remove_from_inside): citizens, stable
+	// units (where 0x1ac), special units (UnitData::is_special), barracks units (where 0x1ab). The Lakota and
+	// American gather bonuses leave them out.
+	int32_t garr_peasants = 0, garr_stable = 0, garr_special = 0, garr_barracks = 0;
 	uint8_t ages_queued = 0, epochs_queued = 0;  // +0x67f4 / +0x67f5
 	int32_t tech_frame = 0;                        // +0x7c4
 	std::array<int32_t, 4> tech_cat_frame{};       // +0x7c8
@@ -181,6 +187,7 @@ struct Leader {
 	std::vector<int16_t> oil_wells;  // OilWell.o per slot; the mark is the vector size
 	int32_t caravan_mark = 0;
 	int32_t hero_mark = 0;  // +0x420: Heroes list high-water mark (sim/heroes.hpp)
+	int32_t supply_mark = 0;  // +0x434: Supplies list high-water mark (sim/heroes.hpp)
 
 	// ---- the computer opponent (docs/ai-spec.md; sim/ai.hpp). Census fields shared with production / economy
 	// (active, control, pop, peasants, scholars, scouts, caras, defense, reg_cities, gather_slots ...) are above.
@@ -396,6 +403,13 @@ struct HeroRec {
 	std::vector<ActiveSpell> spells;
 };
 
+// A supply wagon's record (Supply = SupplyData, 0x10): slot +0, unit o +2, in-use flag +4 bit 1, leader +5.
+struct SupplyRec {
+	int16_t slot = -1, o = -1;
+	uint8_t flags = 0;
+	int8_t who = -1;
+};
+
 // Terrain heights for z (TerrainOut height grid, (4xs+1) x (4ys+1) floats).
 struct Heights {
 	int32_t vxs = 0, vys = 0;
@@ -423,7 +437,8 @@ struct Heights {
 // 2 capital moved / 3 wonder finished / 4 wonder captured / 5 wonder abandoned (who = the loser) / 6 capital timer
 // stopped, o = the type, city, x / y), 23 unit(s) created (Build::train: who, value = the type, x / y), 24 production
 // limit, once a game per leader (Build::do_queue: who, value = 0 population / 1 caravans, o = 1 when the pop cap is
-// under the game's limit, x / y), 25 nuclear weapons research started (Build::do_queue: who).
+// under the game's limit, x / y), 25 nuclear weapons research started (Build::do_queue: who), 28 city alarm sound
+// (Group::action_alarm, once per command: who, value = 1 S_SOUND_ALARM / 0 S_ALL_CLEAR, played for the console player).
 struct GameEvent {
 	int32_t frame = 0, kind = 0, who = -1, other = -1, o = -1, o2 = -1, value = 0;
 	int32_t x = -1, y = -1, city = -1;
@@ -526,8 +541,10 @@ public:
 	// ScenarioData::buildings_gather: scenario buildings and cities produce (buildings_gather_disable / _enable;
 	// ScenarioFuncSet::init sets it).
 	bool buildings_gather = true;
+	bool scen_plunder = true;  // ScenarioData::plunder (plunder_disable / _enable; off = no plunder in scenarios)
 	std::array<std::vector<CaravanRec>, 8> caravans{};  // caravans.lists[who]
 	std::array<std::vector<HeroRec>, 8> heroes{};       // heroes.lists[who] (sim/heroes.hpp)
+	std::array<std::vector<SupplyRec>, 8> supplies{};   // supplies.lists[who] (sim/heroes.hpp)
 	int32_t queue_fail = 0;             // BuildData::queue_fail (static, walked)
 	int32_t check_borders_budget = 0;   // GameDaemon.borders (per-frame territory budget counter)
 	int32_t world_seed = 0;             // WorldData.seed (scenario header h[0x38]; City::generate_name)

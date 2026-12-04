@@ -13,6 +13,7 @@
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
 #include "sim/orders.hpp"
+#include "sim/spells.hpp"
 #include "sim/production_internal.hpp"
 #include "sim/trig.hpp"
 
@@ -528,6 +529,19 @@ bool valid_filter(const Game& g, int32_t cw, int32_t co, int32_t f1, int32_t f2,
 		const bool mutual = cw == f2 || (is_ally(g, f2, cw) && is_ally(g, cw, f2));  // UnitData::can_garrison
 		return mutual && type_can_garrison(g, *u->ptype, b.type) && garrison_has_room(g, b, *u);
 	}
+	case 20: {  // FILTER_SPELL_TARGET (@67e385): f1 = spell, f2 = caster's leader
+		if (!spell_is_valid_target(g, f1, f2, co, cw)) return false;
+		switch (f1) {
+		case spell::kBribe: case spell::kSniper: return ob->damage == 0;  // ObjectData +0x24: undamaged only
+		case spell::kCounterintel: return true;
+		case spell::kInformer:
+			// A building whose type passes TypeData::is_specialty_type (+0x4c) and slot +0x178 > 0 (not resolved;
+			// no AI branch casts it).
+			return !ob->is_unit;
+		default: return false;
+		}
+	}
+	case 23: return ob->is_unit && (ob->ptype->unit_flags & 0x4000000);  // FILTER_GOV_HERO (UnitData::is_gov_hero)
 	case 13: return ob->ptype->domain == f1;  // FILTER_DOMAIN
 	case 14: return ob->ptype->domain != f1;  // FILTER_NOT_DOMAIN
 	default: return true;
@@ -617,6 +631,58 @@ int32_t objects_find_unit(const Game& g, int32_t x, int32_t y, int32_t s, int32_
 			co = no;
 			cw = nw;
 		}
+	}
+	return best;
+}
+
+int32_t objects_find(const Game& g, int32_t x, int32_t y, int32_t s, int32_t who, int32_t radius, int32_t filter,
+                     int32_t f1, int32_t f2, bool first) {
+	g.find_who = who;
+	g.find_dist = 99999999;
+	int32_t best = -1;
+	const Circles& C = circles();
+	const int32_t k = (radius + 0x2ff) / 0x300;
+	if (radius >= 0 && k < 10) {
+		const World& w = g.world;
+		const int32_t wx = wcoord_of(x), wy = wcoord_of(y);
+		for (int32_t i = 0; i < C.radius[size_t(k)]; i++) {
+			const int32_t cx = wx + C.x[size_t(i)], cy = wy + C.y[size_t(i)];
+			if (!w.in_w(cx, cy)) continue;
+			const WData& d = w.w(cx, cy);
+			int32_t co = d.down, cw = d.down_who;
+			while (co >= 0) {
+				const Object* ob = g.object(cw, co);
+				if (!ob) break;
+				const int32_t no = ob->down, nw = ob->down_who;
+				if (cw < 8 && ob->alive() && valid_search(g, cw, s, who) && valid_filter(g, cw, co, f1, f2, filter)) {
+					const int32_t dd = vector_dist(ob->x - x, ob->y - y);
+					if (dd <= g.find_dist && dd <= radius) {
+						g.find_dist = dd, g.find_who = cw, best = co;
+						if (first) return co;
+					}
+				}
+				co = no;
+				cw = nw;
+			}
+		}
+		return best;
+	}
+	for (int32_t p = 0; p < 8; p++) {
+		if (!(LD(g, p).flags & leaderflag::kValid) || !valid_search(g, p, s, who)) continue;
+		const ObjectList& L = g.objects[size_t(p)];
+		auto scan = [&](int32_t lo, int32_t hi) {
+			for (int32_t o = lo; o < hi; o++) {
+				const Object* ob = g.object(p, o);
+				if (!ob || !ob->alive() || !valid_filter(g, p, o, f1, f2, filter)) continue;
+				const int32_t dd = vector_dist(ob->x - x, ob->y - y);
+				if (dd <= g.find_dist && (radius < 0 || dd <= radius)) {
+					g.find_dist = dd, g.find_who = p, best = o;
+					if (first) return true;
+				}
+			}
+			return false;
+		};
+		if (scan(0, L.unit_mark) || scan(kBuildBase, L.build_mark)) return best;
 	}
 	return best;
 }

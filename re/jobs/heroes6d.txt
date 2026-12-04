@@ -1,0 +1,3 @@
+re/decomp/heroes6
+Object::take_damage
+Object::disband

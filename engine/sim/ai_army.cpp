@@ -1291,11 +1291,9 @@ bool do_transporting(Game& g, Army& A) {  // @6f4690
 	return true;
 }
 
-// use_generals / use_spies / use_scouts @6f4c30 / @6f4af0 / @6f49a0: the first active member of the kind whose
-// think_spellcaster returns non-zero ends the walk. use_generals walks the army's groups for live heroes.
-// TODO(spells): use_spies / use_scouts (their think_spellcaster branches need targeted casts).
+// use_generals / use_spies / use_scouts @6f4c30 / @6f4af0 / @6f49a0: the first active member of the kind (heroes,
+// SPY type, special units) whose think_spellcaster returns non-zero ends the walk over the army's groups.
 void use_casters(Game& g, Army& A, int32_t kind) {
-	if (kind != 0) return;
 	for (int32_t i = 0; i < A.num_groups; i++) {
 		const int32_t gi = A.list[size_t(i)];
 		if (gi < 0) continue;
@@ -1304,8 +1302,11 @@ void use_casters(Game& g, Army& A, int32_t kind) {
 			const int32_t o = gr.list[size_t(k)];
 			if (o < 0) continue;
 			Unit* u = g.unit(A.who, o);
-			if (!u || !u->alive() || !(u->ptype->unit_flags2 & 0x20)) continue;
-			if (think_spellcaster(g, *u)) return;
+			if (!u || !u->alive()) continue;
+			const bool pick = kind == 0   ? (u->ptype->unit_flags2 & 0x20) != 0
+			                  : kind == 1 ? type_is(*u->ptype, ptype::kSpy)
+			                              : (u->ptype->unit_flags2 & 0x10) != 0;
+			if (pick && think_spellcaster(g, *u)) return;
 		}
 	}
 }

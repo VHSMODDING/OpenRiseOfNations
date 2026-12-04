@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "sim/ai.hpp"
 #include "sim/fog.hpp"
 #include "sim/game.hpp"
 #include "sim/rules.hpp"
@@ -123,6 +124,74 @@ int32_t has_general(const Game& g, const Object& ob, uint32_t mask, int32_t type
 	if (ob.who < 0 || ob.who >= 8) return -1;
 	if (type >= kUnits && type < kEndUnits && LD(g, ob.who).num_units[size_t(type - kUnits)] == 0) return -1;
 	return find_hero(g, ob.x, ob.y, ob.who, mask, type, slack);
+}
+
+int32_t find_gov_hero(const Game& g, int32_t x, int32_t y, int32_t who) {
+	return objects_find_unit(g, x, y, search::kFriendly, who, -1, 0x20000, filter::kGovHero, 0, 0, filter::kAll, 0, 0);
+}
+
+int32_t supplies_init(Game& g, int32_t who, int32_t o) {
+	auto& v = g.supplies[size_t(who)];
+	int32_t& mark = LD(g, who).supply_mark;
+	int32_t slot = -1;
+	for (int32_t i = 0; i < mark; i++)
+		if (!(v[size_t(i)].flags & 1)) {
+			slot = i;
+			break;
+		}
+	if (slot < 0) {
+		if (mark < int32_t(v.size())) {
+			slot = mark;
+			mark++;
+		} else {
+			v.emplace_back();
+			slot = int32_t(v.size()) - 1;
+		}
+	}
+	mark = std::max(mark, slot + 1);
+	SupplyRec& s = v[size_t(slot)];
+	s.slot = int16_t(slot);
+	s.o = int16_t(o);
+	s.who = int8_t(who);
+	s.flags = 1;
+	return slot;
+}
+
+void supplies_close(Game& g, int32_t who, int32_t slot) {
+	auto& v = g.supplies[size_t(who)];
+	if (slot < 0 || size_t(slot) >= v.size()) return;
+	SupplyRec& s = v[size_t(slot)];
+	s.flags &= uint8_t(~1);
+	s.who = -1;
+	s.o = -1;
+	int32_t& mark = LD(g, who).supply_mark;
+	while (mark > 0 && !(v[size_t(mark - 1)].flags & 1)) mark--;
+}
+
+// SUPPLY_WAGONS_1..3 (763..765); the BUY_SELL tribe-bonus branch of the loop is out of its range.
+int32_t supply_upgrade(const Game& g, int32_t who) {
+	int32_t n = 0;
+	for (int32_t t = 763; t <= 765; t++) n += has_preq(g, who, t) ? 1 : 0;
+	return n;
+}
+
+int32_t supply_radius(const Game& g, int32_t who) {
+	int32_t r = konst(g, "supply_radius") + konst(g, "supply_radius_upgrade") * supply_upgrade(g, who);
+	if (has_wonder(g, who, 0x211)) r += konst(g, "terra_cotta_range");  // TERRA_COTTA_ARMY
+	return r;
+}
+
+int32_t find_supply(const Game& g, int32_t x, int32_t y, int32_t who) {
+	if (who < 0 || who >= 8) return -1;
+	const auto& v = g.supplies[size_t(who)];
+	const int32_t mark = LD(g, who).supply_mark;
+	for (int32_t i = 0; i < mark && size_t(i) < v.size(); i++) {
+		if (!(v[size_t(i)].flags & 1)) continue;
+		const Unit* u = hero_unit(g, who, v[size_t(i)].o);
+		if (!u || !u->on_map()) continue;
+		if (vector_dist(u->x - x, u->y - y) <= supply_radius(g, who) * 0xc0) return i;
+	}
+	return -1;
 }
 
 int32_t leader_has_general(const Game& g, int32_t who, int32_t x, int32_t y, uint32_t mask, int32_t type,

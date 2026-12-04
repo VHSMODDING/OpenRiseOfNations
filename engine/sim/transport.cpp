@@ -1,6 +1,8 @@
 // Amphibious transport (see transport.hpp).
 #include "sim/transport.hpp"
 
+#include "sim/ai.hpp"
+
 #include "sim/combat.hpp"
 #include "sim/combat_internal.hpp"
 #include "sim/garrison.hpp"
@@ -202,7 +204,7 @@ void transport_unload(Game& g, Unit& boat) {
 			if (!u.path.empty()) u.path.back().flags &= ~pathflag::kTransport;
 		} else {
 			unit_reset_move_orders(boat);
-			if (!(u.unit_masks & umask::kAiControl)) {  // TODO(AI armies): get_army < 0 also qualifies
+			if (!(u.unit_masks & umask::kAiControl) || object_get_army(g, u) < 0) {
 				Group tmp;
 				group_clear(tmp, -1);
 				group_add(g, tmp, boat.o, boat.who, 0, 0);

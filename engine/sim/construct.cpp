@@ -4,6 +4,9 @@
 // Build::process, Wall::inc_time, Group::action_disband.
 #include <algorithm>
 
+#include "sim/garrison.hpp"
+#include "sim/plunder.hpp"
+#include "sim/heroes.hpp"
 #include "sim/capture.hpp"
 #include "sim/combat.hpp"
 #include "sim/combat_internal.hpp"
@@ -734,19 +737,7 @@ void build_process(Game& g, Build& b) {
 	const int32_t who = b.who;
 	Leader& l = LD(g, who);
 	if (b.healing) b.healing--;
-	if (b.build_masks & bmask::kEjecting) {
-		// Build::process_ejection @6201e0: one occupant per frame.
-		if (b.inside_down >= 0) {
-			Unit* u = g.unit(b.inside_down_who, b.inside_down);
-			if (u) {
-				Unit* c = u;
-				for (int guard = 0; c->o_up >= 0 && guard < 64; guard++) c = g.unit(c->who, c->o_up);
-				unit_come_out(g, *c, 1);
-			}
-		} else {
-			b.build_masks &= ~bmask::kEjecting;
-		}
-	}
+	if (b.build_masks & bmask::kEjecting) build_process_ejection(g, b);  // @6201e0
 	// (HOLDS_AIR: Object::do_launch, TODO(air))
 	if (b.ptype->attack != 0) build_process_attack(g, b);
 	if (!b.alive()) return;
@@ -824,7 +815,9 @@ void build_process(Game& g, Build& b) {
 		// (d) the 64-frame capture poll and the AI's repair call (sim/capture.cpp); a capture ends Build::process.
 		if (build_capture_poll(g, b)) return;
 		if (C.race != who) {
-			// (THECITIZEN inside: TODO(heroes))
+			// THECITIZEN (0x164) covering the city: its timer goes back thecitizen_assimilation_speed - 1 each frame
+			// (Build::process @61ff27, has_general(0, 0x164)).
+			if (has_general(g, b, 0, 0x164) >= 0) C.assimilation_timer += 1 - K("thecitizen_assimilation_speed");
 			int32_t t = g.frame - C.assimilation_timer;
 			if (tb(g, who, 8)) t = (K("turk_assimilate") + 100) * t / 100;
 			if (who == C.founder) t = (K("reassimilation") + 100) * t / 100;
@@ -867,8 +860,11 @@ void group_action_disband(Game& g, Group& gr, int32_t all) {
 		if (ob->is_unit || !(ob->flags & objflag::kActive)) {
 			if (ob->is_unit) {
 				Unit& u = static_cast<Unit&>(*ob);
-				// Object::disband(0) for a unit: carried units are disbanded first (TODO(garrison)), then die(rnd(3) + 1)
-				// on the map, die(1) off it.
+				// Object::disband(0) for a unit: an Aztec-damaged one pays its slayer first (Unit::plunder, aztec), carried
+				// units are disbanded (TODO(garrison)), then die(rnd(3) + 1) on the map, die(1) off it.
+				if ((u.unit_masks & umask::kAztecDamage) && u.damage_who >= 0 && u.damage_who < 8 &&
+				    (g.leaders[size_t(u.damage_who)].flags & 3) == 3 && has_tribe_bonus(g, u.damage_who, 0))
+					unit_plunder(g, u, u.damage_o, u.damage_who, true, false);
 				if (u.on_map()) {
 					const int32_t d = int32_t(g.rng.get(0, 0xffff) % 3) + 1;  // @6459c3
 					object_die(g, u, d, -1, 0.0f);

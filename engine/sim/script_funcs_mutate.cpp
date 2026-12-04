@@ -1283,6 +1283,21 @@ void install_mutation_funcs(ScriptHost& h) {
 	def("building_unit_bonus_enable", flag_fn(&g.building_unit_bonus, true, false));
 	def("building_resource_bonus_disable", flag_fn(&g.building_resource_bonus, false, false));
 	def("building_resource_bonus_enable", flag_fn(&g.building_resource_bonus, true, false));
+	def("plunder_disable", flag_fn(&g.scen_plunder, false, false));  // @9e5420
+	def("plunder_enable", flag_fn(&g.scen_plunder, true, false));    // @9e53f0
+	// LeaderData +0x914 of a live, active leader (1-based): set clamps to >= 0 and returns -1 (@9e5440); get gives
+	// 1.0 while unset (-1.0), else the scale, and -1.0 for another leader (@9e54a0).
+	def("set_plunder_scale", [&g](NativeCall& c) {
+		const int32_t w = c.arg_int(0) - 1;
+		if (w >= 0 && w < 8 && (g.leaders[size_t(w)].flags & 3) == 3) g.leaders[size_t(w)].plunder_scale = std::max(0.0f, c.arg_float(1));
+		return make_int(-1);
+	});
+	def("get_plunder_scale", [&g](NativeCall& c) {
+		const int32_t w = c.arg_int(0) - 1;
+		if (w < 0 || w >= 8 || (g.leaders[size_t(w)].flags & 3) != 3) return make_float(-1.0f);
+		const float s = g.leaders[size_t(w)].plunder_scale;
+		return make_float(s == -1.0f ? 1.0f : s);
+	});
 	def("unit_costs_disable", flag_fn(&g.scen.units_free, true, false));
 	def("unit_costs_enable", flag_fn(&g.scen.units_free, false, false));
 	def("building_costs_disable", flag_fn(&g.scen.buildings_free, true, false));

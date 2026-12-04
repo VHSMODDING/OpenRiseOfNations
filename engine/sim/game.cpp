@@ -124,7 +124,7 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 	base_rules = &r;
 	// ScenarioFuncSet::init: the script state of ScenarioData.
 	scen = ScenarioData();
-	buildings_gather = building_unit_bonus = building_resource_bonus = true;
+	buildings_gather = building_unit_bonus = building_resource_bonus = scen_plunder = true;
 	// World grid with goods, items and buildings (docs/world-spec.md section 3); units are created below through
 	// Objects::init_unit, whose add_to_world / guy placement stamp their footprints.
 	Scenario no_units = s;

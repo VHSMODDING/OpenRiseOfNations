@@ -71,7 +71,8 @@ constexpr int32_t kAll = 0, kFriendly = 1, kPeace = 2, kEnemy = 3, kAllied = 4, 
 }
 namespace filter {  // FilterIndex
 constexpr int32_t kAll = 0, kType = 1, kBaseType = 2, kNotMe = 3, kNotUnderAttack = 8, kCombat = 9, kTarget = 11,
-                  kNotBusy = 12, kDomain = 13, kNotDomain = 14, kCanGarrison = 21;
+                  kNotBusy = 12, kDomain = 13, kNotDomain = 14, kSpellTarget = 20, kCanGarrison = 21,
+                  kGovHero = 23;
 }
 bool ai_has_market(const Game& g, int32_t who);  // LeaderData::has_market @6d5410
 // ObjectsData::find_city @65ba90 (any leader passing the search relation; 0x200 = same region).
@@ -82,6 +83,10 @@ int32_t objects_find_city(const Game& g, int32_t x, int32_t y, int32_t search, i
 int32_t objects_find_unit(const Game& g, int32_t x, int32_t y, int32_t search, int32_t who, int32_t radius,
                           int32_t flags, int32_t filter, int32_t f1, int32_t f2, int32_t filter2, int32_t f3,
                           int32_t f4);
+// ObjectsData::find @65c6b0: units and buildings (valid, any placement); radius >= 0 under 10 wcoord circles walks
+// the wcoord lists, else every object. first: stop at the first match. The match's leader is g.find_who.
+int32_t objects_find(const Game& g, int32_t x, int32_t y, int32_t search, int32_t who, int32_t radius, int32_t filter,
+                     int32_t f1, int32_t f2, bool first = false);
 // ObjectsData::find_building @65d260.
 int32_t objects_find_building(const Game& g, int32_t x, int32_t y, int32_t search, int32_t who, int32_t radius,
                               int32_t flags, int32_t filter, int32_t f1, int32_t f2);

@@ -15,6 +15,7 @@
 #include "sim/nuke.hpp"
 #include "sim/combat.hpp"
 #include "sim/garrison.hpp"
+#include "sim/snapshot.hpp"
 
 #include <cstdarg>
 
@@ -919,6 +920,19 @@ void MapRenderer::stepSimulation(int frames) {
 	if (frames > 0) syncSimBuildings();
 }
 
+uint32_t MapRenderer::scriptChecksum() {
+	const ron::sim::ScriptPresentation* p = _game ? pres() : nullptr;
+	if (!p) return 0;
+	uint32_t h = 2166136261u;
+	auto mix = [&](uint32_t x) { h = (h ^ x) * 16777619u; };
+	mix(uint32_t(p->next_seq));
+	for (const ron::sim::ScriptObjective& o : p->objectives) {
+		for (char c : o.id) mix(uint8_t(c));
+		mix(uint32_t(o.frame)), mix(uint32_t(o.completed));
+	}
+	return h;
+}
+
 // LAN: a checksum of the simulation state the peers compare (frame, random seed, every unit's place and state).
 uint32_t MapRenderer::netChecksum() {
 	return ron::net::state_checksum(*_game, _curView);
@@ -1098,6 +1112,21 @@ std::vector<int32_t> MapRenderer::ownAirObjects() {
 		if (who == me && b && ron::sim::num_aircraft_limit(*_game, *b) > 0) v.push_back(o);
 	}
 	return v;
+}
+
+bool MapRenderer::commandSpellAt(Pt p) {
+	// Options::picked_spot -> target_spell: the object under the cursor; GroupOut::validate_spell keeps the order
+	// only if some selected caster may cast it there (the sim re-checks every frame).
+	const std::vector<int32_t> objs = ownSelectedUnits();
+	const int me = localPlayer();
+	const int32_t t = _targetSpell;
+	_targetSpell = -1;
+	if (objs.empty() || t < 0) return false;
+	int32_t tw = -1, to = -1, type = -1;
+	if (!pickAt_who_o_type(p, tw, to, type)) return false;
+	if (!ron::sim::spell_is_valid_target(*_game, t, me, to, tw)) return false;
+	issueAs_block(me, [&]() -> bool { return _cm.issue_spell(*_game, objs, t, to, tw); });
+	return true;
 }
 
 bool MapRenderer::commandAirstrikeAt(Pt p) {
@@ -2734,7 +2763,7 @@ std::vector<hud::Option> MapRenderer::hudOptions() {
 	c.game = _game.get();
 	c.me = localPlayer();
 	c.selected = &_selected, c.selected_builds = &_selectedBuilds;
-	c.targeting = _targeting, c.place_type = _placeType, c.build_page = _buildPage;
+	c.targeting = _targeting, c.place_type = _placeType, c.build_page = _buildPage, c.target_spell = _targetSpell;
 	c.own_air = !_selected.empty() && !ownAirObjects().empty();
 	c.advanced = _advancedMenu;
 	c.unit_type = [this](int who, int o) {
@@ -3511,6 +3540,12 @@ void MapRenderer::runOption_object_modifiers(int option, int object, uint32_t m)
 		}
 		case cmdcard::kOptSpell: {
 			// SPELL: the selected units cast `object` (Group::action_spell picks the casters).
+			// Options::do_spell: a spell with a target flag (spell_flags & 0xe) enters selecting_spot; the click goes
+			// through picked_spot -> target_spell.
+			if (_game->type(object).spell_flags & ron::sim::spell::kTargetMask) {
+				_targeting = cmdcard::kOptSpell, _targetSpell = object;
+				break;
+			}
 			const std::vector<int32_t> objs = ownSelectedUnits();
 			issueAs_block(me, [&]() -> bool { return _cm.issue_spell(*_game, objs, object); });
 			break;
@@ -3898,6 +3933,7 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 		if (_targeting == hud::kOptGarrison) commandGarrisonAt(toDrawable(p));
 		if (_targeting == hud::kOptAirstrike) commandAirstrikeAt(toDrawable(p));
 		if (_targeting == hud::kOptAirPatrol) commandAirPatrolAt(toDrawable(p));
+		if (_targeting == cmdcard::kOptSpell) commandSpellAt(toDrawable(p));
 		_targeting = -1;
 	} else if (pres() && pres()->mouse_selection_disabled) {
 		_boxing = false;  // mouse_selection_disable: clicks and boxes select nothing
@@ -4492,16 +4528,45 @@ void MapRenderer::fillScriptInput() {
 		const Sz size = me->drawSize();
 		const float z = std::max(0.0f, me->_terrain.sample_height(float(x), float(y)));
 		const simd_float2 sp = me->screenOf(simd_make_float3(float(x), float(y), z));
-		return sp.x >= 0 && sp.y >= 0 && sp.x < float(size.width) && sp.y < float(size.height);
+		const bool v = sp.x >= 0 && sp.y >= 0 && sp.x < float(size.width) && sp.y < float(size.height);
+		me->_lookLog.push_back({me->_game ? me->_game->frame : 0, uint8_t(v)});
+		return v;
 	};
 	in->keystate = _keys;
-	in->user_warnings |= _pendingWarnings;
-	_pendingWarnings = 0;
 	// ScenarioData::sound: "still playing" while our player plays it; otherwise the WAV-length model decides, so a sound
 	// the script starts within a frame is never reported finished before it was heard.
 	in->sound_state = (_audio && _audio->voice_playing()) ? 0 : -1;
 	in->graphic_clock = int32_t(_timeMs);
 	in->player_profile_name = "Player";
+	// Saves: what the scripts will read this frame, by change.
+	std::vector<uint8_t> state = savegame::encode_input(*in, _pendingWarnings), change;
+	if (savegame::diff_input(_inputState, state, change)) _inputLog.push_back({_game->frame, std::move(change)});
+	_inputState = std::move(state);
+	in->user_warnings |= _pendingWarnings;
+	_pendingWarnings = 0;
+}
+
+// While resuming: the interface the scripts saw at this frame when the game was played (recorded by
+// fillScriptInput), and their is_on_screen answers in call order. Saves without them get the idle interface.
+void MapRenderer::replayScriptInput() {
+	ron::sim::ScriptInput* in = ron::sim::script_input(*_game);
+	if (!in || !_replaySave || _replaySave->inputs.empty()) {
+		fillScriptInput();
+		return;
+	}
+	const auto& inputs = _replaySave->inputs;
+	bool applied = false;
+	while (_replayInputNext < inputs.size() && inputs[_replayInputNext].frame <= _game->frame)
+		savegame::apply_input(_inputState, inputs[_replayInputNext++].change, *in), applied = true;
+	if (!applied) savegame::apply_input(_inputState, {}, *in);  // unchanged since the last frame
+	MapRenderer* weakSelf = this;
+	in->on_screen = [weakSelf](int32_t, int32_t) {
+		MapRenderer* me = weakSelf;
+		const auto& looks = me->_replaySave ? me->_replaySave->looks : std::vector<savegame::Save::Look>();
+		const bool v = me->_replayLookNext < looks.size() && looks[me->_replayLookNext++].value != 0;
+		me->_lookLog.push_back({me->_game->frame, uint8_t(v)});
+		return v;
+	};
 }
 
 scriptview::Env MapRenderer::scriptEnv() {
@@ -4680,6 +4745,33 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 	}
 	if ((ev.kind >= 10 && ev.kind <= 20) || (ev.kind >= 22 && ev.kind <= 25) || ev.kind == 5 || ev.kind == 6)
 		return eventMessage2(ev, color, ticks, env);
+	if (ev.kind == 26 || ev.kind == 27) {
+		// Unit::plunder (26): 0x11ea4 "Plunder: +" (0x11e90 for a hero) + N + " " + good, or the Inca refund list
+		// joined by 0x11e7c; Build::plunder (27): 0x898 (own building) / 0x8ac with $NUMBER0 and the good. Neon,
+		// located, S_CARAVAN_PLUNDERED / S_BUILDING_PLUNDERED.
+		if (ev.who != me) return {};
+		auto gname = [&](int k) { return k >= 0 && k < 6 ? sim::to_utf8(_game->type(k).display_name) : std::string(); };
+		color = _sview.leader_neon(env, me);
+		_msgX = ev.x, _msgY = ev.y;
+		_msgSound = ev.kind == 26 ? "CARAVAN_PLUNDERED" : "BUILDING_PLUNDERED";
+		if (ev.kind == 26) {
+			std::string t = loc.translated_at_offset(ev.other == 1 ? 0x11e90 : 0x11ea4);
+			if (ev.value >= 0) return t + std::to_string(ev.value) + loc.translated_at_offset(0x11e40) + gname(ev.o);
+			bool first = true;
+			for (int k = 0; k < 6; k++) {
+				if (ev.goods[size_t(k)] == 0) continue;
+				if (!first) t += loc.translated_at_offset(0x11e7c);
+				t += std::to_string(ev.goods[size_t(k)]) + loc.translated_at_offset(0x11e40) + gname(k);
+				first = false;
+			}
+			return t;
+		}
+		std::string t = loc.translated_at_offset(ev.other == 1 ? 0x898 : 0x8ac);
+		for (const char* key : {"$NUMBER0", "$NUMBER1", "$NUMBER2"}) t = subst(t, key, std::to_string(ev.value));
+		for (const char* key : {"$GOODNAME0", "$GOODNAME1", "$GOODTYPE0", "$GOODTYPE1", "$RESOURCENAME0", "$RESOURCENAME1"})
+			t = subst(t, key, gname(ev.o));
+		return t;
+	}
 	if (ev.kind != 1 || (ev.who != me && ev.other != me)) return {};
 	std::string city;
 	if (ev.who >= 0 && ev.who < 8 && ev.value >= 0 && size_t(ev.value) < _game->cities[size_t(ev.who)].size())
@@ -4927,6 +5019,10 @@ bool MapRenderer::saveGame(const std::string& path, std::string* error) {
 	s.frame = _game->frame;
 	s.commands = _cm.recorded;
 	s.popups = _popupLog;
+	s.inputs = _inputLog;
+	s.looks = _lookLog;
+	s.snapshot = ron::sim::snapshot_save(*_game);
+	s.snapshot_layout = ron::sim::snapshot_layout();
 	std::string name = _scenarioArg;
 	if (const size_t k = name.find_last_of("/\\"); k != std::string::npos) name = name.substr(k + 1);
 	if (const size_t k = name.rfind('.'); k != std::string::npos && name.rfind("random:", 0) != 0) name = name.substr(0, k);
@@ -4937,17 +5033,37 @@ bool MapRenderer::saveGame(const std::string& path, std::string* error) {
 	return savegame::write(path, s, error);
 }
 
-// Executes the save's commands and popup answers frame by frame as stepSimulation would (commands of frame f, then
+// With a state snapshot this build can read, applies it at once (the logs go on from the save's). Otherwise executes
+// the save's commands and popup answers frame by frame as stepSimulation would (commands of frame f, then
 // Game::do_frame), without presentation, then drops the messages and script events of the replayed frames.
-// TODO(saves): scripts that read the interface (ScriptInput: selection, cursor, panels; tutorials) see the idle
-// interface while resuming, so such games may resume differently.
+// Scripts that read the interface (tutorials) get back what they read when the game was played (replayScriptInput).
 bool MapRenderer::resumeFrom(const savegame::Save& s, std::string* error) {
 	if (!_game) {
 		if (error) *error = "no game";
 		return false;
 	}
 	if (!g_lan) _game->local_play = s.local_play;  // LAN: the seat this peer was given
+	if (!s.snapshot.empty() && s.snapshot_layout == ron::sim::snapshot_layout()) {
+		const int32_t local = _game->local_play;
+		std::string e;
+		if (!ron::sim::snapshot_load(*_game, s.snapshot, &e)) {
+			// The walk stops at the first field that does not fit, so the game is half loaded: nothing to go on with.
+			if (error) *error = "damaged state snapshot: " + e;
+			return false;
+		}
+		_game->local_play = local;
+		_cm.recorded = s.commands;
+		_popupLog = s.popups, _replayPopups.clear(), _replayPopupNext = 0;
+		_inputLog = s.inputs, _lookLog = s.looks;
+		_inputState.clear();  // the next record is a full state
+		finishResume();
+		return true;
+	}
 	_replayPopups = s.popups, _replayPopupNext = 0;
+	_replaySave = &s, _replayInputNext = _replayLookNext = 0;
+	_inputState.clear();
+	_inputLog = s.inputs;  // the recording goes on from the saved frame
+	_lookLog.clear();
 	_replaying = true;
 	size_t k = 0;
 	const size_t n = s.commands.size();
@@ -4956,11 +5072,19 @@ bool MapRenderer::resumeFrom(const savegame::Save& s, std::string* error) {
 	};
 	while (_game->frame < s.frame) {
 		run_cmds();
-		fillScriptInput();
+		replayScriptInput();
 		_game->do_frame();
 	}
 	run_cmds();
 	_replaying = false;
+	_replaySave = nullptr;
+	finishResume();
+	if (k != n && error) *error = "some commands were after the saved frame";
+	return true;
+}
+
+// After a resume: the LAN lockstep and the presentation start again at the saved frame.
+void MapRenderer::finishResume() {
 	if (g_lan) {  // the lockstep starts again at the saved frame on every peer
 		g_lan->begin(_game->frame);
 		_netSent = _game->frame - 1;
@@ -4971,8 +5095,6 @@ bool MapRenderer::resumeFrom(const savegame::Save& s, std::string* error) {
 	_prevView = _curView;
 	indexPrevView();
 	syncSimBuildings();
-	if (k != n && error) *error = "some commands were after the saved frame";
-	return true;
 }
 
 // After each Game::do_frame: the presentation queue, the local game-over, and --script-log output.
@@ -5016,12 +5138,19 @@ void MapRenderer::consumeScript() {
 			if (_headless) std::printf("frame %d: chat: %s\n", _game->frame, line.c_str());
 			continue;
 		}
+		if (ev.kind == 28) {  // city alarm / all clear (Group::action_alarm)
+			if (ev.who != me) continue;
+			const char* snd = ev.value ? "SOUND_ALARM" : "ALL_CLEAR";
+			if (_sviewOn) _sview.play_global(snd, cb);
+			if (_headless) std::printf("frame %d: sound %s\n", _game->frame, snd);
+			continue;
+		}
 		if (ev.kind == 21) {  // a nuke went off (NukeOut)
 			_nukeImpacts.push_back({ev.frame, float(ev.x), float(ev.y), float(ev.value)});
 			continue;
 		}
 		if (ev.kind == 1 || ev.kind == 2 || ev.kind == 5 || ev.kind == 6 || ev.kind == 9 || (ev.kind >= 10 && ev.kind <= 20) ||
-		    (ev.kind >= 22 && ev.kind <= 25)) {
+		    (ev.kind >= 22 && ev.kind <= 27)) {
 			uint32_t color = 0;
 			int ticks = 0;
 			bool blink = false;
@@ -5248,6 +5377,13 @@ void* MapRenderer::cursorAt(Pt p) {
 			cid = ron::kCursorAttackTo;
 		} else if (_targeting == hud::kOptRepair) {
 			cid = ron::kCursorRepair;
+		} else if (_targeting == cmdcard::kOptSpell) {
+			// Options::do_spell cursor per spell: bribe 0x1f, pilfer 0x20, counterintel 0x21, double agent 0x3b,
+			// sabotage 0xc, sniper (and the default) 4.
+			namespace sp = ron::sim::spell;
+			cid = _targetSpell == sp::kBribe ? 0x1f : _targetSpell == sp::kPilfer ? 0x20
+			    : _targetSpell == sp::kCounterintel ? 0x21 : _targetSpell == sp::kInformer ? 0x3b
+			    : _targetSpell == sp::kSabotage ? 0xc : 4;
 		} else if (!_selected.empty() && _placeType < 0) {
 			int32_t who = -1, o = -1, type = -1;
 			const int me = localPlayer();

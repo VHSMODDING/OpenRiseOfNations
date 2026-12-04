@@ -3,7 +3,11 @@
 // add_death and the DeathObj pool.
 #include <algorithm>
 
+#include <cstdio>
+#include <cstdlib>
+
 #include "sim/combat_internal.hpp"
+#include "sim/garrison.hpp"
 #include "sim/economy.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
@@ -57,14 +61,21 @@ bool death_blocks(const Game& g, const DeathObj& d) {
 
 // ---------------------------------------------------------------- die / close
 
-// Object::close @647160 (the alive part; contents ejection and scenario ignore lists: TODO).
+// Object::close @647160 (the alive part; scenario ignore lists: TODO).
 void object_close(Game& g, Object& ob, int32_t death) {
 	if (ob.alive()) {
 		if (!on_map(ob)) {
-			// TODO(garrison): remove_from_inside.
+			if (ob.is_unit) remove_from_inside(g, static_cast<Unit&>(ob));
 			remove_from_world(g, ob);
 		} else {
-			// TODO(garrison): num_inside -> eject_contents / kill_contents.
+			// The occupants: a building ejects them (deferred, also after its death); a transport or an air carrier
+			// takes them down with it.
+			if (std::getenv("RON_GARRISON_TRACE"))
+				std::printf("  f%-5d CLOSE %d:%d inside %d\n", g.frame, ob.who, ob.o, object_num_inside(g, ob, true));
+			if (object_num_inside(g, ob, true) != 0) {
+				if (!carries_air(g, ob) && !ob.is_unit) object_eject_contents(g, ob, 1, -1, 1);
+				else object_kill_contents(g, ob);
+			}
 			if (death == 0 || !blocks_while_dead(ob)) remove_from_world(g, ob);
 		}
 		if (ob.is_unit) objects_remove_units(g, ob.who);
@@ -111,9 +122,21 @@ void unit_close(Game& g, Unit& u, int32_t death, int32_t gpiece, float deg) {
 			u.unit_masks2 &= ~(umask2::kMarineEntrench | umask2::kAntipaterEntr);
 			u.unit_masks &= ~umask::kEntrenched;
 		}
-		if (who < 8) g.leaders[size_t(who)].flags |= 0x800000u;  // LEADER_CALC_UNIT_STATS
-		// TODO(economy / heroes): spies (Kremlin), governor hero respawn, carried production, planes leaving their
-		// carrier, gatherer doobers, Lakota / American recompute flags.
+		if (who < 8) {
+			Leader& l = g.leaders[size_t(who)];
+			l.flags |= 0x800000u;  // LEADER_CALC_UNIT_STATS
+			// A Kremlin spy (SPY with unit_masks2 0x400, not a decoy) lets the Kremlin train the next one.
+			if (u.type == ptype::kSpy && (u.unit_masks2 & 0x400) && !(u.unit_masks & umask::kDecoy) &&
+			    has_wonder(g, who, ptype::kKremlin))
+				l.flags |= leaderflag::kKremlinSpy;
+			// A government hero comes back gov_hero_respawn x 15 frames later (Build::process at the Senate / capital).
+			if (u.ptype->unit_flags & 0x4000000) {
+				static const int off = constant_offset("gov_hero_respawn");
+				l.gov_hero_frame = (off >= 0 ? g.rules->constants.at(uint32_t(off)) : 0) * 15 + g.frame;
+			}
+		}
+		// TODO(economy): carried production, planes leaving their carrier, gatherer doobers, Lakota / American
+		// recompute flags.
 		const int32_t t = u.type;
 		if (t == 0x3d || t == 0x3e || t == 400) {
 			if (who < kNumLeaders) g.leaders[size_t(who)].flags |= leaderflag::kRecompute;
@@ -187,7 +210,11 @@ void unit_close(Game& g, Unit& u, int32_t death, int32_t gpiece, float deg) {
 			heroes_close(g, u.who, u.hero);
 			u.hero = -1;
 		}
-		// TODO(supplies / specials): close_supply, close_special;
+		if (u.supply >= 0 && u.who < 8 && (u.ptype->unit_flags2 & 0x40)) {  // Supplies::close_supply
+			supplies_close(g, u.who, u.supply);
+			u.supply = -1;
+		}
+		// TODO(specials): close_special;
 		// aircraft carriers re-anchor their planes' patrol points.
 	}
 	if (death != 0) {

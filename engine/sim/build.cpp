@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "sim/combat.hpp"
+#include "sim/heroes.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/groups.hpp"
@@ -683,8 +684,12 @@ void build_activate_full(Game& g, Build& b, bool loading, bool msg, bool count) 
 		} else if (is_t(g, t, ptype::kMarket)) {
 			if (ct) ct->city_flags |= cityflag::kHasMarket;
 		} else if (is_t(g, t, ptype::kSenate)) {
-			// TODO(gov heroes): the government hero spawn (train(get_gov_hero) when none is near and
-			// gov_hero_frame <= frame); needs ObjectsData::find_unit with FILTER_GOV_HERO.
+			// The government hero: trained when the leader has had one (gov_hero_frame >= 0), none is alive and its
+			// respawn time has come.
+			if (l.gov_hero_frame >= 0 && !loading && find_gov_hero(g, b.x, b.y, who) < 0 && l.gov_hero_frame <= g.frame) {
+				const int32_t h = get_gov_hero(g, who);
+				if (h >= 0) build_train(g, b, h);
+			}
 			if (in_city && !loading) {
 				l.senates_built++;
 				int32_t c = -1, w = -1;

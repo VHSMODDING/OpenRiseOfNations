@@ -162,7 +162,7 @@ int32_t get_speed(const Game& g, const Unit& u, int32_t x, int32_t y, bool nocap
 		if (u.unit_masks & umask::kZoc) s /= 2;
 		const int32_t tx = tcoord_of(x), ty = tcoord_of(y);
 		if (u.z < 1 && g.world.in_t(tx, ty) && (g.world.t(tx, ty) & tmask::kRiverB)) s /= 2;  // ford
-		// TODO(heroes): ObjectData::has_general(0, 0x162) >= 0 and is_siege (unit_flags 0x20000) -> s *= 2
+		if (has_general(g, u, 0, 0x162) >= 0 && type_is_siege(*u.ptype)) s *= 2;  // 0x162 doubles siege speed
 	}
 	if (!nocap && u.group >= 0 && u.group < kNumGroups && at == kOrderNone) {
 		const int32_t gs = g.groups.g[size_t(u.group)].speed;  // Group +0x40
@@ -747,8 +747,7 @@ int32_t do_move(Game& g, Unit& u, Order& m) {
 
 	// 6. Modern infantry without a general snap to guy 0 and pack.
 	if (((u.o * 17 + g.frame) & 0x7f) == 0 && !(u.unit_masks & umask::kInCombat) && unit_is_modern_infantry(g, u) &&
-	    !u.guys.empty()) {
-		// TODO(heroes): only when ObjectData::has_general(0x8000, -1) < 0 (no general nearby).
+	    !u.guys.empty() && has_general(g, u, 0x8000, -1) < 0) {
 		const uint32_t ga = u.guys[0].angle;
 		const int32_t gx = u.guys[0].x, gy = u.guys[0].y;
 		unit_set_angle(g, u, ga, true);

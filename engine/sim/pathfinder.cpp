@@ -13,6 +13,7 @@
 #include "sim/game.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
+#include "sim/snapshot.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
@@ -82,6 +83,59 @@ struct SavedSearch {
 };
 
 void free_saved_search(SavedSearch* s) { delete s; }
+
+// Snapshots (sim/snapshot.hpp): node pointers are written as arena indices (-1 null).
+BlockSnapshot* saved_search_blocks(SavedSearch* s) { return s ? &s->blocks : nullptr; }
+
+void snapshot_search(snap::Ar& a, std::unique_ptr<SavedSearch, SavedSearchDel>& sp) {
+	uint8_t has = sp != nullptr;
+	a.raw(&has, 1);
+	if (a.loading) sp.reset(has ? new SavedSearch() : nullptr);
+	if (!has || !sp) return;
+	SavedSearch& s = *sp;
+	std::map<const PathNode*, int32_t> index;
+	if (!a.loading)
+		for (size_t k = 0; k < s.nodes.size(); k++) index[&s.nodes[k]] = int32_t(k);
+	auto ptr = [&](PathNode*& p) {
+		int32_t i = -1;
+		if (!a.loading && p) {
+			const auto it = index.find(p);
+			i = it == index.end() ? -2 : it->second;
+		}
+		a.raw(&i, 4);
+		if (i == -2) a.ok = false;  // a node outside the arena: cannot be written
+		if (a.loading) p = i >= 0 && size_t(i) < s.nodes.size() ? &s.nodes[size_t(i)] : nullptr;
+	};
+	const uint32_t n = a.count(s.nodes.size());
+	if (a.loading) s.nodes.assign(n, PathNode{});
+	for (PathNode& nd : s.nodes) {
+		PathNode* parent = nd.parent;
+		nd.parent = nullptr;  // written as an index below
+		a.raw(&nd, sizeof nd);
+		nd.parent = parent;
+	}
+	for (PathNode& nd : s.nodes) ptr(nd.parent);
+	auto tree = [&](auto& m) {
+		const uint32_t c = a.count(m.size());
+		if (!a.loading) {
+			for (auto& [k, v] : m) {
+				auto key = k;
+				snap::field(a, key);
+				ptr(v);
+			}
+			return;
+		}
+		m.clear();
+		for (uint32_t i = 0; i < c && a.ok; i++) {
+			typename std::decay_t<decltype(m)>::key_type key{};
+			snap::field(a, key);
+			ptr(m[key]);
+		}
+	};
+	tree(s.open);
+	tree(s.closed);
+	snap::fields(a, s.refs, s.valid, s.blocks, s.seq);
+}
 
 namespace {
 

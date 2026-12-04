@@ -16,6 +16,7 @@
 #include "sim/compass.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
+#include "sim/heroes.hpp"
 #include "sim/orders.hpp"
 #include "sim/production.hpp"
 
@@ -103,9 +104,9 @@ bool unit_process_supply(const Game& g, const Unit& u) {
 	if (u.unit_masks & umask::kSevereAttrition) return false;
 	if (u.ptype->unit_flags2 & 0x40) return false;  // is_supply
 	if (u.type == kMilitia) return false;
-	// TODO(combat-spec 7.4): Supplies::find_supply and the supplying generals (has_general 0x16b / 0x176 / 0x16e).
-	(void)g;
-	return false;
+	if (find_supply(g, u.x, u.y, u.who) >= 0) return true;
+	// Supplying generals: DARIUS 0x16b, KUTUZOV 0x176, 0x16e (has_general carries the num_units gate).
+	return has_general(g, u, 0, 0x16b) >= 0 || has_general(g, u, 0, 0x176) >= 0 || has_general(g, u, 0, 0x16e) >= 0;
 }
 
 // Unit::process_attrition (every 32 frames): sets `attrition` (the period) and the attrition masks.

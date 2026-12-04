@@ -1,0 +1,7 @@
+re/decomp/supplies/callers.txt
+1
+Supplies::init_supply
+Supplies::close_supply
+Supplies::find_supply
+UnitData::in_supply
+SupplyData::get_radius

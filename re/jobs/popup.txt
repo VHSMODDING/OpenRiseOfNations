@@ -1,0 +1,4 @@
+re/decomp/popup
+BasePop::exec
+Popup::Popup
+ScriptLib::popup_.*

@@ -1,0 +1,3 @@
+re/decomp/supplies
+Supplies::.*
+UnitData::in_supply

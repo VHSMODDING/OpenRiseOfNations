@@ -121,10 +121,68 @@ Validity: `SpellTypeData::is_castable` @675bc0, `is_valid_target` @6763c0, `get_
   heroes at `french_supply_heal_rate`: 0x161 in allied territory, 0x163 in allied or no territory, 0x165 unless
   unit_masks 0x80 without unit_masks2 0x40000.
 
-To do: `UnitData::los` (Ptolemy 0x16a for role 0x420, CEO 0x165), the supply-wagon heal (Supplies::find_supply),
-siege speed 0x162, BuildData::attack (general in a tower).
+- `UnitData::los` @6100c0 (ported in `object_los`): Ptolemy 0x16a for role 0x420, CEO 0x165 for non-siege units.
+- Supplies (ported, sim/heroes.*): per-leader list (slot +0, o +2, flag +4, who +5; mark Leader +0x434) kept by
+  Unit::init / Unit::close / Unit::set_type for is_supply units. `SupplyData::get_radius` = supply_radius +
+  supply_radius_upgrade x SUPPLY_WAGONS_1..3 held + terra_cotta_range (wonder 0x211). `find_supply` = the first live,
+  on-map wagon within radius x 192. Used by `process_supply` (no attrition; also DARIUS 0x16b, KUTUZOV 0x176, 0x16e),
+  `process_healing` (supply_heal_rate, + french_supply_heal_rate with tribe bonus 10, Versailles 0x218:
+  versailles rate alone or (sum) / 4) and `in_supply` (siege recharge).
+- `UnitData::get_speed`: siege units x2 near 0x162 (ported).
+
+To do: BuildData::attack (general in a tower).
 
 ## 4. Government heroes, spies (to port)
 
-Government hero spawn / respawn (`gov_hero_respawn`, SENATE), plunder (`Unit::plunder` @605b00, `Build::plunder`
-@623660), THECITIZEN assimilation (cast_assimilate), spies (bribe, pilfer, counterintel, double agent, sabotage).
+Government heroes (ported): Leader +0xa48 `gov_hero_frame` (-1 never had one; Unit::init stamps the frame, Unit::close
+sets `gov_hero_respawn * 15 + frame`). Build::process trains `get_gov_hero` at the SENATE (and at city buildings with
+no Senate) when `gov_hero_frame == frame + 1`; Build::activate (SENATE, not loading) and City::assimilate (active
+SENATE) train it when `gov_hero_frame >= 0`, none exists (`find_unit(SEARCH_FRIENDLY, -1, 0x20000, FILTER_GOV_HERO
+= 23)`) and `gov_hero_frame <= frame`; Build::finished at a SENATE: `gov_hero_frame < 0` -> train, else set_type the
+existing hero to the new government's.
+
+Ported 2026-12-04 (`engine/sim/plunder.cpp`):
+- `Unit::plunder(o, who, aztec, despot)` @605b00, called by `Object::take_damage` (killer not allied, not splash:
+  Aztec attacker with `where` 0x1ab / 0x1ac / 0x1b0 -> aztec; victim CARAVAN 59 / GENERAL 54 / SUPPLYWAGON 63 -> plain;
+  else a THEDESPOT / SPITAMENES of the killer covering the victim and `thedespot_unit_plunder` -> despot; then the Inca
+  refund to the victim's owner), and by `Object::disband` for an Aztec-damaged unit (unit_masks 0x4000 set by
+  take_damage, damage_o / damage_who). Patch >= 9 path: general_plunder (heroes) / caravan_plunder (supply wagons,
+  caravans) in wealth; aztec `min((ages + 1) * aztec_slay_bonus, aztec_slay_cap)` + despot `thedespot_unit_plunder`
+  go to the scarcest good (`bucket + rnd % 25`, game_random) when larger; non-Aztec amounts x `aztec_plunder` / 100
+  for an Aztec killer; ScenarioData::plunder; LeaderData +0x914 plunder scale.
+- `Build::plunder(who)` @623660, from `Object::do_damage` (attacker not air, not splash, not allied) and
+  `SpellType::cast_disband` (the owner): TypeData plunder value / good (+0x2d4 / +0x2d8); Lakota razing gives none;
+  German mines, Tikal temples; a site gives `job_counter_2 / construct_time` of it; else `plunder` % unless the
+  owner razes in a city assimilated to him; Aztec raider `+ aztec_plunder` %; THEDESPOT / SPITAMENES share
+  `thedespot_plunder` % (slack `(ys / 2 + xs) * 192`); Russian owner keeps the base (`russian_plunder_steal`).
+- THECITIZEN (0x164): `Build::process` @61ff27 moves the city's assimilation timer back by
+  `thecitizen_assimilation_speed - 1` each frame while has_general(city, 0, 0x164).
+- `BuildData::attack` @62e610: tower (0x1b7), fort (0x1bb) or city: + general_building_attack x10 with a GENERAL
+  (or graft) inside, obsidian, + antipater_garrison_attack_bonus x10 with ANTIPATER inside.
+- Not ported: `cast_assimilate` @671820 and `cast_pilfer` @673e80 (FROM None in the shipped craftrules and no
+  is_castable exception: nothing casts them), CtW heroes.
+
+### Targeted spells (ported 2026-12-04, `engine/sim/spells.cpp`)
+
+- `SpellTypeData::get_range` / `is_valid_target` @6763c0 ported whole (flags 2/4/8/0x10/0x20/0x80/0x100/0x200/0x400 and
+  the per-spell rules). Unit +spell_o / spell_uid / spell_who hold the target; a new target resets spell_time.
+- Unit::do_cast (targeted): a dead target resolves to its captain, a contained one to its container; THESENATOR bribes
+  only in allied territory. Out of range: find_nearby_spot (r0 = slack - 192 + r, r1 = slack - 48 + r, slack =
+  big_radius or (xs + ys) * 48) then a QUEUE_FIRST move. In range: the target must be seen; the caster is revealed and
+  faces it, cloak blown (0x11000) except flag 0x800 / SNIPER; BRIBE sets unit_masks2 |= 0x60. spell_time counts to
+  the job time (sabotage / sniper halved with tribe bonus 9; 10 frames for PAOLI), then spell_cast.
+- Casts: COUNTERINTEL kills an enemy (die 2, kill credit) or clears infiltration of own / allied; DOUBLE_AGENT sets
+  infiltrated |= 1 << who; SABOTAGE: buildings take max(hits_left / 2, commando minimum) damage, units die;
+  BRIBE: units swap team (Leader +0x8f4 bribes), cities only from a departed ally, other buildings on the caster's
+  territory swap (build_swap_team). Refunds (cost + mana) when the target is gone or not convertible.
+- Spies are not detectors: an enemy spy is only seen (and counter-spied) near a detector (scouts, obj_masks 0x2000000).
+- UI: Options::do_spell (spell_flags & 0xe) enters selecting_spot with cursor 0x1f bribe / 0x20 pilfer / 0x21
+  counterintel / 0x3b double agent / 0xc sabotage / 4 default; the click (picked_spot -> target_spell) issues SPELL
+  with the picked object when is_valid_target passes.
+- FILTER_SPELL_TARGET (20, Search::valid_filter @67e385): is_valid_target(f1 = spell, f2 = who), then BRIBE / SNIPER
+  need an undamaged target (ObjectData +0x24 damage == 0), COUNTERINTEL any, DOUBLE_AGENT a building (type slots
+  +0x4c / +0x178 not resolved), others none. ObjectsData::find @65c6b0 ported as `objects_find`.
+- AI (Unit::think_spellcaster @5f27a0): human special units auto-cast COUNTERINTEL in range; computer cloaked spies
+  COUNTERINTEL a friendly target within 5x range, else BRIBE an undamaged enemy combat unit within 5x range; special
+  units SNIPE an undamaged enemy combat unit in range, else (r % 3 == 0 or in an army) COUNTERINTEL in range.
+  Army::use_spies / use_scouts walk SPY-type / special members.

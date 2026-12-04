@@ -7,11 +7,15 @@
 
 #include "sim/ai.hpp"
 #include "sim/air.hpp"
+#include "sim/alarm.hpp"
+#include "sim/garrison.hpp"
+#include "sim/groups.hpp"
 #include "sim/combat_internal.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/guys.hpp"
 #include "sim/heroes.hpp"
+#include "sim/plunder.hpp"
 #include "sim/orders.hpp"
 #include "sim/production.hpp"
 #include "sim/trig.hpp"
@@ -121,9 +125,31 @@ int32_t unit_armor(const Game& g, const Unit& u) {
 
 int32_t obj_attack(const Game& g, const Object& ob) {
 	if (ob.is_unit && ob.ptype) return unit_attack(g, static_cast<const Unit&>(ob));
-	// ObjectData::attack @6469f0 = type attack (x10). TODO(combat-spec 5.1): BuildData::attack (general in a tower,
-	// Obsidian, Antipater), caravan attack tech, Dutch merchants.
-	return ob.ptype ? ob.ptype->attack : 0;
+	// ObjectData::attack @6469f0 = type attack (x10). TODO(combat-spec 5.1): caravan attack tech, Dutch merchants.
+	int32_t a = ob.ptype ? ob.ptype->attack : 0;
+	if (ob.is_unit || !ob.ptype) return a;
+	// BuildData::attack @62e610: towers, forts and cities get +general_building_attack with a general (the tribe's
+	// GENERAL or its graft) inside, Obsidian, and +antipater_garrison_attack_bonus with ANTIPATER (0x169) inside.
+	const Build& b = static_cast<const Build&>(ob);
+	if (!type_is(*b.ptype, 0x1b7) && !type_is(*b.ptype, 0x1bb) && !((b.flags & objflag::kCity) && b.city >= 0)) return a;
+	const int32_t who = b.who;
+	if (who < 0 || who >= 8) return a;
+	const int32_t gen = tribe_can_type(g, who, 54) ? 54 : get_graft(g, who, 54);
+	auto inside = [&](int32_t t, bool strict) {  // ObjectData::count_inside(COUNT_TYPE / COUNT_STRICT_TYPE, t)
+		int32_t o = b.inside_down, w = b.inside_down_who;
+		for (int guard = 0; o >= 0 && guard < 2000; guard++) {
+			const Object* c = g.object(w, o);
+			if (!c) break;
+			if (c->is_unit && c->ptype && (strict ? c->type == t : type_is(*c->ptype, t))) return true;
+			o = c->inside_down, w = c->inside_down_who;
+		}
+		return false;
+	};
+	if (gen >= 0 && inside(gen, false)) a += RON_K(g, "general_building_attack") * 10;
+	if (has_obsidian(g, who)) a += RON_K(g, "obsidian_archers_attack") * 10;
+	if (g.leaders[size_t(who)].num_units[0x169 - kUnits] != 0 && inside(0x169, true))
+		a += RON_K(g, "antipater_garrison_attack_bonus") * 10;
+	return a;
 }
 
 int32_t obj_armor(const Game& g, const Object& ob) {
@@ -170,8 +196,7 @@ int32_t obj_hits_left(const Game& g, const Object& ob) {
 }
 
 int32_t unit_recharge(const Game& g, const Unit& u, int32_t* sup) {
-	// @60fdf0. TODO(combat-spec 4.3.12): in_supply needs territory (W-cell owner) and Supplies; with no territory
-	// every ground siege unit counts as unsupplied unless the cell is its own (WData.who == who).
+	// @60fdf0; UnitData::in_supply @609ef0: not ground, or its own W cell, or a supply wagon in range.
 	if (sup) *sup = -1;
 	const int32_t r = u.ptype->recharge;
 	if (!type_is_siege(*u.ptype)) return r;
@@ -179,6 +204,11 @@ int32_t unit_recharge(const Game& g, const Unit& u, int32_t* sup) {
 	if (!supplied) {
 		const int32_t wx = wcoord_of(u.x), wy = wcoord_of(u.y);
 		supplied = g.world.in_w(wx, wy) && g.world.w(wx, wy).who == u.who;
+		if (!supplied) {
+			const int32_t s = find_supply(g, u.x, u.y, u.who);
+			supplied = s >= 0;
+			if (sup) *sup = s;
+		}
 	}
 	if ((!RON_K(g, "artillery_under_attack_fires_slowly") || !(u.unit_masks2 & umask2::kUnderAttack)) && supplied)
 		return r;
@@ -621,7 +651,9 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 				L.score_combat -= kv / 5;
 				if (L.score_combat < 0) L.score_combat = 0;
 			}
-			// TODO(economy): Build::plunder(att.who) when not allied, not splash and the attacker is not an aircraft.
+			// Build::plunder by the attacker: not an aircraft, not a splash hit, not an ally (Object::do_damage @64a6..).
+			if (att.ptype->domain != kDomainAir && !splash && !is_ally(g, att.who, whom) && !t.is_unit)
+				build_plunder(g, static_cast<Build&>(t), att.who);
 			const int16_t k = tgt_was_active_build ? 5 : 2;
 			L.kills_current_frame = int16_t(L.kills_current_frame + k);
 		}
@@ -731,11 +763,24 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 			}
 			if (mark) b.build_masks |= 0x30;
 			// The building's city: UNDER_ATTACK | ATTACKING | EVER_ATTACKED (stops the city's healing, capture-spec 2.5).
-			if (b.city >= 0 && tgt.who >= 0 && tgt.who < 8 && size_t(b.city) < g.cities[size_t(tgt.who)].size())
-				g.cities[size_t(tgt.who)][size_t(b.city)].city_flags |= 0xe;
-			// TODO(garrison): the AI alarm (Group::action_alarm of the city for cities and garrison types).
+			if (b.city >= 0 && tgt.who >= 0 && tgt.who < 8 && size_t(b.city) < g.cities[size_t(tgt.who)].size()) {
+				City& c = g.cities[size_t(tgt.who)][size_t(b.city)];
+				c.city_flags |= 0xe;
+				// The AI alarm (@6523..): a computer owner above the easiest levels sounds the city's alarm when a
+				// gather building (BuildType vslot 0x90) or the city itself is hit, unless it is already sounding.
+				const Leader& L = g.leaders[size_t(tgt.who)];
+				if (!(L.flags & leaderflag::kHuman) && !(L.flags2 & 8) && get_diff(g, tgt.who) > 1 &&
+				    (is_gather_type(*b.ptype) || (b.flags & objflag::kCity)) && !(c.city_flags & cityflag::kAlarm)) {
+					Group tmp;
+					group_clear(tmp, -1);
+					group_add(g, tmp, c.o, c.who, 0, 0);
+					const int32_t gi = groups_push_group(g, tgt.who, tmp, 1);
+					if (gi >= 0) group_action_alarm(g, g.groups.g[size_t(gi)]);
+				}
+			}
 		}
-		// TODO(garrison): eject_contents when destroyed.
+		// Destroyed: the occupants come out (deferred: Build::process_ejection, one a frame, also after death).
+		if (obj_hits(g, b) <= b.damage && !carries_air(g, b)) object_eject_contents(g, b, 1, -1, 1);
 		if ((b.flags & objflag::kCity) && (b.flags & objflag::kActive)) {
 			if (b.damage >= obj_hits(g, b)) {
 				b.flags |= objflag::kNewThink;
@@ -751,7 +796,13 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 		if (!quiet) set_in_danger(g, *tu, false);
 		const int32_t u = tu->ptype->uber_size;
 		if (u > 1) thr = (tu->o_up < 0 && unit_curr_uber_size(g, *tu) == 1) ? thr - (u - 1) * thr / u : thr / u;
-		// TODO(combat-spec 5.4): Aztec damage mask (tribe bonus 0).
+		// Aztec damage mask (@6532d..): an Aztec foot / mounted attacker marks the captain, so a disband still
+		// pays the slay bonus (Object::disband).
+		if (att && att->is_unit && att_who >= 0 && has_tribe_bonus(g, att_who, 0)) {
+			const int32_t w = att->ptype->where;
+			if (w == 0x1ab || w == 0x1ac || w == 0x1b0)
+				if (Unit* c = g.unit(tu->who, obj_captain(g, *tu))) c->unit_masks |= umask::kAztecDamage;
+		}
 	}
 	if (tgt.damage < thr) {
 		if (Object* cap = g.object(tgt.who, obj_captain(g, tgt))) cap->flags |= objflag::kNewThink;
@@ -800,7 +851,26 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 						L.score_combat -= kv / 5;
 						if (L.score_combat < 0) L.score_combat = 0;
 					}
-					// TODO(economy): Unit::plunder (Aztec / Despot / Inca branches; draws game_random).
+					// Object::take_damage @6532..: Unit::plunder for the killer (not a splash kill, not an ally): Aztec
+					// melee / mounted / ... attackers (where 0x1ab / 0x1ac / 0x1b0) always; else caravans, generals
+					// and supply wagons, or a kill near the killer's THEDESPOT / SPITAMENES.
+					const Object* ka = obj_at(g, att_o, att_who);
+					if (ka && ka->alive() && !splash && !is_ally(g, victim->who, att_who)) {
+						const int32_t w = ka->ptype ? ka->ptype->where : -1;
+						const bool az = has_tribe_bonus(g, att_who, 0) && (w == 0x1ab || w == 0x1ac || w == 0x1b0);
+						if (az) {
+							unit_plunder(g, *tu, att_o, att_who, true, false);
+						} else if (type_is(*victim->ptype, 0x3b) || type_is(*victim->ptype, 0x36) || type_is(*victim->ptype, 0x3f)) {
+							unit_plunder(g, *tu, att_o, att_who, false, false);
+						} else if (RON_K(g, "thedespot_unit_plunder") != 0 &&
+						           ((L.num_units[0x160 - kUnits] && find_hero(g, tgt.x, tgt.y, att_who, 0, 0x160, 0) >= 0) ||
+						            (L.num_units[0x16d - kUnits] && find_hero(g, tgt.x, tgt.y, att_who, 0, 0x16d, 0) >= 0))) {
+							unit_plunder(g, *tu, att_o, att_who, false, true);
+						}
+					}
+					// Inca: the victim's owner gets part of its cost back.
+					if (!is_ally(g, victim->who, att_who) && RON_K(g, "inca_refund") != 0 && has_tribe_bonus(g, victim->who, 2))
+						unit_plunder(g, *tu, tu->o, tu->who, false, false);
 				}
 			}
 		}

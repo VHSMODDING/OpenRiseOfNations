@@ -29,7 +29,7 @@ struct Ctx {
 	int me = 0;
 	const std::vector<std::pair<int, int>>* selected = nullptr;        // (who, o) units
 	const std::vector<std::pair<int, int>>* selected_builds = nullptr;  // (who, o) buildings
-	int targeting = -1, place_type = -1, build_page = -1;
+	int targeting = -1, place_type = -1, build_page = -1, target_spell = -1;
 	bool own_air = false;
 	bool advanced = false;  // player_profile.prefs bit 2: the "Advanced Menu" extra unit orders
 	// The unit's type (the renderer's UnitView), -1 when unknown.
@@ -49,23 +49,27 @@ inline void add_spells(const Ctx& c, std::vector<hud::Option>& out) {
 	const ron::sim::Game& g = *c.game;
 	for (int32_t t = ron::sim::kSpells; t < ron::sim::kDeclareWar; t++) {
 		const ron::sim::Type& T = g.type(t);
-		if (!T.loaded || (T.spell_flags & ron::sim::spell::kTargetMask)) continue;
-		if (t != ron::sim::spell::kAmbush && t != ron::sim::spell::kMarch && t != ron::sim::spell::kSupplies &&
-		    t != ron::sim::spell::kEntrench)
+		if (!T.loaded) continue;
+		namespace sp = ron::sim::spell;
+		if (t != sp::kAmbush && t != sp::kMarch && t != sp::kSupplies && t != sp::kEntrench && t != sp::kBribe &&
+		    t != sp::kCounterintel && t != sp::kInformer && t != sp::kSabotage && t != sp::kSniper)
 			continue;
-		bool any = false, mana = false;
+		// Options::add's flag (+0xc) is UnitData::is_busy || is_casting(t), merged by AND: the button greys only
+		// when every caster is busy or already casting it (stopping goes through the QUEUE key: STOP_SPELL).
+		bool any = false, mana = false, free = false;
 		for (const auto& [who, o] : *c.selected) {
 			if (who != c.me) continue;
 			const ron::sim::Unit* u = g.unit(who, o);
 			if (!u || !u->alive() || ron::sim::spell_is_castable(g, t, o, who, false) == 0) continue;
 			any = true;
 			mana = mana || T.mana == 0 || ron::sim::unit_mana_left(g, *u) >= T.mana;
+			free = free || (!ron::sim::unit_is_busy(*u) && !ron::sim::unit_is_casting(*u, t));
 		}
 		if (!any || !ron::sim::leader_has_spell(g, c.me, t)) continue;
 		hud::Option o;
 		o.option = kOptSpell, o.object = t, o.grid_x = T.grid_x >= 0 ? T.grid_x : 2, o.grid_y = 1;
-		o.enabled = mana && ron::sim::type_avail(g, c.me, t, 1) != 0;
-		o.latched = false;
+		o.enabled = free && mana && ron::sim::type_avail(g, c.me, t, 1) != 0;
+		o.latched = c.targeting == kOptSpell && c.target_spell == t;
 		type_icon(T, o);
 		out.push_back(o);
 	}

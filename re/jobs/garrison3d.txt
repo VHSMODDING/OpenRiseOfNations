@@ -1,0 +1,4 @@
+re/decomp/garrison3
+UnitData::is_special
+ObjectData::in_a_building
+ObjectData::is_peasant
