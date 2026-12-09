@@ -1211,6 +1211,11 @@ void print_event(const Game& g, const GameEvent& e) {
 	case 16: std::printf("  f%-5d CITY ASSIMILATED L%d city %d\n", e.frame, e.who, e.value); break;
 	case 17: std::printf("  f%-5d CITY UPGRADED L%d city %d -> %s\n", e.frame, e.who, e.value, type_name(g, e.o).c_str()); break;
 	case 18: std::printf("  f%-5d CARAVAN L%d at L%d city %d: +%d\n", e.frame, e.who, e.other, e.value, e.o); break;
+	case 19: std::printf("  f%-5d FEEDBACK L%d string 0x%x\n", e.frame, e.who, e.value); break;
+	case 29:
+		std::printf("  f%-5d MESSAGE L%d string 0x%x style %d p %d %d %d sound %s at (%d, %d)\n", e.frame, e.who, e.value,
+		            e.style, e.other, e.o2, e.city, e.text.c_str(), e.x, e.y);
+		break;
 	default: break;
 	}
 }

@@ -202,12 +202,15 @@ std::string read_localised(const GameFiles& files, const std::string& name, Lang
 }
 
 StringTables::StringTables(const GameFiles& files, Language lang) {
-	auto table = [&](const std::string& name, std::vector<std::string>& out) {
+	auto table = [&](const std::string& name, std::vector<std::string>& out, bool raw) {
 		const XmlElement doc = parse_xml(read_localised(files, name, lang));
-		for_each_element(doc, "STRING", [&](const XmlElement& e) { out.push_back(text_of(e)); });
+		// The translated table keeps its spaces (the code joins pieces with them, e.g. ", " and " ").
+		for_each_element(doc, "STRING", [&](const XmlElement& e) {
+			out.push_back(raw ? decode_numeric(e.get("#raw")) : text_of(e));
+		});
 	};
-	table("internal_strings.xml", internal_);
-	table("translated_strings.xml", translated_);
+	table("internal_strings.xml", internal_, false);
+	table("translated_strings.xml", translated_, true);
 	{
 		const XmlElement doc = parse_xml(read_localised(files, "string_lookup.xml", lang));
 		for_each_element(doc, "CAT", [&](const XmlElement& cat) {

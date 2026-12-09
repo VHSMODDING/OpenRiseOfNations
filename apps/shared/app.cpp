@@ -307,7 +307,8 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 	}
 	r->setScriptLog(o.script_log);
 	if (const char* t = std::getenv("RON_POPUP_TEST")) r->testPopup(t);
-	if (const char* t = std::getenv("RON_CHAT_TEST")) r->testChat(t);  // snapshot check: a sent line, a ping, the open box
+	if (const char* t = std::getenv("RON_CHAT_TEST")) r->testChat(t);
+	if (std::getenv("RON_PING_TEST")) r->testPingPath();  // snapshot check: a dragged ping path  // snapshot check: a sent line, a ping, the open box
 	if (const char* t = std::getenv("RON_GAME_MENU")) r->openGameMenu(std::atoi(t));  // 1 the game menu, 2 game over
 	if (o.play >= 0) r->setLocalPlayer(o.play);
 	for (const AppOptions::Select& s : o.selects) {
@@ -340,7 +341,8 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 		for (const AppOptions::Option& t : o.options) {
 			if (t.frame != f) continue;
 			// As the card runs it: the option's button, then the page and the building button.
-			if (t.option == hud::kOptBuy || t.option == hud::kOptSell) {  // --option 57:GOOD@F / 60:GOOD@F (market)
+			// --option 57:GOOD@F / 60:GOOD@F (market), 47:TYPE@F / 48:TYPE@F (train / research at the selected buildings)
+			if (t.option == hud::kOptBuy || t.option == hud::kOptSell || t.option == hud::kOptTrain || t.option == hud::kOptResearch) {
 				r->runCardOption_object(t.option, t.menu);
 				continue;
 			}

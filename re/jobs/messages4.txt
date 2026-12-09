@@ -1,0 +1,10 @@
+re/decomp/messages4
+LeaderData::get_nuke_embargo
+BuildTypeOut::say_blocked
+Game::say_no_war
+LeaderData::say_full_name
+IFaceMainBase::do_notice
+Unit::check_fuel
+TextBubble::add.*
+Recycler<TextBubble>::pop
+MessageWin::add_bubble_message

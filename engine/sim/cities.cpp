@@ -515,6 +515,9 @@ void city_find_buildings(Game& g, int32_t who, int32_t c) {
 					return;
 				}
 				Build& nb = *g.build(who, n);
+				// 281 "$BUILDTYPE0 captured!" RED, located (ping 0), for the old and the new owner.
+				game_message(g, who, 0x15f4, kMsgRed, "", nb.x, nb.y, nb.type);
+				game_message(g, w, 0x15f4, kMsgRed, "", nb.x, nb.y, nb.type);
 				build_activate_full(g, nb, false, true, false);  // activate(0, 1, 0)
 				build_close(g, *b, 0);
 				wall_mask_me(g, nb, true, Regen::Total);

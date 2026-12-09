@@ -1,0 +1,6 @@
+re/decomp/streamlined2
+IFaceSelected::on_redraw
+IFaceSelected::update_queue
+IFaceSelected::draw_progress
+IFaceSelected::draw_stat
+IFaceSelected::draw_hitpoints

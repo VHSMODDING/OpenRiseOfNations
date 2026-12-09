@@ -381,7 +381,7 @@ void MapRenderer::diploClick(int id, int who, uint32_t mods) {
 // warn_resources. Within ally_to_war_delay of a broken alliance: the feedback 0xe72c (RED, S_INVALID_ORDER).
 // Before that: a scenario's diplomacy_block_war (war_blocked) does nothing; locked teams (team_style not 0 / 8 / 11;
 // style 7 lets a team-8 player through) refuse with 0xe740 unless `whom` is neutral; declaring war while
-// Game::war_allowed is false says 0x83a4 (say_no_war).
+// Game::war_allowed is false says Game::say_no_war.
 void MapRenderer::confirmDeclare(int whom) {
 	namespace sim = ron::sim;
 	const int me = localPlayer();
@@ -401,7 +401,10 @@ void MapRenderer::confirmDeclare(int whom) {
 		return;
 	}
 	if (!ally && !sim::war_allowed(*_game)) {
-		feedback(0x83a4);
+		if (_sviewOn) {  // Game::say_no_war (Options::do_declare_war)
+			_sview.set_feedback(sayNoWar(), scriptEnv());
+			_sview.play_global("INVALID_ORDER", scriptCallbacks());
+		}
 		return;
 	}
 	if (!ally) {

@@ -1,0 +1,5 @@
+re/decomp/merchant
+Unit::unpack_merchant
+UnitData::good_merchant_spot
+Unit::find_merchant_spot
+UnitData::find_merchant_spot

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 #include "sim/ai.hpp"
 #include "sim/combat.hpp"
@@ -760,8 +761,22 @@ void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y
 	case kSpellTransport: cast_transport(g, o, who); return;  // SpellType::cast_transport @670db0
 	case 0x28b: case 0x28d: case 0x28f: case 0x291:
 	case 0x28c: case 0x28e: case 0x290: case 0x292: {
-		// SpellType::cast_pack @670be0 / cast_unpack @6709c0 (non-merchant packers): the PACKED mask, the graphic
-		// piece (packed art), and set_new_location to refresh the guys. TODO(merchants): the 2x2 market block.
+		// SpellType::cast_pack @670be0 / cast_unpack @6709c0: the PACKED mask, the graphic piece (packed art), and
+		// set_new_location to refresh the guys. A merchant unpacks onto a good spot (else the cast does nothing)
+		// snapped to a tile corner and blocks the 2x2 tiles around it (its stall); packing frees them.
+		if (unit_is_merchant(*u)) {
+			int32_t tx = tcoord_of(u->x), ty = tcoord_of(u->y);
+			const bool pack = spell_is_pack(t);
+			if (!pack) {
+				if (!good_merchant_spot(g, *u, tx, ty)) return;
+				u->cavarch_o = -1;
+				unit_set_new_location(g, *u, tx * 0xc0, ty * 0xc0, true, true);
+			}
+			for (int32_t k = 0; k < 4; k++) g.world.set_blocked_at(tx - (k & 1), ty - (k >> 1), !pack);
+			g.leaders[size_t(who)].flags |= leaderflag::kRecompute;
+			static const bool trace = std::getenv("RON_MERCHANT_TRACE") != nullptr;
+			if (trace) std::printf("f%d MERCHANT %d:%d %s at tile %d,%d\n", g.frame, who, o, pack ? "packs" : "unpacks", tx, ty);
+		}
 		if (spell_is_pack(t)) u->unit_masks |= umask::kPacked;
 		else u->unit_masks &= ~umask::kPacked;
 		u->cavarch_o = -1;  // +0x14c
@@ -795,6 +810,36 @@ void cast_civilian(Game& g, int32_t o, int32_t who) {
 void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom, int32_t x, int32_t y) {
 	if (t < 0 || !in_spells(t)) return;  // (unit-type "spells" (aircraft, transport): TODO)
 	const int32_t who = gr.who;
+	// GroupOut::validate_spell @7095e0, its BRIBE / DOUBLE_AGENT prelude: the order is refused with a RED feedback +
+	// S_INVALID_ORDER for the issuer. Bribe: own targets (city 0x8110, building 0x814c, unit 0x8188); an ally's only
+	// when that ally has left the game and teams are locked (0x8124 / 0x8160 / 0x819c); an enemy town never (0x8138);
+	// an enemy building only on the caster's territory (0x8174). Informer: "Informer already planted." (0x81b0).
+	if ((t == spell::kBribe || t == spell::kInformer) && ox >= 0 && whom >= 0 && whom < kNumLeaders) {
+		const Object* tg = g.object(whom, ox);
+		if (tg) {
+			auto refuse = [&](int32_t off) { game_message(g, who, off, kMsgFeedback, "INVALID_ORDER"); };
+			const bool ally = is_ally(g, whom, who);
+			const bool kept = (g.leaders[size_t(whom)].flags & leaderflag::kActive) || !teams_locked(g);
+			if (t == spell::kInformer) {
+				if (is_infiltrated(*tg, who)) return refuse(0x81b0);
+			} else if (tg->flags & objflag::kCity) {
+				if (whom == who) return refuse(0x8110);
+				if (!ally) return refuse(0x8138);
+				if (kept) return refuse(0x8124);
+			} else if (obj_unit(*tg)) {
+				if (whom == who) return refuse(0x8188);
+				if (is_ally(g, who, whom) && kept) return refuse(0x819c);
+			} else {
+				if (whom == who) return refuse(0x814c);
+				if (!ally) {
+					const int32_t wx = wcoord_of(tg->x), wy = wcoord_of(tg->y);
+					if (!g.world.in_w(wx, wy) || g.world.w(wx, wy).who != who) return refuse(0x8174);
+				} else if (kept) {
+					return refuse(0x8160);
+				}
+			}
+		}
+	}
 	const Type& st = T(g, t);
 	// "Use craft as group" (flag m) unless the leader option says otherwise: only the member with the most mana left.
 	int32_t pick = -1;
@@ -808,19 +853,34 @@ void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom,
 			if (best < ml) best = ml, pick = i;
 		}
 	}
+	// The caster's feedback when nobody casts (Group::action_spell's tail, console player): 1713 "Invalid target."
+	// first, then LeaderOut::warn_resources (event value -2), then 1714 "Not enough craft for special ability."
+	// (S_NOT_ENOUGH_CRAFT).
+	int32_t eligible = 0, cast = 0;
+	bool bad_target = false, cant_pay = false, no_mana = false;
 	for (int32_t i = 0; i < gr.num; i++) {
 		Unit* u = g.unit(who, gr.list[size_t(i)]);
 		if (!u || !u->alive() || !u->on_map()) continue;
 		if (t != 0x29a && t != 0x286 && spell_is_castable(g, t, u->o, who, false) == 0) continue;
 		if (pick >= 0 && pick != i) continue;
+		eligible++;
 		// Mana: what is left plus what a CAST_SPELL in progress already paid must cover the spell's mana.
 		int32_t pending = 0;
 		const Order* act = get_action(*u);
 		if (act && act->type == kCastSpell && act->spell >= 0) pending = T(g, act->spell).mana;
 		const int32_t have = std::min(unit_mana(g, *u), pending + unit_mana_left(g, *u));
-		if (st.mana != 0 && have < st.mana) continue;  // (no mana feedback)
-		if (can_pay_cast(g, t, who) == 0) continue;
-		if (!spell_is_valid_target(g, t, who, ox, whom)) continue;  // (feedback counters: presentation)
+		if (st.mana != 0 && have < st.mana) {
+			no_mana = true;
+			continue;
+		}
+		if (can_pay_cast(g, t, who) == 0) {
+			cant_pay = true;
+			continue;
+		}
+		if (!spell_is_valid_target(g, t, who, ox, whom)) {
+			bad_target = true;
+			continue;
+		}
 		if (unit_is_casting(*u, t)) continue;
 		// (UnitData::is_busy: pack / unpack casts and building entry are not simulated: never busy.)
 		// A new target restarts the cast; the target is remembered with its uid (Unit +0xa2 / +0xa8 / +0xa6).
@@ -839,6 +899,12 @@ void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom,
 			q = kQueueFirst;
 		}
 		add_cast_order(g, *u, ox, whom, x, y, t, q, true);
+		cast++;
+	}
+	if (eligible != 0 && cast == 0) {
+		if (bad_target) game_message(g, who, 0x85d4, kMsgFeedback, "");
+		else if (cant_pay) game_message(g, who, -2, kMsgFeedback, "", -1, -1, t);
+		else if (no_mana) game_message(g, who, 0x85e8, kMsgFeedback, "NOT_ENOUGH_CRAFT");
 	}
 }
 

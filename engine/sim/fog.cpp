@@ -605,7 +605,13 @@ void reveal_fog(Game& g, int32_t fx, int32_t fy, int32_t who, int32_t o) {
 		const int32_t gi = find_good_at_wcoord(g, tx >> 2, ty >> 2);
 		if (gi >= 0 && g.goods[size_t(gi)].alive()) {
 			leader_new_rare(g, who, gi);
-			// (the "found a rare resource" message for the local seat is UI)
+			// 3736 "Rare resource discovered: " + the good's name, in the leader's neon, located at the cell
+			// (ping -9), S_FOUND_RARE_RESOURCE: after frame 0, first sighting by this leader, not a fish-class good
+			// (the type's base != BASE_RARE 6, taken here as fish and whales), reveal_map < 3.
+			const GoodObj& gd = g.goods[size_t(gi)];
+			if (g.frame != 0 && !(gd.ever_seen & bitb(who)) && gd.type != fogtype::kFish && gd.type != fogtype::kWhales &&
+			    g.info.reveal_map < 3)
+				game_message(g, who, 0x123e0, kMsgNeon, "FOUND_RARE_RESOURCE", fx * 0x180 + 0xc0, fy * 0x180 + 0xc0, gd.type);
 			g.goods[size_t(gi)].ever_seen = uint8_t(g.goods[size_t(gi)].ever_seen | bitb(who));
 		}
 	}

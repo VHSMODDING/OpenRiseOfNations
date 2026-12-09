@@ -1,0 +1,6 @@
+re/decomp/streamlined2
+IFaceSelected::setup_rects
+IFaceSelected::setup_progress_bar_and_button
+IFaceSelected::update_visibility
+IFaceSelected::on_resize
+IFaceSelected::setup_buttons

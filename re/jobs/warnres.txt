@@ -1,0 +1,2 @@
+re/decomp/warnres
+TypeData::.*([Ss]hort|[Ll]ack|[Mm]issing|[Aa]fford|cant_pay|which_good|need).*

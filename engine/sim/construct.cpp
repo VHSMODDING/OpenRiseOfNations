@@ -330,7 +330,11 @@ void group_action_build(Game& g, Group& gr, int32_t x, int32_t y, int32_t type, 
 	{
 		int32_t sx = x, sy = y;
 		snap_center_who(g, type, x, y, &sx, &sy, who);
-		if (blocked_site(g, type, sx, sy, who, -1, nullptr) != 0) return;  // (console: invalid location)
+		if (const int32_t r = blocked_site(g, type, sx, sy, who, -1, nullptr); r != 0) {
+			// 1679 "Invalid location: " + BuildTypeOut::say_blocked(r) (RED feedback, S_INVALID_BUILD_LOCATION)
+			game_message(g, who, 0x832c, kMsgFeedback, "INVALID_BUILD_LOCATION", -1, -1, r);
+			return;
+		}
 		const int32_t c = (T.build_flags & (0x2000 | 0x10)) ? -1 : find_city_at(g, sx, sy, who, -1, 0);
 		if (!can_pay_cost(g, type, who, c, -1, 1)) return;  // (console: warn_resources)
 	}
@@ -340,7 +344,13 @@ void group_action_build(Game& g, Group& gr, int32_t x, int32_t y, int32_t type, 
 		if (ob && ob->alive()) valid++;
 	}
 	if (valid <= 0) return;
-	if (is_city_type(T) && type != ptype::kForbiddenCity && get_total_cities(g, who) >= get_city_limit(g, who)) return;
+	if (is_city_type(T) && type != ptype::kForbiddenCity && get_total_cities(g, who) >= get_city_limit(g, who)) {
+		// 1680 "City Limit Reached - research $TECHNOLOGY0" (the next civic tech, 565 + civic) while civic < 7, else
+		// 1681 "Maximum City Limit Reached"; RED feedback, S_CITY_LIMIT_REACHED.
+		const int32_t civic = LD(g, who).epoch[1];
+		game_message(g, who, civic < 7 ? 0x8340 : 0x8354, kMsgFeedback, "CITY_LIMIT_REACHED", -1, -1, 565 + civic);
+		return;
+	}
 	gr.disband = 0;  // action_begin
 	if (type_avail(g, who, type, 1) != 4) return;
 	int32_t sx = x, sy = y;
@@ -352,7 +362,10 @@ void group_action_build(Game& g, Group& gr, int32_t x, int32_t y, int32_t type, 
 		pay_cost(g, type, who, -1, city, 1, nullptr);
 	}
 	const int32_t o = init_build_site(g, who, type, sx, sy, false, -1);
-	if (o < 0) return;  // no free slot: the cost stays paid
+	if (o < 0) {  // no free slot: the cost stays paid; 1682 "Too many buildings!" (S_TOO_MANY_BUILDINGS)
+		game_message(g, who, 0x8368, kMsgFeedback, "TOO_MANY_BUILDINGS");
+		return;
+	}
 	group_action_swarm_around(g, gr, o, who, q, kBuildAt, true);
 }
 
@@ -460,7 +473,9 @@ int32_t do_construct(Game& g, Build& b, int32_t amount) {
 		} else if (r == 0 || r == block::kOne || r == block::kOneOther || r == block::kFarm || r == block::kNeedWall) {
 			build_start(g, b, true);
 		} else {
-			build_disband(g, b, true);  // console: "construction blocked"
+			build_disband(g, b, true);
+			// "<type>: Construction blocked!" (3732 + 3733) in the owner's neon, S_CONSTRUCTION_BLOCKED.
+			game_message(g, b.who, 0x123a4, kMsgNeon, "CONSTRUCTION_BLOCKED", -1, -1, b.type);
 			return 0;
 		}
 	}
@@ -476,6 +491,10 @@ int32_t do_construct(Game& g, Build& b, int32_t amount) {
 	b.job_counter = int32_t(uint32_t(b.job_counter) + uint32_t(inc));
 	if (uint32_t(construct_time(g, b, 0)) <= uint32_t(b.job_counter)) {
 		build_activate_full(g, b, false, true, true);
+		// Console: a city gets a located ping only (add_event WHITE); a wonder a WHITE ping with no line (Build::activate
+		// has its own); any other building 3734 "$BUILDINGNAME0 completed." WHITE, located (ping_times 1).
+		if (b.flags & objflag::kCity) game_message(g, b.who, -1, kMsgWhite, "", b.x, b.y);
+		else game_message(g, b.who, is_wonder_type(b.type) ? -1 : 0x123b8, kMsgWhite, "", b.x, b.y, b.type);
 		return 1;
 	}
 	return 0;
@@ -629,7 +648,10 @@ int32_t do_repair(Game& g, Unit& u, Order& ord) {
 		pay[k] = int32_t(float(amount + hl) / r) > int32_t(float(hl) / r) ? 1 : 0;
 		if (l.bucket[size_t(k)] < pay[k]) {
 			kill_current_order(g, u, false);
-			if (l.repair_stamp + 150 < g.frame) l.repair_stamp = g.frame;  // (message throttle)
+			if (l.repair_stamp + 150 < g.frame) {  // "Out of resources for repair." at most every 151 frames
+				l.repair_stamp = g.frame;
+				game_message(g, u.who, 0x11f6c, kMsgFeedback, "INVALID_ORDER");
+			}
 			return 0;
 		}
 	}
@@ -715,13 +737,17 @@ bool wall_process(Game& g, Build& b) {
 					b.ever_seen = uint8_t(b.ever_seen | (1u << owner));
 					check_ever_seen(g, b, true);
 				}
+				// 3735 "Buildings stranded in another nation's territory receive attrition damage!" WHITE, located,
+				// S_ATTRITION_WARNING: on every unstarted site removed, else once (Leader +0x1fc).
 				if (!(b.flags & objflag::kStarted)) {
 					build_disband(g, b, false);
+					game_message(g, who, 0x123cc, kMsgWhite, "ATTRITION_WARNING", b.x, b.y);
 					l.attrition_stamp3 = g.frame;
 					return false;
 				}
 				if (take_damage(g, b, 8, 0, 1, -1, true, 0x55555555u, -1, -1, false)) return false;
 				if (l.attrition_stamp3 != 0) return true;
+				game_message(g, who, 0x123cc, kMsgWhite, "ATTRITION_WARNING", b.x, b.y);
 				l.attrition_stamp3 = g.frame;
 			}
 		}
@@ -849,11 +875,51 @@ void wall_inc_time(Game& g, Build& b) {
 // ---------------------------------------------------------------- DISBAND (4.9)
 
 void group_action_disband(Game& g, Group& gr, int32_t all) {
-	// TODO(scenarios): ignore_orders prelude. GroupOut::validate_disband @70a4a0 🟡: building groups of more than one
-	// member are refused; the city rules for finished buildings and the castable test of DISBAND are not ported.
-	if (gr.buildings && gr.num > 1) return;
+	// TODO(scenarios): ignore_orders prelude. GroupOut::validate_disband @70a4a0: building groups of more than one
+	// member are refused (0x8098); a finished building already razing (0x80ac), a city building while another of its
+	// city is razing (0x80fc), the capital (0x80c0), a former capital of a living player (0x80d4) and a city with
+	// buildings left (0x80e8) too: RED feedback + S_INVALID_ORDER for the issuer. TODO(spells): the castable test of
+	// DISBAND (SpellTypeData::is_castable 666) is not ported.
 	const int32_t who = gr.who;
-	int32_t count = 0;
+	auto refuse = [&](int32_t off) { game_message(g, who, off, kMsgFeedback, "INVALID_ORDER"); };
+	if (gr.buildings && gr.num > 1) return refuse(0x8098);
+	if (gr.buildings && gr.num == 1) {
+		const Build* b = g.build(who, gr.list[0]);
+		if (b && b->alive() && (b->flags & objflag::kActive)) {
+			if (build_count_queue(g, *b, 1, ptype::kDisband) != 0) return refuse(0x80ac);
+			const int32_t ci = b->city;
+			const bool has_city = ci >= 0 && size_t(ci) < g.cities[size_t(who)].size();
+			if (!(b->flags & objflag::kCity)) {
+				if (!(b->ptype->build_flags & 0x10) && has_city) {
+					// CityData::is_disbanding @7380a0: active in-town buildings of the city with a DISBAND queued.
+					int32_t o = g.cities[size_t(who)][size_t(ci)].o, n = 0;
+					for (int guard = 0; o >= 0 && guard < 1000; guard++) {
+						const Build* c = g.build(who, o);
+						if (!c) break;
+						o = c->city_down;
+						if (c->alive() && (c->flags & objflag::kActive) && !(c->ptype->build_flags & 0x10))
+							n += build_count_queue(g, *c, 1, ptype::kDisband);
+					}
+					if (n != 0) return refuse(0x80fc);
+				}
+			} else if (has_city) {
+				const City& C = g.cities[size_t(who)][size_t(ci)];
+				if (C.city_flags & cityflag::kCapital) return refuse(0x80c0);
+				for (int32_t p = 0; p < kNumLeaders; p++)
+					if (p != who && (C.was_capital_flags & (1u << p)) && (g.leaders[size_t(p)].flags & 2)) return refuse(0x80d4);
+				// CityData::num_city_buildings @737ae0: the city's in-town buildings (the city object not counted).
+				int32_t o = C.o, n = 0;
+				for (int guard = 0; o >= 0 && guard < 1000; guard++) {
+					const Build* c = g.build(who, o);
+					if (!c) break;
+					o = c->city_down;
+					if (!(c->ptype->build_flags & 0x10) && !(c->flags & objflag::kCity)) n++;
+				}
+				if (n != 0) return refuse(0x80e8);
+			}
+		}
+	}
+	int32_t count = 0, queued = 0, already = 0;
 	for (int32_t i = gr.num - 1; i >= 0; i--) {
 		Object* ob = g.object(who, gr.list[size_t(i)]);
 		if (!ob || !ob->alive()) continue;
@@ -878,10 +944,17 @@ void group_action_disband(Game& g, Group& gr, int32_t all) {
 			if (!all) break;
 		} else {
 			Build& b = static_cast<Build&>(*ob);
-			if (build_count_queue(g, b, 1, ptype::kDisband) == 0) build_queue_up(g, b, ptype::kDisband, 0);
+			if (build_count_queue(g, b, 1, ptype::kDisband) == 0) {
+				build_queue_up(g, b, ptype::kDisband, 0);
+				queued++;
+			} else {
+				already++;
+			}
 		}
 	}
 	(void)count;
+	// 1705 "Raze order already queued for building." (RED feedback, S_DISBAND_ALREADY_GIVEN) when nothing new was queued.
+	if (already != 0 && queued == 0) game_message(g, who, 0x8534, kMsgFeedback, "DISBAND_ALREADY_GIVEN");
 }
 
 // Exported wrappers of the file-local helpers above (economy, sim/econ_gather.cpp).

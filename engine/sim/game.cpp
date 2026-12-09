@@ -564,13 +564,34 @@ void Game::do_frame() {
 		// 6 TODO(frame-spec 4): taunts.
 		l.flags &= ~leaderflag::kIdlePeasant;
 	}
-	// 9 TODO: rush-rules war declaration.
+	// 9 rush rules: at rush_rules[r] * 900 frames (r > 8), 1220 "WAR IS NOW ALLOWED!" HOT_RED for everyone
+	// (S_WAR_WARNING). TODO: the team styles' automatic war declarations that follow.
+	if (info.rush_rules > 8) {
+		const CategoryList* rl = rules->category_list("rush_rules");
+		if (rl && size_t(info.rush_rules) < rl->items.size() && frame == rl->items[size_t(info.rush_rules)].data[0] * 900)
+			game_message(*this, -1, 0x5f50, 0xFFFF2020, "WAR_WARNING");
+	}
 	if (!editor) leaders_strategy_all(*this);  // 10 (sim/ai.hpp)
 	game_daemon_process_all(*this);  // 11
 	if (!editor) armies_process_all(*this);  // 12 (sim/ai.hpp)
 	objects_process_all(*this);  // 13
 	objects_inc_time(*this);     // 14
-	// 15-18 TODO: GraphicEvents::process, Leaders::end_process_all, Achieve::capture_data, process_event_frame.
+	// 15 TODO: GraphicEvents::process.
+	// 16 Leaders::end_process_all @6ed070 (presentation flags only): per ACTIVE leader without population issues the
+	// once-a-game population line is re-armed (GameInfo player flag 0x800); with issues, at most every 450 frames while
+	// the cap is under the game's limit, 2566 "You are at your population limit! Research Military at the Library"
+	// (RED feedback, S_POP_LIMIT).
+	for (int32_t who = 0; who < 8; who++) {
+		const Leader& l = leaders[size_t(who)];
+		if (!(l.flags & leaderflag::kActive)) continue;
+		if (l.pop_issues == 0) {
+			pop_warned = uint8_t(pop_warned & ~(1u << who));
+		} else if (frame - pop_cap_frame[size_t(who)] > 449) {
+			pop_cap_frame[size_t(who)] = frame;
+			if (l.pop_cap < game_pop_limit(*this)) game_message(*this, who, 0xc878, kMsgFeedback, "POP_LIMIT");
+		}
+	}
+	// 17-18 TODO: Achieve::capture_data, process_event_frame.
 	frame++;  // 19
 	// 20 OrdersMemManager::cycle: nothing to do (orders are values here).
 	// 21 TODO: Roads::scan_and_kill_stray_roads.

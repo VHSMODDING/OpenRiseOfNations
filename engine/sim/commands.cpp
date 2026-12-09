@@ -236,6 +236,12 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		g.events.push_back(e);
 		return;
 	}
+	case Verb::Spline: {  // event 42: the ping path (text = packed i32 pairs), shown to the pinger's allies
+		GameEvent e;
+		e.frame = g.frame, e.kind = 42, e.who = play_who, e.text = c.text;
+		g.events.push_back(e);
+		return;
+	}
 	case Verb::Chat: {
 		GameEvent e;
 		e.frame = g.frame, e.kind = 41, e.who = play_who, e.value = c.num, e.o = c.mask, e.text = c.text;
@@ -244,7 +250,10 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 	}
 	case Verb::Resign:
 		// Player::resign: flags |= 0x40, leave_game(6) -> Leader::defeat(6).
-		if (c.who >= 0 && c.who < kNumLeaders && c.who == play_who) leader_defeat(g, c.who, 6, -1, 0);
+		if (c.who >= 0 && c.who < kNumLeaders && c.who == play_who) {
+			game_message(g, -1, 0xf104, kMsgRed, "", -2, -5, c.who);  // "$PLAYERNAME0 resigned." for the others
+			leader_defeat(g, c.who, 6, -1, 0);
+		}
 		return;
 	case Verb::Unqueue: {
 		// process_unqueue @9466f0: object (who, o) alive with the matching uid; buildings -> Build::action_unqueue.
@@ -699,6 +708,19 @@ bool CommandManager::issue_ping(int32_t x, int32_t y) {
 	Command c;
 	c.verb = Verb::Ping;
 	c.x = x, c.y = y;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_spline(const std::vector<std::array<int32_t, 2>>& points) {
+	if (points.size() < 2) return false;
+	Command c;
+	c.verb = Verb::Spline;
+	for (size_t i = 0; i < points.size() && i < 64; i++) {
+		for (int32_t v : points[i]) {
+			for (int b = 0; b < 4; b++) c.text += char(uint8_t(uint32_t(v) >> (8 * b)));
+		}
+	}
 	local_.push_back(c);
 	return true;
 }

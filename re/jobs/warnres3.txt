@@ -1,0 +1,5 @@
+re/decomp/warnres/v.txt
+TypeData
+Type
+UnitType
+ObjectType

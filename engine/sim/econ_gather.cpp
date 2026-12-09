@@ -793,7 +793,8 @@ void think_economy(Game& g, Unit& u) {
 				int32_t tmp[6];
 				if (unit_collect(g, u, tmp, nullptr, nullptr, true)) {
 					if (unpack_merchant(g, u, 4)) return done();
-					// (the "rare collector idle" message for the local player on the first idle frame)
+					// 3676 "No room for merchant to unpack." on the first idle frame (neon, located, S_INVALID_ORDER)
+					if (u.idle == 1) game_message(g, u.who, 0x11f30, kMsgNeon, "INVALID_ORDER", u.x, u.y);
 				}
 				u.idle = uint8_t(u.idle + 1);
 			}
@@ -805,8 +806,12 @@ void think_economy(Game& g, Unit& u) {
 			if (u.ptype->unit_flags2 & 0x10) {
 				// TODO(spells): think_spellcaster on the first idle frame or every 32 frames.
 				if (u.idle == 1 && (u.group < 0 || g.groups.g[size_t(u.group)].num == 1) &&
-				    (u.unit_masks & umask::kMultimove))
-					u.unit_masks &= ~umask::kMultimove;  // (the "scout idle" message: presentation)
+				    (u.unit_masks & umask::kMultimove)) {
+					u.unit_masks &= ~umask::kMultimove;
+					// 3677 "Scout is idle." (neon, located, S_SCOUT_IDLE) unless the unit is in the local selection
+					// (p1 = the unit, tested by the front end).
+					game_message(g, u.who, 0x11f44, kMsgNeon, "SCOUT_IDLE", u.x, u.y, u.o);
+				}
 			}
 		} else {
 			think_scout(g, u, 0);  // Unit::think_scout (ai-spec 12.6.2)
@@ -972,6 +977,7 @@ void group_action_city_gather(Game& g, Group& gr, int32_t t, QueuePos q) {
 	(void)q;
 	gr.disband = 0;
 	const int32_t who = gr.who;
+	bool any = false;
 	for (int32_t i = 0; i < gr.num; i++) {
 		const int32_t mo = gr.list[size_t(i)];
 		Build* c = g.build(who, mo);
@@ -985,13 +991,21 @@ void group_action_city_gather(Game& g, Group& gr, int32_t t, QueuePos q) {
 				const bool match = t < 0 ? (type_is(*b->ptype, ptype::kFarm) || type_is(*b->ptype, ptype::kWoodcutter) ||
 				                            type_is(*b->ptype, ptype::kMine))
 				                         : type_is(*b->ptype, t);
-				if (match) build_add_gather_point(g, *c, b->x, b->y, 1, kQueueLast);
+				if (match) {
+					build_add_gather_point(g, *c, b->x, b->y, 1, kQueueLast);
+					any = true;
+				}
 			}
 			o = next;
 		}
 	}
 	// (When no point was set for the local player, the original clears the last member's gather points again: a
 	// seat-local write, economy-spec 4.1. Not reproduced.)
+	// Feedback by type (farm 417 / woodcutter 418 / mine 419 / any): 1697..1700 "New Citizens will be assigned to
+	// Farms / ... / gather resources." WHITE, or 1693..1696 "No Farms / ... in economic radius; rally point cleared." RED.
+	const int32_t k = t == ptype::kFarm ? 0 : t == ptype::kWoodcutter ? 1 : t == ptype::kMine ? 2 : 3;
+	if (any) game_message(g, who, 0x8494 + 0x14 * k, kMsgWhite, "").style = 1;
+	else game_message(g, who, 0x8444 + 0x14 * k, kMsgFeedback, "INVALID_ORDER");
 }
 
 // ---------------------------------------------------------------- farms (farms-spec)

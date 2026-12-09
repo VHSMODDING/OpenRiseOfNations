@@ -730,7 +730,7 @@ int32_t do_air_attack_ground(Game& g, Unit& u, Order& o) {
 // the target within fuel * speed. Feedback for `who` on refusal.
 static bool missile_may_fly(Game& g, Unit& m, int32_t who, int32_t sx, int32_t sy, int32_t x, int32_t y) {
 	if (!war_allowed(g)) {
-		order_feedback(g, who, 0x83a4, x, y);  // say_no_war
+		order_feedback(g, who, kMsgSayNoWar, x, y);
 		return false;
 	}
 	const int32_t wx = wcoord_of(x), wy = wcoord_of(y);
@@ -751,7 +751,7 @@ static bool missile_may_fly(Game& g, Unit& m, int32_t who, int32_t sx, int32_t s
 			return false;
 		}
 		if (is_peace(g, who, owner)) {
-			order_feedback(g, who, 0x83a4, x, y);  // tell_no_war
+			order_feedback(g, who, kMsgTellNoWar, x, y);  // Console::tell_no_war
 			return false;
 		}
 	}
@@ -1193,6 +1193,10 @@ void group_action_flight(Game& g, Group& gr, int32_t ox, int32_t whom) {
 		} else if (t && is_enemy(g, who, whom)) {
 			if (is_missile(*u)) {
 				// Group::action_flight's missile branch: one missile, after the shield / peace / range checks.
+				if (u->on_map()) {  // 1719 "Missiles can not be retargeted!" (RED feedback)
+					game_message(g, who, 0x864c, kMsgFeedback, "INVALID_ORDER");
+					continue;
+				}
 				if (missile_launched) continue;
 				const Object* c = u->on_map() ? nullptr : container_of(g, *u);
 				const int32_t sx = c ? c->x : u->x, sy = c ? c->y : u->y;
@@ -1205,6 +1209,9 @@ void group_action_flight(Game& g, Group& gr, int32_t ox, int32_t whom) {
 			add_return_order(g, *u);  // recall
 		}
 	}
+	// 1721 "Hostile actions not allowed yet!" (RED feedback) for an attack on a non-ally before war is allowed.
+	if (t && !rebase && !war_allowed(g) && whom != who && !is_ally(g, who, whom))
+		game_message(g, who, 0x8674, kMsgFeedback, "INVALID_ORDER");
 }
 
 }  // namespace ron::sim

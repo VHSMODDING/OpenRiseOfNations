@@ -949,7 +949,7 @@ void leader_step_timers(Game& g, int32_t who) {
 }
 
 void game_daemon_process_victory(Game& g) {
-	// @730ef0 (messages and achievements omitted).
+	// @730ef0 (achievements omitted; the MessageWin lines are event 29).
 	if (get_armageddon(g) <= g.armageddon) game_defeat_all(g);
 	const uint8_t vic = g.info.victory;
 	const bool contest = g.multiplayer || g.info.num_nations > 1;
@@ -975,13 +975,21 @@ void game_daemon_process_victory(Game& g) {
 				continue;
 			}
 			const bool gg = gg_team(i);
+			// Messages for every player (RED; p1 = the leader, p2 = the number, p3 = 1 with team mates): 1342 / 1341
+			// "... (and team) now have N net wonder points!" + 1343 "You will lose unless..." for the non-allies,
+			// S_WONDER_VICTORY_START; then at 4500 / 1800 / 900 frames left, for the non-allies, 1345 / 1344 + 1343
+			// with S_WONDER_WARNING.
+			const int32_t team = num_team_members(g, i, 0) >= 2 ? 1 : 0;
 			if (vic == 0 && contest && !gg) {
 				if (I.wonderwin_timer == 0) {
 					I.wonderwin_timer = 1;
 					I.wonderwin_stamp += g.frame;
+					if (!handled) game_message(g, -1, 0x68d8, kMsgRed, "WONDER_VICTORY_START", -1, -1, i, wonder_net(g, i), team);
 				} else if (!handled) {
 					const int32_t left = map_scaled(g, K("wonder_timer")) - (g.frame - I.wonderwin_stamp);
 					if (left == 0) leader_victory(g, i, 1, 0);
+					else if (left == 4500 || left == 1800 || left == 900)
+						game_message(g, -1, 0x6914, kMsgRed, "WONDER_WARNING", -1, -1, i, wonder_net(g, i), team);
 				}
 			} else if (!handled) {
 				leader_victory(g, i, 1, gg ? 1 : 0);
@@ -993,6 +1001,7 @@ void game_daemon_process_victory(Game& g) {
 	if ((vic == 7 || vic == 0 || vic == 1) && contest) {
 		const int32_t need = list_value(g, "popwins", g.info.popwin);
 		const int32_t land = g.world_total_land;
+		bool halted = false;  // (one "no longer controls" line per pass)
 		for (int32_t i = 0; i < 8; i++) {
 			Leader& I = LD(g, i);
 			if (!valid_active(I) || land == 0) continue;
@@ -1005,17 +1014,28 @@ void game_daemon_process_victory(Game& g) {
 				if (I.popwin_timer != 0) {
 					I.popwin_timer = 0;
 					I.popwin_stamp -= g.frame;
+					// 1347 / 1346 "... (and team) no longer control(s) N% of the world." RED, S_POP_VICTORY_HALTED.
+					if (!halted)
+						game_message(g, -1, 0x693c, kMsgRed, "POP_VICTORY_HALTED", -1, -1, i, need, num_team_members(g, i, 0) >= 2 ? 1 : 0);
+					halted = true;
 				}
 				continue;
 			}
 			const bool gg = gg_team(i);
+			const int32_t team = num_team_members(g, i, 0) >= 2 ? 1 : 0;
 			if (vic == 0 && !gg) {
+				// 1349 / 1348 "... control(s) N% of the world!" RED for everyone, + 1350 "You will lose unless you take
+				// control of more territory!" for the other teams: at the start (S_POP_VICTORY_TIMER_BEGUN) and, for
+				// the other teams only, at 4500 / 1800 / 900 frames left (S_POP_VICTORY_WARNING).
 				if (I.popwin_timer == 0) {
 					I.popwin_timer = 1;
 					I.popwin_stamp += g.frame;
+					game_message(g, -1, 0x6964, kMsgRed, "POP_VICTORY_TIMER_BEGUN", -1, -1, i, need, team);
 				} else {
 					const int32_t left = map_scaled(g, K("popwin_timer")) - (g.frame - I.popwin_stamp);
 					if (left < 1) leader_victory(g, i, 2, 0);
+					else if (left == 4500 || left == 1800 || left == 900)
+						game_message(g, -1, 0x6964, kMsgRed, "POP_VICTORY_WARNING", -1, -1, i, need, team);
 				}
 			} else {
 				leader_victory(g, i, 2, gg ? 1 : 0);
@@ -1041,6 +1061,14 @@ void game_daemon_process_victory(Game& g) {
 		// conquest maps carry it and are only played inside Conquer the World, which the port does not model; -1
 		// would end them at once).
 		else lim = g.scen.custom_time_limit != 0 ? g.scen.custom_time_limit : 300;
+		// 1351 / 1352 / 1353 "The game will end in TWO / FIVE / TEN minutes!" RED (S_TIME_LIMIT_WARNING; the two
+		// minute one plays a random sound of its own list), then under game rules 8 1354 / 1355 by the viewer's team
+		// (p1 = 1).
+		if (g.tick < lim * 0x3c && g.frame % 100 == 0) {
+			const int32_t rest = lim * 0x3c - g.tick;
+			const int32_t m = rest == 120 ? 0x698c : rest == 300 ? 0x69a0 : rest == 600 ? 0x69b4 : 0;
+			if (m) game_message(g, -1, m, kMsgRed, "TIME_LIMIT_WARNING", -1, -1, g.info.game_rules == 8 ? 1 : 0);
+		}
 		if (g.tick >= lim * 0x3c) {
 			if (g.info.game_rules == 8) {
 				for (int32_t i = 0; i < 8; i++) {

@@ -182,6 +182,7 @@ public:
 	std::string _chatText;
 	void openChat(int audience);
 	void testChat(const std::string& text);
+	void testPingPath();
 	void drawChat();
 
 	MapRenderer() = default;
@@ -213,7 +214,14 @@ public:
 	uint32_t netChecksum();
 	bool issueMoveWho_objects_x_y(int who, const std::vector<int32_t>& objs, int32_t x, int32_t y);
 	simd_float2 groundAt(Pt p);
-	bool commandGarrisonAt(Pt p);
+	bool commandGarrisonAt(Pt p, bool option = false);
+	bool commandGatherAt(Pt p, uint32_t m);
+	bool commandTradeAt(Pt p, uint32_t m);
+	void orderFeedback(uint32_t off);
+	bool validateQueueUp(const std::vector<int32_t>& builds, int32_t t);  // GroupOut::issue_queue_up @708c90
+	std::string sayNoWar();  // Game::say_no_war @592b00
+	void pingPathAdd(Pt p);  // PingSplineGenerator::add_coord
+	std::vector<std::array<int32_t, 2>> _pingPath;  // the dragged ping path (world points)  // MessageWin::add_feedback RED + S_INVALID_ORDER (console-side validations)
 	void followTransports();
 	std::map<std::pair<int, int>, std::vector<int>> _boatCargo;  // selected barge -> the selected units it carries
 	// GUARD on the own or allied unit / building under p (UI points); ATTACK_GROUND at a ground point; ADVANCE
@@ -228,7 +236,7 @@ public:
 	bool commandAirstrikeAt(Pt p);                // FLIGHT at the enemy under the cursor (planes / their bases)
 	void commandAirPatrolAt(Pt p);                // LAUNCH_PATROL at the ground point
 	std::vector<int32_t> ownAirObjects();         // own selected planes, and own selected bases holding planes
-	void commandMoveAt(Pt p);
+	void commandMoveAt(Pt p, uint32_t m = 0);
 	bool commandAttackAt(Pt p);
 	bool issueAttackWho_objects_targetWho_target(int who, const std::vector<int32_t>& objs, int tw, int to);
 	int graphicForUnit(const ron::sim::UnitView& u);
@@ -600,6 +608,8 @@ private:
 	bool _replaying = false;
 	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
 	const ron::StringTables& locStrings();
+	void fillStatLines(std::vector<hud::StatLine>& out);  // StatWin::setup_normal_entries
+	void fillStatEntries(std::vector<hud::StatEntry>& out);  // StatWin::setup_entries, tabs 1..8
 	// Set by techMessage / eventMessage: the SoundGlobal key to play ("" none) and the message's world location
 	// (MessageWin::add_message with a location also calls add_event: minimap ping + ANNOUNCE_CIRCLE), -1 none.
 	std::string _msgSound;
@@ -608,6 +618,8 @@ private:
 	std::string eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink, const scriptview::Env& env);
 	void confirmDeclare(int whom);
 	std::string eventMessage2(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, const scriptview::Env& env);
+	// GameEvent 29 (sim::game_message) and 7 (building captured): the line, feedback, text bubble, ping and sound.
+	void gameMessage(const ron::sim::GameEvent& ev, const scriptview::Env& env, const scriptview::Callbacks& cb);
 	std::string _pendingLine;
 	uint32_t _pendingColor = 0;
 	std::string techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env);
