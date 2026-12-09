@@ -129,7 +129,7 @@ void encode_commands(const std::vector<sim::Command>& cmds, std::vector<uint8_t>
 		w.u16(c.uid);
 		for (int32_t v : {c.good, c.amount, c.flags, c.peasants, c.peasants_wait, c.buildings}) w.i32(v);
 		w.u32(c.option_flags);
-		if (c.verb == sim::Verb::Chat) {
+		if (c.verb == sim::Verb::Chat || c.verb == sim::Verb::Spline) {
 			w.u16(uint16_t(c.text.size()));
 			for (char ch : c.text) w.u8(uint8_t(ch));
 		}
@@ -154,7 +154,7 @@ bool decode_commands(const uint8_t* p, size_t n, std::vector<sim::Command>& out)
 		c.uid = r.u16();
 		for (int32_t* v : {&c.good, &c.amount, &c.flags, &c.peasants, &c.peasants_wait, &c.buildings}) *v = r.i32();
 		c.option_flags = r.u32();
-		if (c.verb == sim::Verb::Chat) {
+		if (c.verb == sim::Verb::Chat || c.verb == sim::Verb::Spline) {
 			const uint16_t len = r.u16();
 			for (uint16_t j = 0; j < len && r.ok; j++) c.text += char(r.u8());
 		}

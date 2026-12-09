@@ -860,12 +860,17 @@ void group_action_attack(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t m
 	Object* Tp = obj_at(g, ox, whom);
 	if (!Tp) return;
 	if (gr.buildings) {
+		bool said = false;  // 1683 "Target is out of range!" once (RED feedback)
 		for (int32_t i = 0; i < gr.num; i++) {
 			Build* b = g.build(gr.who, gr.list[size_t(i)]);
 			if (!b) continue;
 			b->build_masks |= 4;
 			b->attack_ox = int16_t(ox);
 			b->attack_whom = int8_t(whom);
+			if (!said && !is_in_range(g, *b, ox, whom, b->x, b->y, 0, nullptr)) {
+				game_message(g, gr.who, 0x837c, kMsgFeedback, "INVALID_ORDER");
+				said = true;
+			}
 		}
 		return;
 	}
@@ -883,7 +888,9 @@ void group_action_attack(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t m
 	if (q == kQueueLast) group_get_loc_to(g, gr, &px, &py);
 	if (!is_in_range(g, L, ox, whom, px, py, 0, nullptr)) {
 		int32_t rx = 0, ry = 0;
-		find_attack_pos(g, L, ox, whom, 1, &rx, &ry, px, py, 1);  // result unused (draws, may clear mandatory)
+		// 1684 "Unable to attack this target." (RED feedback) when no attack spot exists against an active building.
+		if (find_attack_pos(g, L, ox, whom, 1, &rx, &ry, px, py, 1) == 0 && !Tp->is_unit && (Tp->flags & objflag::kActive))
+			game_message(g, gr.who, 0x8390, kMsgFeedback, "INVALID_ORDER");
 	}
 	Object& T = *Tp;
 	if (!T.is_unit && is_build_active(T) && check_capture_eligible(g, T)) {

@@ -1,0 +1,5 @@
+re/decomp/messages5
+CityData::is_disbanding
+CityData::num_city_buildings
+BuildData::is_disbanding.*
+ObjectData::is_disbanding.*

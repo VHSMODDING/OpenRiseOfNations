@@ -129,6 +129,7 @@ void View::consume(const ScriptPresentation& p, const Env& env, const Callbacks&
 		case ScriptEvent::kFeedback:
 			feedback_ = e.text;
 			feedback_start_ = env.tick;
+			feedback_color_ = kRed;
 			break;
 		case ScriptEvent::kChat: {  // LeaderOut::display_chat: "Name (Nation): " in the sender's text colour, 450 ticks
 			std::string prefix;
@@ -227,6 +228,86 @@ void View::add_event(float x, float y, uint32_t color, const Env& env) {
 	pings_.push_back(pg);
 	if (pings_.size() > 200) pings_.erase(pings_.begin());  // add_event keeps up to 200 events
 	announces_.push_back({x, y, env.tick});
+}
+
+void View::add_ping_arc(const std::vector<std::array<float, 2>>& pts, uint32_t color, const Env& env) {
+	if (pts.size() < 2) return;
+	arcs_.push_back({pts, color, env.tick});
+	add_event(pts.back()[0], pts.back()[1], color, env);
+}
+
+// PingStripSplineRender: the path smoothed (Spline::calc_spline, Catmull-Rom through the control points, tessel_size
+// 320 world units) and drawn as a strip_width 50 strip of the SPLINEARROW texture, the arrowhead over the last
+// arrow_head_length 150 world units. Kept `duration` 180 graphic ticks (PingSplineGenerator::draw_all), fading out
+// over the last quarter.
+void View::draw_ping_arcs(UiRenderer& ui, const Env& env) {
+	arcs_.erase(std::remove_if(arcs_.begin(), arcs_.end(), [&](const PingArc& a) { return env.tick - a.tick > 180; }), arcs_.end());
+	for (const PingArc& a : arcs_) {
+		const int age = env.tick - a.tick;
+		const int alpha = age < 135 ? 255 : std::max(0, 255 * (180 - age) / 45);
+		draw_ping_arc(ui, a, (uint32_t(alpha) << 24) | (a.color & 0xFFFFFF), env);
+	}
+	if (preview_.pts.size() >= 2) draw_ping_arc(ui, preview_, 0xC0000000 | (preview_.color & 0xFFFFFF), env);
+}
+
+void View::draw_ping_arc(UiRenderer& ui, const PingArc& a, uint32_t col, const Env& env) {
+	if (arrow_tex_.empty() || !env.project || a.pts.size() < 2) return;
+	std::string id;
+	const ron::backend::UiTexture* t = ui.file_texture(arrow_tex_, &id);
+	if (!t) return;
+	// Catmull-Rom tessellation in world space.
+	std::vector<std::array<float, 2>> w;
+	const size_t n = a.pts.size();
+	for (size_t i = 0; i + 1 < n; i++) {
+		const auto& p0 = a.pts[i ? i - 1 : 0];
+		const auto& p1 = a.pts[i];
+		const auto& p2 = a.pts[i + 1];
+		const auto& p3 = a.pts[i + 2 < n ? i + 2 : n - 1];
+		const float len = std::hypot(p2[0] - p1[0], p2[1] - p1[1]);
+		const int steps = std::max(1, int(len / 80));
+		for (int s = 0; s < steps; s++) {
+			const float u = float(s) / float(steps), u2 = u * u, u3 = u2 * u;
+			std::array<float, 2> q;
+			for (int k = 0; k < 2; k++)
+				q[size_t(k)] = 0.5f * (2 * p1[size_t(k)] + (p2[size_t(k)] - p0[size_t(k)]) * u +
+				                       (2 * p0[size_t(k)] - 5 * p1[size_t(k)] + 4 * p2[size_t(k)] - p3[size_t(k)]) * u2 +
+				                       (3 * p1[size_t(k)] - p0[size_t(k)] - 3 * p2[size_t(k)] + p3[size_t(k)]) * u3);
+			w.push_back(q);
+		}
+	}
+	w.push_back(a.pts.back());
+	// Screen points; the strip width from the projected size of 50 world units at the end of the path.
+	std::vector<std::array<float, 2>> s;
+	for (const auto& q : w) {
+		float x = 0, y = 0;
+		if (env.project(q[0], q[1], x, y)) s.push_back({x, y});
+	}
+	if (s.size() < 2) return;
+	float ex = 0, ey = 0, fx = 0, fy = 0;
+	env.project(a.pts.back()[0], a.pts.back()[1], ex, ey);
+	env.project(a.pts.back()[0] + 50, a.pts.back()[1] - 50, fx, fy);
+	const float scale = std::max(0.05f, std::hypot(fx - ex, fy - ey) / 70.7f);  // px per world unit
+	const float half = std::max(3.0f, 50 * scale / 2), head = std::max(10.0f, 150 * scale);
+	float total = 0;
+	for (size_t i = 1; i < s.size(); i++) total += std::hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]);
+	if (total < 2) return;
+	const float tw = float(t->w), th = float(t->h), head_u = float(arrow_head_px_);
+	const float shaft_len = std::max(1.0f, total - head);
+	float run = 0;
+	for (size_t i = 1; i < s.size(); i++) {
+		const float x1 = s[i - 1][0], y1 = s[i - 1][1], x2 = s[i][0], y2 = s[i][1];
+		const float l = std::hypot(x2 - x1, y2 - y1);
+		if (l < 0.5f) continue;
+		const float nx = -(y2 - y1) / l * half, ny = (x2 - x1) / l * half;
+		// u runs from the tail (tw) to head_u over the shaft, then to 0 across the head.
+		auto u_at = [&](float d) { return d <= shaft_len ? tw - (tw - head_u) * d / shaft_len : head_u * std::max(0.0f, total - d) / std::max(1.0f, head); };
+		const float ua = u_at(run), ub = u_at(run + l);
+		const float q[8] = {x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny};
+		const float uv[8] = {ua, 0, ub, 0, ub, th, ua, th};
+		ui.add_quad(id, q, uv, col, UiType::ColorAlphaMod);
+		run += l;
+	}
+	ui.next_layer();
 }
 
 void View::play_global(const std::string& key, const Callbacks& cb) {
@@ -439,7 +520,7 @@ void View::draw_top_centre(UiRenderer& ui, const ScriptPresentation* p, const En
 	};
 	const int ff = ui.font_tag("feedback_size");
 	if (!feedback_.empty() && env.tick - feedback_start_ <= kStdTicks) {
-		box(ff, feedback_, kRed, kBlack, 1);
+		box(ff, feedback_, feedback_color_, kBlack, 1);
 	} else if (!instructions_.empty()) {
 		box(ff, instructions_, kBlack, 0, 1);
 	}
@@ -704,6 +785,7 @@ void View::draw(UiRenderer& ui, const ScriptPresentation* p, const Env& env) {
 	draw_top_centre(ui, p, env);
 	draw_bubbles(ui, p, env);
 	if (p) draw_arrows(ui, *p, env);
+	draw_ping_arcs(ui, env);
 	draw_notices(ui, env);
 	draw_game_over(ui, env);
 	if (goals_open_) draw_goal_dialog(ui, env);

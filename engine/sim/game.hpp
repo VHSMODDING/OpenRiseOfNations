@@ -438,13 +438,18 @@ struct Heights {
 // stopped, o = the type, city, x / y), 23 unit(s) created (Build::train: who, value = the type, x / y), 24 production
 // limit, once a game per leader (Build::do_queue: who, value = 0 population / 1 caravans, o = 1 when the pop cap is
 // under the game's limit, x / y), 25 nuclear weapons research started (Build::do_queue: who), 28 city alarm sound
-// (Group::action_alarm, once per command: who, value = 1 S_SOUND_ALARM / 0 S_ALL_CLEAR, played for the console player).
+// (Group::action_alarm, once per command: who, value = 1 S_SOUND_ALARM / 0 S_ALL_CLEAR, played for the console player),
+// 29 any other MessageWin line (game_message below).
 struct GameEvent {
 	int32_t frame = 0, kind = 0, who = -1, other = -1, o = -1, o2 = -1, value = 0;
 	int32_t x = -1, y = -1, city = -1;
 	std::array<int32_t, 6> goods{}, goods2{};
 	int32_t n_swapped = 0, n_closed = 0, n_disbanded = 0, n_units = 0;
-	std::string text;  // 41 chat
+	std::string text;  // 41 chat, 29 the sound, 42 the ping path (i32 pairs)
+	int32_t duration = 0;  // 29: MessageWin::add_message's duration argument (0 standard, < -1 (1 - d) / 2 lengths)
+	// 29: 0 a message line, 1 a feedback line (MessageWin::add_feedback; colour 0 = RED), 2 a text bubble only (at x / y),
+	// 3 a message line and its text bubble.
+	int32_t style = 0;
 };
 
 // ---------------------------------------------------------------- the game
@@ -559,6 +564,9 @@ public:
 	// GameInfo player flags 0x800 / 0x400 as presentation flags: the once-a-game population / caravan limit lines (event 24).
 	uint8_t pop_warned = 0, caravan_warned = 0;
 	uint8_t attrition_warned = 0;   // Leader +0x1f8 as a presentation flag: the once-a-game attrition warning (event 14)
+	// Presentation-only message stamps (frames; read only to throttle event 29 lines, never by the simulation):
+	// Leader +0x1f4 territory attrition warning; GameInfo player pop_cap_frame (the population limit line).
+	std::array<int32_t, 8> attrition_warn_frame{}, pop_cap_frame{};
 	std::vector<PlacedRange> mountains; // MountainsData (placed ranges, scenario order)
 	// ---- the computer opponent (sim/ai.hpp)
 	std::array<std::array<Army, 16>, 8> armies{};  // Armies.lists[who]: 16 slots per player (Armies::init)
@@ -663,6 +671,28 @@ inline void order_feedback(Game& g, int32_t who, int32_t str, int32_t x = -1, in
 	e.frame = g.frame, e.kind = 19, e.who = who, e.value = str, e.x = x, e.y = y;
 	g.events.push_back(e);
 }
+// Event 29: a MessageWin line for player `who` (shown only when `who` is the local player; -1 every player): value = translated string
+// offset, o = colour as ARGB (0: a RED MessageWin::add_feedback line instead of an add_message one), text = the
+// SoundGlobal sound without its S_ prefix ("" none), x / y = located (minimap ping, ANNOUNCE_CIRCLE) or -1, other /
+// o2 / city = the string's parameters (the front end substitutes them per string offset).
+inline GameEvent& game_message(Game& g, int32_t who, int32_t str, uint32_t color, const char* sound, int32_t x = -1,
+                               int32_t y = -1, int32_t p1 = -1, int32_t p2 = -1, int32_t p3 = -1) {
+	GameEvent e;
+	e.frame = g.frame, e.kind = 29, e.who = who, e.value = str, e.o = int32_t(color), e.x = x, e.y = y;
+	e.other = p1, e.o2 = p2, e.city = p3;
+	e.text = sound ? sound : "";
+	if (color == 0) e.style = 1;
+	g.events.push_back(e);
+	return g.events.back();
+}
+// Colours: kMsgFeedback (0) a RED feedback line, kMsgNeon (1) the leader's team neon, kMsgText (2) the text colour
+// of the leader in `other` (p1), else ARGB.
+// Pseudo string offsets of event 29 / 19 resolved by the front end: Game::say_no_war @592b00 (0x5f00 peace timer, 0x5f14
+// never, 0x5f28 "until $AGE" by rush_rules) and Console::tell_no_war @7cb6e0 (say_no_war before war is allowed, else
+// 0x35ac "declare war first, Diplomacy ($HOTKEY0)" / 0x35c0 without a hotkey).
+constexpr int32_t kMsgSayNoWar = -3, kMsgTellNoWar = -4;
+constexpr uint32_t kMsgWhite = 0xFFFFFFFF, kMsgRed = 0xFFFF0000, kMsgYellow = 0xFFFFFF00, kMsgFeedback = 0, kMsgNeon = 1,
+                   kMsgText = 2;
 // A presentation event (see GameEvent) with the common fields.
 inline void game_notice(Game& g, int32_t kind, int32_t who, int32_t value, int32_t o = -1, int32_t x = -1, int32_t y = -1,
                         int32_t city = -1) {

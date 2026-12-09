@@ -220,13 +220,12 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   de ville sur coup reçu par un bâtiment de collecte ou la ville est faite, 2026-12-04) ; éclaireur
   = type 69 (pas le type de remplacement de la civilisation).
 - Alarme : faite le 2026-12-04 (reste le prélude ScenarioData::ignore_orders, commun aux actions de groupe).
-- Emballage : les marchands (types 0x3d / 0x3e / 400) ne se déballent pas encore (bloc 2x2 du marché, `unpack_merchant`) ;
-  l'IA ne repositionne pas son artillerie avant de déballer.
+- Emballage : marchands faits le 2026-12-04 ; reste l'IA qui ne repositionne pas son artillerie avant de déballer.
 - Infobulles : seulement sur la carte de commandes (pas sur les objets de la carte, les panneaux, la minicarte) ; pas
   de raccourcis clavier ni de texte help.xml ; verbosité fixe (2).
 - Marché : infobulles d'achat / vente sans les variantes Maj (500) et Alt (tout).
-- Alerte de ressources (`warn_resources`) : seul le flash rouge est fait ; message MessageWin et son S_NOFF_* absents ;
-  appelée seulement depuis la carte (construire, former / rechercher), pas depuis les sorts ni la déclaration de guerre.
+- Alerte de ressources (`warn_resources`) : faite le 2026-12-04 (flash, message, conseils, son) ; appelée depuis
+  construire, former / rechercher et la déclaration de guerre, pas encore depuis les sorts.
 - Volet infrastructure : le test « à l'intérieur » (vslot 0x60 du type) est pris comme université / puits de pétrole, et
   le test ptype +0x218 des caravanes n'est pas modélisé.
 - Bibliothèque : les pièces `misc` de la carte (séparateurs) que `IFaceLibrary::on_redraw` dessine aussi sont omises
@@ -247,10 +246,18 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Messages et alertes du jeu hors scripts (MessageWin) : faits pour les techs (recherche terminée, âge d'un autre
      joueur, gouvernement), les captures de villes, les défaites et les alertes d'attaque (2684..2691) ; rencontres, diplomatie (tiers et coéquipiers), ruines, attrition, carburant, assimilation, croissance des villes et
      caravanes faites (2026-12-02) ; cité fondée, capitale déplacée, merveilles (finie / capturée / abandonnée), unités créées, limites de
-     population / caravanes, recherche nucléaire, capitale perdue / reprise faites (2026-12-03) ; restent les ~50 autres sources (`re/analysis/callers_msgwin.txt` : attaques, unités
-     formées, captures, défaites, sorts, attrition, carburant...), les sons et `do_notice` ; minuteries.
-   - Mode HUD réduit : fait (2026-12-02) ; reste le panneau de sélection réduit (`main_streamlined`, file seule).
-   - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; le panneau de statistiques lui-même reste à faire.
+     population / caravanes, recherche nucléaire, capitale perdue / reprise faites (2026-12-03) ; le 2026-12-05,
+     événement générique 29 (`sim::game_message`) et la quasi-totalité des autres sources de la simulation (commerce,
+     réparation, construction, bonus de bâtiments, récupération, attrition, ressource rare, victoire / minuteries,
+     plafonds, file, sorts, aviation, garnison, dissolution, abandon d'un joueur, vitesse) et les validations côté
+     console (garnison, collecte, file, refus de guerre, corruption / informateur). Restent : `do_notice`, messages
+     réseau (déconnexion 0xf0f0, flood du chat, migration d'hôte), Console::verify_trade, Options::do_spell /
+     picked_spot (paradrop, ravitaillement, milice), `execute_at_cursor` (conseils de collecte 0x35e8..0x3714,
+     transport maritime 0x3728..0x3764), Cannon Time, voir le journal du 2026-12-05.
+   - Mode HUD réduit : fait (2026-12-02) ; panneau de sélection réduit fait (2026-12-05 : barre de progression et file
+     seules, rectangles `*_streamlined`, rognés par la fenêtre droite).
+   - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; panneau de statistiques : onglets 0 (scores),
+     7 (statut diplomatique) et 8 (merveilles) faits (2026-12-06) ; restent les onglets 1-6 (titre seul) et les clics.
    - Infobulles : objets de la carte (nom, propriétaire, PV), minicarte, plafonds et boutons de barre (help.xml)
      faites (2026-12-02) ; restent OPTION_STATX / GOOD / QUEUE / UNIT_INFO, terrain (OPTION_LAND), frontières,
      (niveaux de verbosité faits le 2026-12-03 : Scene::load_help_key, LV/MV/NV/V, $HOTKEYSTRING). Raccourcis : table par
@@ -258,20 +265,17 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
      « Hotkey.NOM », touche affichée dans les infobulles). Chat (ChatBox, Verb::Chat, « Dialoguer ac alliés / tous /
      ennemis »), ping (Verb::Ping = process_ping, pic d'un point, anneau minicarte + son PING), OPTION_LEFT / RIGHT
      (do_rotate : formation ±60°), CYCLE_PATRIOT (héros de gouvernement), touche QUEUE faits le 2026-12-03.
-     Modificateurs faits (QUEUE Maj -5 / Ctrl -10 ; rotation Alt 45° / Maj 30° / Ctrl 20° / 60°). Reste : arcs de
-     ping (PingSplineGenerator, glisser).
+     Modificateurs faits (QUEUE Maj -5 / Ctrl -10 ; rotation Alt 45° / Maj 30° / Ctrl 20° / 60°). Arcs de ping (PingSplineGenerator, glisser) faits le 2026-12-05.
    - Diplomatie : fenêtres principale et de négociation faites (diplo.cpp), résumé (draw_summary) et biens
      échangeables (draw_current_resources) faits le 2026-12-02 ; chat fait (2026-12-03 : journal STRINGBOX, EDITBOX,
      Dialoguer / ac allié / ac tous, colonne chat_state 0/1/2 = normal / destinataire de « Dialoguer » / ignoré),
      titres (Diplomatie / Négocier), boutons exiger / tribut affichant les montants (on_button_redraw), titres de
-     draw_titles, verrou des équipes 0xe740, war_blocked, say_no_war (0x83a4). Restent : écran de statistiques
+     draw_titles, verrou des équipes 0xe740, war_blocked, say_no_war (0x5f00 / 0x5f14 / 0x5f28, corrigé le 2026-12-05). Restent : écran de statistiques
      de fin, nubs (misc_point).
 2. **Carte de commandes** : terminée le 2026-12-03 (patrouille QUEUE_LAST, tir au sol des avions, emballage /
    déballage de l'artillerie, messages « hors de portée » / « territoire allié »). Historique : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
    simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
-   (2026-12-02 ; reste son bonus de vitesse, lié au terme de niveau de leader encore en TODO dans `update_speed`). Chaînes uber vérifiées. Restent l'ajout de points de patrouille (QUEUE_LAST), tir au sol des avions
-   (action_air_attack_ground), dépliage de l'artillerie avant de tirer (packers), messages « hors de portée » /
-   « territoire en paix ».
+   (2026-12-02 ; reste son bonus de vitesse, lié au terme de niveau de leader encore en TODO dans `update_speed`). Chaînes uber vérifiées.
 3. **Héros** : terminés hors CtW (pillage, THECITIZEN, attaque des bâtiments avec général faits le 2026-12-04).
 4. **Aviation** : terminée le 2026-12-03 (voir la section Aviation).
 5. **Sauvegardes / chargement** : terminées le 2026-12-04. Format v3 (`apps/shared/savegame.*`) : instantané de tout
@@ -352,7 +356,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   (`minimapColor_rgb`) ; onglet des statistiques (`_statShown` / `_statMode`, Options::exec 0x7b / 0x7c / 0x87-0x90 :
   F12 / Maj+F12, Alt+Maj+0..9, préférences `StatShown` / `StatMode`) : territoire en bords seulement hors onglet
   Normal, unités filtrées (1 militaires, 2 économiques à soi et aux alliés, inactives clignotantes, 4 aucune).
-  Capture cemicrowars vérifiée (bleu / rouge inversés). Le panneau de statistiques n'est pas dessiné.
+  Capture cemicrowars vérifiée (bleu / rouge inversés). Le panneau de statistiques (onglet 0) est dessiné depuis le 2026-12-06.
 
 - 2026-12-02 : interface, mode HUD réduit (IFaceMainBase::update_visibility @00811d40, on_redraw @00811600,
   décompilés dans `re/decomp/streamlined`) : `Hud::opened_` (OPTION_TOGGLE_IFACE_MAIN 317 : bouton display ou Alt+I,
@@ -762,3 +766,159 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   pour le joueur local. Tests : ceaging1 (milice 0:6 créée, mise en garnison, alerte f10 puis fin f200 : redevenue
   citoyen et repartie) ; empreintes inchangées : caribbean 600, europe 3000 (`191a8959aff05ec7`), cemicrowars 1500,
   ceraiding1 1500.
+- 2026-12-04 — Déballage des marchands. Décompilés dans `re/decomp/merchant` : `Unit::unpack_merchant` @6038e0,
+  `Unit::find_merchant_spot` @603ab0, `UnitData::good_merchant_spot` @6068a0, `UnitData::calc_gather` @609180.
+  - `unit_collect` prend une position facultative, le (x, y) de calc_gather ; le test d'encombrement compte aussi les
+    unités emballées en train de se déballer (p8 + `unit_is_unpacking`).
+  - Bon emplacement : les 2x2 tuiles dont (tx, ty) est le coin bas-droit sont libres (pas de 0x4000, pas d'eau, pas de
+    0x80) et un marchand y collecterait.
+  - `find_merchant_spot` cherche dans le cercle r le premier emplacement valide (invalid_loc) et sans collision.
+  - `unpack_merchant` ajoute UNPACK (0x28c, QUEUE_NEW) avec un MOVE_TO vers le coin en tête de file.
+  - Dans `spell_cast`, pour un marchand : au déballage, plus rien si l'emplacement n'est plus bon, sinon recalage sur le
+    coin et blocage des 4 tuiles ; au remballage, déblocage. Dans les deux cas, kRecompute sur le leader.
+  - Trace : `RON_MERCHANT_TRACE=1`.
+  - Tests sur ceraiding1 :
+    - les 15 marchands IA se déballent entre f84 et f121 près de leur position ;
+    - 1:109 déplacé à f300 se remballe à f379 ;
+    - l'instantané à f400 se resauvegarde à l'identique.
+  - Empreintes :
+    - ceraiding1 1500 → `b27a64de2dbb7436` (était `6d6b6e002095b992`, changement attendu : marchands déballés) ;
+    - inchangées : caribbean 600, cemicrowars 1500, europe 3000 (`191a8959aff05ec7`).
+- 2026-12-04 — think_fish (@5f4c60, décompilé dans `re/decomp/merchant`) : un bateau de pêche déjà sur la meilleure case,
+  de type emballable (unit_flags2 & 4) et emballé, lance UNPACK (0x28c, QUEUE_FIRST) et rend 1. Trace FISH sous
+  `RON_MERCHANT_TRACE`. Jamais déclenché sur europe 8000 ni caribbean 6000 : aucun bateau de pêche des règles livrées
+  n'est emballable (le drapeau 4 est celui de l'artillerie). Empreintes inchangées : caribbean 600, cemicrowars 1500,
+  ceraiding1 1500 (`b27a64de2dbb7436`), europe 3000.
+- 2026-12-04 — Avertissement de ressources : `LeaderOut::warn_resources` @6d3650 porté en entier dans
+  `MapRenderer::warnResources` (apps/shared/game.cpp). Décompilés dans `re/decomp/merchant` et `re/decomp/warnres` ;
+  le vslot 0x88 du type est `TypeData::get_limiting_resource` @667730.
+  - Ressource limitante (la seule qui manque, -1 s'il en manque plusieurs) :
+    - plusieurs : « Not enough resources. You need: n Bien, n Bien » (loc 0xb07c / 0xb090 / 0xb0a4 ; 0xb0b8 sans
+      type) et son NOFF_NOFF_RESOURCES ;
+    - une seule : « Not enough Bien. You need n. » (0xb0cc / 0xb0e0), puis « Research Commerce » (0xb108) si le
+      revenu est plafonné (over_cap 1, hors savoir), puis un conseil par bien (0xb11c–0xb234), puis le son NOFF_NOFF_*
+      du bien.
+  - Les conseils comparent les unités du joueur (collecteurs aux fermes / camps / mines / pétrole, caravanes en route
+    commerciale ou non, érudits dans une université) aux places de collecte des bâtiments actifs des villes.
+  - Le message s'affiche en ligne de retour (set_feedback) ; en mode sans fenêtre, il est imprimé.
+  - Correctif chaînes : parse_xml rognait tout texte, donc les chaînes traduites perdaient leurs espaces (« , »,
+    « » seul). Le texte brut est maintenant gardé dans `#raw` et utilisé pour la table traduite seulement (la table
+    interne reste rognée).
+  - Test : ronmap ceaging1 `--stock 10 --option 0:0:T@10` (Pyramides, camp de bûcherons, université, bibliothèque) :
+    messages et sons attendus, espaces corrects.
+  - Empreintes inchangées : caribbean 600, ceraiding1 1500.
+- 2026-12-05 — Interface, messages MessageWin hors scripts (gros morceau de « Reste à faire » 1).
+  - Socle : `GameEvent` gagne `duration` (durée d'add_message) et `style` (0 ligne, 1 ligne de retour, 2 bulle seule,
+    3 ligne + bulle) ; événement 29 = toute ligne MessageWin, posé par `sim::game_message(g, who, str, couleur, son, x, y,
+    p1, p2, p3)` (who -1 = tous ; couleurs `kMsgWhite / Red / Yellow / Feedback / Neon / Text`). Le front
+    (`MapRenderer::gameMessage`, apps/shared/game.cpp) remplit les $JETONS par offset, choisit la couleur (néon du joueur,
+    texte), montre bulle / retour / ligne, joue le son et le ping. L'événement 19 (retour d'ordre) passe par le même
+    chemin. `ScriptView::set_feedback` prend une couleur, `add_bubble` ajouté. `ron-sim` imprime FEEDBACK et MESSAGE.
+  - Sources portées (simulation) : do_trade 0x11f80/94/a8 ; do_repair 0x11f6c ; Wall::do_construct bloqué 0x123a4,
+    bâtiment fini 0x123b8 ; Wall::process 0x123cc ; group_action_build 0x832c (raison say_blocked) / 0x8340 / 0x8354 /
+    0x8368 ; action_disband 0x8534 ; attrition 0x12110..0x12174 (+ say_no_war la première fois, minuterie de 900
+    images `attrition_warn_frame`) ; reveal_fog ressource rare 0x123e0 ; marchand sans place 0x11f30 ; éclaireur
+    inactif 0x11f44 (masqué s'il est sélectionné) ; city_gather 0x8444 / 0x8494 ; Build::start merveille 0x780 ;
+    **Build::do_bonus** (0x794, prime de ferme / camp / mine / université / puits / marché, bonus allemand) — change
+    la simulation ; récupération 0xd124 ; échange de bâtiments de ville 0x15f4 ; bibliothèque 0x910 ; file
+    0x924 / 0x938 / 0x94c / bulles 0xa3c / 0xa64 ; unqueue 0x988 ; buildmask 0x8624 / 0x8638 ; déjà en recherche
+    0x8264 ; point de ralliement 0x855c / 0x8570 / 0x8584 ; victoire (merveilles 0x68d8 / 0x6914, territoire 0x693c /
+    0x6964, limite de temps 0x698c / 0x69a0 / 0x69b4) ; garnison 0x84e4 / 0x84f8 ; attaque 0x837c / 0x8390 ; guerre
+    autorisée 0x5f50 ; limite de population 0xc878 (`Leaders::end_process_all`, `pop_cap_frame`) ; plafond de revenu
+    0xb720 ; déclaration 0xb518 ; réponse de l'IA 0xc60c ; sorts 0x85d4 / 0x85e8 / warn_resources ; vol 0x864c /
+    0x8674 ; abandon d'un joueur 0xf104 (S_YOU_RESIGN pour lui) ; vitesse 0x11abc + nom.
+  - `GroupOut::validate_disband` @70a4a0 complet dans `group_action_disband` (0x8098, 0x80ac, 0x80fc, 0x80c0,
+    0x80d4, 0x80e8 ; `CityData::is_disbanding` @7380a0 / `num_city_buildings` @737ae0 décompilés dans
+    `re/decomp/messages5`). Reste le test is_castable(DISBAND).
+  - `GroupOut::validate_spell` @7095e0, prélude corruption / agent double dans `group_action_spell` (0x8110..0x81b0) ;
+    le front laisse passer ces deux sorts pour que la simulation explique le refus.
+  - **Correctif** : 0x83a4 (« bombarder un territoire allié », seul Group::action_attack_ground) était utilisé à tort
+    pour say_no_war. Pseudo-offsets `kMsgSayNoWar` (-3, Game::say_no_war @592b00 : 0x5f00 / 0x5f14 / 0x5f28 + âge
+    543 + rush_rules) et `kMsgTellNoWar` (-4, Console::tell_no_war @7cb6e0 : say_no_war ou 0x35ac / 0x35c0 avec le
+    raccourci Diplomatie) résolus par le front (`MapRenderer::sayNoWar`) ; corrigés dans ai_diplo, attrition, air
+    (missile) et la fenêtre diplo.
+  - Validations côté console (front, lecture seule) : `orderFeedback` (RED + S_INVALID_ORDER) ;
+    `GroupData::test_garrison` @70b320 dans `commandGarrisonAt` (0x805c / 0x8070 / 0x8084) ; **clic droit de collecte**
+    (`commandGatherAt`, GroupOut::issue_gather @70aa20 : citoyens / érudits sur un bâtiment de collecte fini, Maj =
+    QUEUE_LAST, « Building is FULL. » 0x8084) — le clic droit n'envoyait aucun GATHER avant ; clic droit sur un
+    neutre : ping rouge + tell_no_war, pas d'ordre ; `GroupOut::issue_queue_up` @708c90 (`validateQueueUp` :
+    impayable = warn_resources sans ordre, sinon S_QUEUE_BUILDING, ou 0x8278 / 0x828c / 0x82a0 / 0x82b4 / 0x82f0 /
+    0x8304 / 0x8318). `--option 47:TYPE@F` / `48:TYPE@F` de ronmap forment / recherchent aux bâtiments sélectionnés.
+  - **Clic droit des caravanes** sur une ville (`commandTradeAt`) : TRADE vers le meilleur partenaire (avant : aucun
+    ordre TRADE depuis l'interface), S_TRADE_ACK et ping vert ; Console::verify_trade @7c4fa0 : nation ni nous, ni
+    l'équipe, ni en paix mutuelle 0x355c, autre nation sans FOREIGN_TRADE (684) 0x3570 + la tech, S_INVALID_TRADE.
+    Restent « routes pleines » (filtre 0x11 non porté, 0x3598) et la forme à deux villes (0x3584).
+  - Options::do_spell : invite de ciblage en instructions (0xe7f4 corruption, 0xe830 pillage, 0xe808 leurre, 0xe81c
+    informateur, 0xe844 sabotage, 0xe858 parachutage, sinon 0xe86c), effacée au clic, au clic droit et par CANCEL.
+  - Panneau de sélection réduit : `IFaceSelected` décompilé dans `re/decomp/streamlined2` (on_redraw, update_queue,
+    draw_progress, setup_progress_bar_and_button, update_visibility) : réduit, le panneau prend `main_streamlined`
+    (626×158) et ne dessine que la barre de progression (`progress_bar_streamlined`, texte
+    `progress_bar_text_streamlined`) et la file (`queue_streamlined` 0 puis 1..10 en ligne à y 130, pas 33) ; cadre,
+    nom, statistiques, PV et texte sont réservés au mode ouvert. Porté dans `Hud::draw_selected` / `queue_index_at`
+    (la fenêtre droite réduite va du bord du volet gauche à la minicarte, IFaceMainBase::update_visibility ; les
+    boutons qui dépassent sont rognés). Vérifié : caribbean, université 0:2003, `--key alt+i@2`, 1024×768 : « Savant
+    5% », barre, bouton de file infinie et file en bas ; mode ouvert inchangé.
+  - **Arcs de ping** (re/decomp/ping : PingSplineGenerator::add_coord / issue_spline / add_arrow / draw_all / init,
+    Options::picked_spot) : en mode ping, presser puis glisser enregistre le chemin (points du sol bornés à la carte,
+    ignorés à moins de 2 cases du précédent, un sur deux retiré au-delà de 32) ; au relâché, moins de 3 points = PING
+    au point, sinon le verbe **SPLINE 76** (`CommandManager::issue_spline`, points en paires i32 dans `text`, transporté
+    en LAN et dans les sauvegardes comme le chat ; présentation seule) → événement 42 pour le pingueur et ses alliés
+    (état de chat 2 ignoré). `ScriptView::add_ping_arc` : Catmull-Rom, bande SPLINEARROW large de 50 unités monde,
+    pointe sur les 150 dernières, couleur néon du joueur, 180 ticks graphiques (fondu sur le dernier quart), add_event
+    au bout (cercle d'annonce + minicarte), S_PING ; aperçu pendant le glisser ; Échap / clic droit annulent.
+    Test : `RON_PING_TEST=1` (presser, 12 glissés, relâcher par les vrais gestionnaires) : caribbean « ping path by 0,
+    10 point(s) », arc rouge avec pointe vérifié sur la capture. Non porté : flood du chat (0xef24) et gestes souris.
+  - Vérifié sans fenêtre (europe, ville 0:2000, `--option 47:50@F`) : S_QUEUE_BUILDING à chaque ordre puis le refus
+    de population de la simulation ; unité 400 « Cette option n'est pas encore disponible. », âge 544 en ville
+    « Option incorrecte. ». (Sous zsh, une liste d'options dans une variable se passe en `${=a}`.)
+  - Empreintes : europe 3000 `1a9c8acf81b813c9`, ceraiding1 1500 `a5045fbee87280fa` (changées par do_bonus seul,
+    vérifié en A/B) ; caribbean 600 `a845769a2431ef42` et cemicrowars 1500 `b94b217309ebc0dd` inchangées. Inchangées
+    après validate_disband / validate_spell / say_no_war.
+  - Vérifié sans fenêtre : « Ferme : +20 Nourriture » + bulle, « Ferme terminé(e). », plafond commercial, merveille
+    commencée, « Fin de la partie dans DIX minutes ! ».
+  - Restent : messages réseau (déconnexion 0xf0f0, flood 0xb298, migration d'hôte 0xd0ac, chat observateur), garnison
+    d'avions 0x12034, embargo nucléaire, carburant en vol 0x83e0, air_patrol / launch_* , board_ship, paradrop,
+    `do_notice`, Console::verify_trade, Options::do_spell / picked_spot, conseils d'`execute_at_cursor`, Cannon Time ;
+    `attrition_warn_frame` / `pop_cap_frame` hors instantané (présentation seule).
+
+### 2026-12-06 — Panneau de statistiques (StatWin, onglet 0)
+
+- Décompilé dans `re/decomp/statwin` (34 fonctions StatWin) ; types dans `re/analysis/types_statwin.txt`
+  (`re/jobs/types_statwin.txt`, DumpTypesPath : StatWinEntry 0x2c, StatWinEntry2 0xc8 = who, color, name, age, age2,
+  territory, score, team_score, econ_score, econ_team_score, wonder, flags).
+- `MapRenderer::fillStatLines` (StatWin::setup_normal_entries @7ecc40) : une ligne par chef valide, triée par score
+  décroissant (la clé d'origine est équipe + score d'équipe × 8 ; pas de score d'équipe ici). Nom (« Computer » 0x10be4
+  pour un ordinateur caché non rencontré), âge par say_age (+ « - » et l'âge suivant pendant sa recherche, seulement si
+  la partie couvre plusieurs âges), territoire (victoire 0 / 1 / 7 : territoire d'équipe × 100 / taille des terres du
+  monde, « 0% » sans terres), merveilles (victoire 0 / 1 / 6 : get_wonder_net, « N #ICON46 »), score. Drapeaux :
+  vaincu (0x40) et colonne des relations quand team_style vaut 0 / 7 / 8 / 11 (« * » soi, « A » allié, « P » paix,
+  « W » guerre, couleur texte du chef).
+- `Hud::draw_stats` (StatWin::draw_normal_stats @7ebd20, init @7f0730) : fenêtre au bord droit de l'écran, posée sur la
+  minicarte ; lignes de bas en haut, écrites de droite à gauche en `data_size` (vaincu : `data_defeat_size` et trait
+  rouge) : relations, score, territoire, âge2, âge (colonnes à la largeur du plus long texte, calc_column_widths, 5 px
+  d'écart), pointeur (pointer_tex 0 blanc sous pointer_tex 1 couleur d'unité), puis le nom en markup avec l'icône de
+  merveille ; dégradé `gradient` (TEX_STATWIN_GRADIENT) en néon seulement sans colonne de relations.
+- Non portés : score / économie d'équipe (sémaphore bit 7), valeur économique de la victoire 8 (le score à la place),
+  masquage des scores en réseau, clignotement du pointeur, escargot de latence (check_wait_level), clics (Spot),
+  onglets 1-8 (`setup_entries`).
+- Vérifié : europe, `--key k111@3` (F12), 1600×1000 : sept lignes au-dessus de la minicarte (Khrouchtchev 25333 en
+  tête, « (6 » + icône merveille, « Âge industriel 45% », lettres P / A / * colorées). Préférences de l'utilisateur
+  sauvegardées puis restaurées autour du test. Aucun fichier de simulation touché (empreintes inchangées par
+  construction).
+- Onglets 7 et 8 (StatWin::setup_entries @7ed7b0, rendu StatWin::on_redraw @7f0e70) : `MapRenderer::fillStatEntries`
+  → `hud::StatEntry` (StatWinEntry : texte, who, flags, extra) ; `Hud::draw_stat_entries` écrit les lignes de bas en
+  haut, alignées à droite (bord - 3), lignes vides sautées, lettres de relation (chefs 0..7 depuis la droite,
+  write_right_l, sans centrage) puis le texte ; l'onglet 7 met le pointeur à gauche de la ligne d'un chef.
+  - 8 MERVEILLES : le spectateur d'abord, puis les autres ; un chef apparaît s'il a une valeur de merveilles
+    (get_wonder_value) ou un chantier visible : « $LEADERNAME0: $NUMBER0 », chaque merveille tenue (types 526..542,
+    « $WONDERNAME0 ($NUMBER0) », valeur wonder_val) et chaque chantier (« ($NUMBER0%) », job_counter × 100 /
+    constr_time ; ceux des autres seulement s'ils ont été vus).
+  - 7 ÉTAT DIPLOMATIQUE : chaque autre chef valide : nom, « (nation) » une fois rencontré, « : » Allié / Paix /
+    Guerre (de ce chef envers le spectateur), lettres de relation selon team_style.
+  - Onglets 1-6 : titre seul (MILITAIRE, ÉCONOMIE, MARCHÉ, VILLES, AMÉLIORATIONS, GROUPES). Ils demandent des
+    fonctions absentes (groupes de raccourcis, type_avail / type_eligible / current_upgrade, routes commerciales,
+    places de collecte libres) ; l'onglet 6 aurait l'icône first_group_icon décalée de (h + 1) × n.
+  - Vérifié (europe, F12 ×8 puis ×9) : « ÉTAT DIPLOMATIQUE » avec six chefs, nations, « Paix » et lettres colorées ;
+    « MERVEILLES » : Khrouchtchev 6 (Kremlin (6), Jardins suspendus (0%)), De Gaulle 9 (Versailles, Tour Eiffel),
+    Karamanlis 1 (Colosse), Segni 2 (Colisée). Préférences restaurées après chaque test.
+

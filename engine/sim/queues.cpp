@@ -343,6 +343,13 @@ bool build_could_queue(Game& g, const Build& b, int32_t t) {
 
 // ---------------------------------------------------------------- QUEUE_UP (6.2)
 
+int32_t game_pop_limit(const Game& g) {
+	// pop_limits[GameInfo.pop_limit] (+0x3c of the 0x58 entry): the game's population limit.
+	const CategoryList* pl = g.rules->category_list("pop_limits");
+	return pl && !pl->items.empty() ? pl->items[size_t(std::min<int32_t>(g.info.pop_limit, int32_t(pl->items.size()) - 1))].data[0]
+	                                : 200;
+}
+
 int32_t build_queue_up(Game& g, Build& b0, int32_t t, int32_t use_escrow) {
 	Build* bp = &b0;
 	const int32_t who = b0.who;
@@ -350,6 +357,12 @@ int32_t build_queue_up(Game& g, Build& b0, int32_t t, int32_t use_escrow) {
 		const int32_t lib = get_first_library(g, who);
 		if (lib < 0) return 1;
 		if (lib != b0.o) return build_queue_up(g, *g.build(who, lib), t, use_escrow);
+		// A final technology queued by someone else: 116 "$GOVERNORVENTURA0 is researching $INFORMATIONAGE1!" for every
+		// other player (owner's neon, located at the library), S_WONDER_STARTED when the owner is one age short of the
+		// game's ending technology, else S_WONDER_WARNING.
+		if (is_final_type(t))
+			game_message(g, -1, 0x910, kMsgNeon, LD(g, who).age + 1 == g.info.ending_technology ? "WONDER_STARTED" : "WONDER_WARNING",
+			             b0.x, b0.y, who, t);  // (the front end skips the owner)
 		// (tech-race shortcut: victory 9 is not modelled, TODO(victory))
 	}
 	Build& b = *bp;
@@ -359,6 +372,16 @@ int32_t build_queue_up(Game& g, Build& b0, int32_t t, int32_t use_escrow) {
 	}
 	if (!build_could_queue(g, b, t)) return 1;
 	Leader& l = LD(g, who);
+	// Queue-time warnings for the owner (YELLOW feedback): 118 / 117 population limit (S_POP_LIMIT; 118 while the cap
+	// is under the game's limit), 119 caravan limit.
+	if (is_unit_type(t)) {
+		if (l.has_tech_bit(t) && l.pop_cap <= l.control) {
+			const int32_t limit = game_pop_limit(g);
+			game_message(g, who, l.pop_cap < limit ? 0x938 : 0x924, kMsgYellow, "POP_LIMIT").style = 1;
+		}
+		if ((g.type(t).unit_flags2 & 8) && get_units(g, who, t, 0) >= get_caravan_limit(g, who, 0))
+			game_message(g, who, 0x94c, kMsgYellow, "").style = 1;
+	}
 	if (is_tech_type(t) || type_avail(g, who, t, 1) == 2) l.tech_frame = g.frame;
 	if (is_tech_type(t)) l.tech_cat_frame[size_t(g.type(t).cat & 3)] = g.frame;
 	int32_t cost6[6] = {0, 0, 0, 0, 0, 0};
@@ -416,7 +439,10 @@ void group_action_queue_up(Game& g, Group& gr, int32_t t, int32_t num) {
 		}
 		return;
 	}
-	if (researching(g, who, t, -1, false, false)) return;  // (console-only feedback)
+	if (researching(g, who, t, -1, false, false)) {
+		game_message(g, who, 0x8264, kMsgFeedback, "INVALID_ORDER");  // "Already researching." (+ a random S_ sound)
+		return;
+	}
 	for (int pass = 0; pass < 2; pass++) {
 		for (int16_t o : S) {
 			Build* b = bld(o);
@@ -495,6 +521,8 @@ void build_action_unqueue(Game& g, Build& b0, int32_t i) {
 	if (b->queued == 0) return;
 	if (b->build_masks & bmask::kInfinite) {
 		b->build_masks &= ~bmask::kInfinite;
+		// 122 "Infinite Queue Deactivated" (GREEN feedback, S_INFINITE_QUEUE_OFF)
+		game_message(g, b->who, 0x988, 0xFF00FF00, "INFINITE_QUEUE_OFF").style = 1;
 		if (i >= -1) return;
 	}
 	if (i <= -10) {
@@ -576,7 +604,7 @@ void group_action_gather_point(Game& g, Group& gr, int32_t x, int32_t y, int32_t
 	} else {
 		// (a group of cities pings a nearby woodcutter / mine: TODO(economy) find_building with FILTER_TYPE)
 	}
-	bool inside = false;
+	bool inside = false, set = false;
 	const int32_t tx = tcoord_of(x), ty = tcoord_of(y);
 	if (action != 3 && g.world.in_t(tx, ty) && (g.world.t(tx, ty) & 3) == 3 && !q_last) {
 		for (Build* b : members) {
@@ -605,13 +633,20 @@ void group_action_gather_point(Game& g, Group& gr, int32_t x, int32_t y, int32_t
 			continue;
 		if (inside) build_add_gather_point(g, *b, -1, -1, 0, kQueueNew);
 		else build_add_gather_point(g, *b, x, y, action, q_last ? kQueueLast : kQueueNew);
+		set = true;
+	}
+	// WHITE feedback: 1707 "Newly created units will garrison INSIDE building." / 1709 "... go to the indicated spot."
+	// (action 0) / 1708 "... join the group of the targeted unit." (action 3).
+	if (set) {
+		const int32_t m = inside ? 0x855c : action == 3 ? 0x8570 : action == 0 ? 0x8584 : 0;
+		if (m) game_message(g, who, m, kMsgWhite, "").style = 1;
 	}
 }
 
 void group_action_buildmask(Game& g, Group& gr, int32_t mask, int32_t set) {
 	(void)set;  // ignored: the verb toggles
 	if (!gr.buildings) return;
-	bool all_on = true;
+	bool all_on = true, changed = false;
 	for (int32_t i = 0; i < gr.num; i++) {
 		Build* b = g.build(gr.who, gr.list[size_t(i)]);
 		if (!b || !b->alive()) continue;
@@ -622,6 +657,7 @@ void group_action_buildmask(Game& g, Group& gr, int32_t mask, int32_t set) {
 		}
 		if (mask & bmask::kRepeatAir) valid = valid || (b->build_masks & bmask::kHoldsAir);
 		if (!valid) continue;
+		changed = true;
 		if (!(b->build_masks & uint32_t(mask)) && all_on) {
 			b->build_masks |= uint32_t(mask);
 		} else {
@@ -629,6 +665,10 @@ void group_action_buildmask(Game& g, Group& gr, int32_t mask, int32_t set) {
 			all_on = false;
 		}
 	}
+	// The infinite queue toggle: 1717 "Infinite Queue Activated." (S_INFINITE_QUEUE) / 1718 "... Deactivated."
+	// (S_INFINITE_QUEUE_OFF), RED message lines.
+	if (changed && uint32_t(mask) == bmask::kInfinite)
+		game_message(g, gr.who, all_on ? 0x8624 : 0x8638, kMsgRed, all_on ? "INFINITE_QUEUE" : "INFINITE_QUEUE_OFF");
 }
 
 // ---------------------------------------------------------------- spawning (6.4)
@@ -1106,17 +1146,22 @@ void build_do_queue(Game& g, Build& b, int32_t slot) {
 			// at the library" while the cap is under the game's limit) and S_POP_LIMIT.
 			if (bit && !(g.pop_warned & bit)) {
 				g.pop_warned = uint8_t(g.pop_warned | bit);
-				const CategoryList* pl = g.rules->category_list("pop_limits");
-				const int32_t limit = pl && !pl->items.empty()
-				                          ? pl->items[size_t(std::min<int32_t>(g.info.pop_limit, int32_t(pl->items.size()) - 1))].data[0]
-				                          : 200;
+				g.pop_cap_frame[size_t(who)] = g.frame;
+				const int32_t limit = game_pop_limit(g);
 				game_notice(g, 24, who, 0, l.pop_cap < limit ? 1 : 0, b.x, b.y);
+			}
+			// 131 "Population Limit!" text bubble over the building every 220 frames while under the game's limit.
+			if ((b.o + g.frame) % 220 == 0) {
+				const int32_t limit = game_pop_limit(g);
+				if (l.pop_cap < limit) game_message(g, who, 0xa3c, kMsgNeon, "", b.x, b.y).style = 2;
 			}
 		} else if ((g.type(t).unit_flags2 & 8) && get_units(g, who, t, 0) >= get_caravan_limit(g, who, 0)) {
 			if (bit && !(g.caravan_warned & bit)) {
 				g.caravan_warned = uint8_t(g.caravan_warned | bit);
 				game_notice(g, 24, who, 1, 0, b.x, b.y);  // "CARAVAN LIMIT REACHED! Research commerce..."
 			}
+			// 133 "Caravan Limit!" text bubble every 220 frames.
+			if ((b.o + g.frame) % 220 == 0) game_message(g, who, 0xa64, kMsgNeon, "", b.x, b.y).style = 2;
 		}
 	} else {
 		acc = K("accel_research");

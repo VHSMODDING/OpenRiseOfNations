@@ -1,0 +1,2 @@
+re/decomp/warnres
+TypeData::get_limiting_resource

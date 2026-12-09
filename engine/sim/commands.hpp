@@ -7,6 +7,7 @@
 // CommandManager::process_turn(game) executes them in issue order, then game.do_frame() turns F into F + 1.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -45,7 +46,10 @@ enum class Verb : uint8_t {
 	Ping = 50,
 	// The port's chat (the original sends it as a CommandPackage chat entry): `text`, `num` = ChatBox audience
 	// (0 = allies / default, 1 = all, 2 = allies, 3 = enemies).
-	Chat = 75
+	Chat = 75,
+	// PingSplineGenerator::issue_spline @9104f0 (the original sends a SplineDataPacket): the dragged ping path, `text`
+	// = the world points packed as little-endian i32 pairs (at most 64), `who` = the pinger. Presentation only.
+	Spline = 76
 };
 
 // One decoded command (the package payload of one verb).
@@ -184,6 +188,7 @@ public:
 	bool issue_leader_options(int32_t peasants, int32_t peasants_wait, int32_t buildings, uint32_t flags);
 	bool issue_ping(int32_t x, int32_t y);
 	bool issue_chat(const std::string& text, int32_t audience);
+	bool issue_spline(const std::vector<std::array<int32_t, 2>>& points);
 	void set_last_chat_mask(int32_t mask) {  // audience 4: the recipients' bit mask
 		if (!local_.empty() && local_.back().verb == Verb::Chat) local_.back().mask = mask;
 	}

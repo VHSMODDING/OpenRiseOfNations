@@ -271,6 +271,7 @@ void wall_mask_me(Game& g, Build& b, bool add, Regen regen);
 // Group::action_queue_up(t, num) @6fdbb0 (QUEUE_UP), Build::queue_up(t, use_escrow) @620f40 (0 = queued).
 void group_action_queue_up(Game& g, Group& gr, int32_t t, int32_t num);
 int32_t build_queue_up(Game& g, Build& b, int32_t t, int32_t use_escrow);
+int32_t game_pop_limit(const Game& g);  // pop_limits[GameInfo.pop_limit]
 int32_t build_can_make(const Game& g, const Build& b, int32_t t, int32_t p);  // BuildData::can_make @62db10
 bool build_could_queue(Game& g, const Build& b, int32_t t);                  // BuildData::could_queue @62da50
 bool queue_here(const Game& g, int32_t bt, int32_t t);                        // BuildTypeData::queue_here @639d10

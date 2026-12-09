@@ -1003,6 +1003,9 @@ void leader_do_gather(Game& g, int32_t who) {
 		const bool ai = (l.flags & 0xc) != leaderflag::kHuman;
 		const int32_t q = gather_frame(g, st, k, r, l.resource_cap[size_t(k)], r < 0 ? 0 : get_gather_handicap(g, who), base,
 		                               dutch, l.escrow_rate[size_t(k)], ai);
+		// Reaching the cap: 2344 "$GOODTYPE0 Commerce Cap: research Commerce at the Library." (RED feedback, S_ECON_CAP)
+		if (r >= 0 && l.over_cap[size_t(k)] == 0 && st.over_cap != 0)
+			game_message(g, who, 0xb720, kMsgFeedback, "ECON_CAP", -1, -1, k);
 		l.bucket[size_t(k)] = st.bucket;
 		l.leftover[size_t(k)] = st.leftover;
 		l.over_cap[size_t(k)] = st.over_cap;

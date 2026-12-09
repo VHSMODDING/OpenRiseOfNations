@@ -348,6 +348,8 @@ int32_t unbuilt_wonder_value(const Game& g, int32_t who) {  // @6d5ee0
 	}
 	return v;
 }
+}  // namespace
+
 int32_t wonder_net(const Game& g, int32_t who) {  // @6ebb10
 	const int32_t mine = get_team_wonder_value(g, who);
 	int32_t best = 0;
@@ -357,7 +359,6 @@ int32_t wonder_net(const Game& g, int32_t who) {  // @6ebb10
 	}
 	return std::max(0, mine - best);
 }
-}  // namespace
 
 int32_t get_team_wonder_value(const Game& g, int32_t who) {
 	int32_t v = 0;

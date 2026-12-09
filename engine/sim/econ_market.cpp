@@ -236,6 +236,9 @@ void action_respond(Game& g, int32_t who, int32_t whom, int32_t mode) {
 		deal_clear_all(A.dip[size_t(whom)]);
 		return;
 	}
+	// A computer leader proposing to a human (Leader::diplomacy after its chat line): 2535 "Go to Diplomacy (Hotkey:
+	// $HOTKEY0) to respond to offer." (2536 without a hotkey), RED feedback for the human.
+	if (!(A.flags & leaderflag::kHuman) && (B.flags & leaderflag::kHuman)) game_message(g, whom, 0xc60c, kMsgFeedback, "");
 	Leader::Deal& d = A.dip[size_t(whom)];
 	if (d.agree != 1) {
 		std::array<int32_t, 6> dow{}, give{};

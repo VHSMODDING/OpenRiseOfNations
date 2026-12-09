@@ -147,13 +147,28 @@ void unit_process_attrition(Game& g, Unit& u) {
 		// Peace (or a fresh alliance / peace still in its grace delay).
 		const int32_t delay = constant_at(g, "ally_to_war_delay"), grace = constant_at(g, "ally_to_war_grace");
 		auto recent = [&](int32_t stamp) { return stamp != 0 && g.frame - stamp < delay; };
-		bool grace_on = false;
+		bool grace_on = false, broke_recent = false, peace_recent = false;
 		const int32_t broke = me.broke_alliance[size_t(t)], broke2 = g.leaders[size_t(t)].broke_alliance[size_t(who)];
 		if (recent(broke) || recent(broke2)) {
 			const int32_t since = g.frame - (recent(broke) ? broke : broke2);
+			broke_recent = true;
 			grace_on = since < grace;
 		}
-		if (!grace_on && (recent(me.made_peace[size_t(t)]) || recent(g.leaders[size_t(t)].made_peace[size_t(who)]))) grace_on = true;
+		if (!grace_on && (recent(me.made_peace[size_t(t)]) || recent(g.leaders[size_t(t)].made_peace[size_t(who)])))
+			grace_on = peace_recent = true;
+		// The territory warning (Leader +0x1f4, presentation only: at most every 900 frames), WHITE, located,
+		// S_ATTRITION_WARNING: 3700 / 3701 "Military units have thirty seconds to leave former ally's / enemy's
+		// territory." during the grace, else 3702 former ally / 3703 former enemy / 3704 enemy (rush rules before war
+		// is allowed, after say_no_war the first time) / 3705 neutral.
+		int32_t& stamp = g.attrition_warn_frame[size_t(who)];
+		if (stamp == 0 || g.frame - stamp > 900) {
+			const bool no_war = g.info.rush_rules != 0 && !war_allowed(g);
+			if (no_war && stamp == 0) game_message(g, who, kMsgSayNoWar, kMsgWhite, "", u.x, u.y);
+			const int32_t m = grace_on ? (broke_recent ? 0x12110 : 0x12124)
+			                           : broke_recent ? 0x12138 : peace_recent ? 0x1214c : no_war ? 0x12160 : 0x12174;
+			game_message(g, who, m, kMsgWhite, "ATTRITION_WARNING", u.x, u.y);
+			stamp = broke_recent && grace_on ? std::max(1, grace + g.frame - 900) : g.frame;
+		}
 		if (!(me.treaty(t) & 1)) leader_meet(g, who, t);
 		u.unit_masks |= umask::kAttrition | umask::kSevereAttrition;
 		if (grace_on) return;

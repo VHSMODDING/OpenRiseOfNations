@@ -152,6 +152,8 @@ XmlElement parse_xml(const std::string& text) {
 	TagScanner scan(text);
 	Tag t;
 	while (scan.next(t)) {
+		// "#text" is trimmed; "#raw" keeps the spaces (string tables: joiners like ", " and a lone " ").
+		if (!t.text_before.empty() && stack.size() > 1) stack.back()->attrs["#raw"] += decode_entities(t.text_before);
 		const size_t a = t.text_before.find_first_not_of(" \t\r\n");
 		if (a != std::string::npos && stack.size() > 1) {
 			const size_t b = t.text_before.find_last_not_of(" \t\r\n");

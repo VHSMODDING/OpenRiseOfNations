@@ -209,10 +209,14 @@ bool unit_is_merchant(const Unit& u);       // UnitData::is_merchant @46d370 (61
 bool unit_is_rare_collector(const Game& g, const Unit& u);  // @46fae0
 // Unit::do_gather(out, owned, collected, check_only, ...) @5fce20 -> UnitData::calc_gather @609180: 1 when the unit
 // collects something (out filled).
-int32_t unit_collect(Game& g, Unit& u, int32_t* out, std::array<uint8_t, 8>* owned, int32_t* collected, bool check_only);
+// (at_x, at_y): the Coord to collect from, -1 for where the unit stands.
+int32_t unit_collect(Game& g, Unit& u, int32_t* out, std::array<uint8_t, 8>* owned, int32_t* collected, bool check_only,
+                     int32_t at_x = -1, int32_t at_y = -1);
 int32_t think_fish(Game& g, Unit& u);       // Unit::think_fish @5f4c60 (G8)
 int32_t think_merchant(Game& g, Unit& u);   // Unit::think_merchant @5f4740
 int32_t unpack_merchant(Game& g, Unit& u, int32_t mode);  // Unit::unpack_merchant @6038e0
+bool good_merchant_spot(Game& g, Unit& u, int32_t tx, int32_t ty);  // UnitData::good_merchant_spot @6068a0
+bool find_merchant_spot(Game& g, Unit& u, int32_t x, int32_t y, int32_t r, int32_t* tx, int32_t* ty);  // @603ab0
 // Caravans (economy-spec 6).
 int32_t caravans_init(Game& g, int32_t who, int32_t o);  // Caravans::init_caravan @73e1f0
 void caravans_close(Game& g, int32_t who, int32_t slot); // Caravans::close_caravan @73e350

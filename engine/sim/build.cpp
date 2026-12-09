@@ -490,7 +490,6 @@ void wall_start_me_off(Game& g, Build& b) {
 }
 
 void build_start(Game& g, Build& b, bool msg) {
-	(void)msg;
 	b.flags |= objflag::kStarted;
 	b.frame_started = g.frame;
 	// Wall::kill_competing_buildings @63d3a0.
@@ -517,6 +516,10 @@ void build_start(Game& g, Build& b, bool msg) {
 	check_ever_seen(g, b, false);
 	// Build::start: wonders become visible to everyone (update_local_seen).
 	if (is_wonder_type(b.type)) object_update_local_seen(g, b);
+	// Build::start(1) of a wonder, for every player (who -1): 96 "$KINGTUT0 has started a wonder: $WONDERNAME1!" with
+	// S_WONDER_STARTED (p1 = the builder, p2 = the type, p3 = the building; the colour and location depend on the
+	// viewer, see the front end).
+	if (msg && is_wonder_type(b.type)) game_message(g, -1, 0x780, kMsgNeon, "WONDER_STARTED", b.x, b.y, b.who, b.type, b.o);
 }
 
 // ---------------------------------------------------------------- activation (4.6, 5.3)
@@ -637,9 +640,20 @@ void give_free_units(Game& g, Build& b) {
 	}
 }
 
+// Build::do_bonus @627140: `amount` of good k on completion (German: + german_completion_bonus %), with the owner's
+// 97 "$BUILDINGNAME0: +$NUMBER0 $GOODNAME1" line (neon, located, ping 0, text bubble).
+void build_do_bonus(Game& g, Build& b, int32_t k, int32_t amount) {
+	if (tb(g, b.who, 12)) amount = ((K("german_completion_bonus") + 100) * amount) / 100;
+	LD(g, b.who).bucket[size_t(k)] += amount;
+	game_message(g, b.who, 0x794, kMsgNeon, "", b.x, b.y, b.type, k, amount).style = 3;
+}
+
 void build_activate_full(Game& g, Build& b, bool loading, bool msg, bool count) {
 	const int32_t who = b.who;
 	Leader& l = LD(g, who);
+	// Build::activate's resource bonuses (market / dock / temple, gather buildings): a new high-water mark of the
+	// slots after frame 0, not while loading, counted, outside scenarios unless building_resource_bonus.
+	const bool bonus_ok = g.frame != 0 && !loading && count && (!g.scenario_mode || g.building_resource_bonus);
 	if (type_is(*b.ptype, ptype::kLibrary)) build_new_library(g, b);
 	b.recharging = 0;
 	if (b.flags & objflag::kCity) {
@@ -762,7 +776,7 @@ void build_activate_full(Game& g, Build& b, bool loading, bool msg, bool count) 
 		l.gather_slots[2]++;
 		if (l.gather_slots_high[2] < l.gather_slots[2]) {
 			l.gather_slots_high[2] = l.gather_slots[2];
-			// Build::do_bonus(2, 30) (frame != 0, !loading, count, not a scenario): TODO(economy) resource bonuses.
+			if (bonus_ok) build_do_bonus(g, b, 2, 30);
 		}
 	}
 	// Free units on a new high-water mark (4.6 step 8).
@@ -778,15 +792,27 @@ void build_activate_full(Game& g, Build& b, bool loading, bool msg, bool count) 
 		}
 	}
 	// Gather buildings: gather slots; farms get their pen animals (Farms::add_animals, economy-spec / farms-spec 6);
-	// oil wells and platforms their OilWell record (economy-spec 7.4). TODO(economy): Build::do_bonus resource
-	// bonuses on a new high-water mark outside scenarios (frame != 0, !loading, count).
+	// oil wells and platforms their OilWell record (economy-spec 7.4); Build::do_bonus on a new high-water mark.
 	if (is_gather_type(*b.ptype)) {
 		static const int32_t kGood[] = {0, 1, 4, 3, 5, 5};
 		const int32_t t = b.type;
 		if (t >= ptype::kFarm && t <= ptype::kOilPlatform) {
 			const int32_t gd = kGood[t - ptype::kFarm];
 			l.gather_slots[size_t(gd)] += b.gather_max;
-			if (l.gather_slots_high[size_t(gd)] < l.gather_slots[size_t(gd)]) l.gather_slots_high[size_t(gd)] = l.gather_slots[size_t(gd)];
+			const int32_t more = l.gather_slots[size_t(gd)] - l.gather_slots_high[size_t(gd)];
+			if (more > 0) {
+				l.gather_slots_high[size_t(gd)] = l.gather_slots[size_t(gd)];
+				if (bonus_ok) {
+					switch (gd) {
+					case 0: build_do_bonus(g, b, 0, K("food_bonus_for_farm")); break;
+					case 1: build_do_bonus(g, b, 1, K("timber_bonus_per_wood_slot") * more); break;
+					case 3: build_do_bonus(g, b, 3, K("knowledge_bonus_for_university")); break;
+					case 4: build_do_bonus(g, b, 4, K("metal_bonus_per_mine_slot") * more); break;
+					case 5: build_do_bonus(g, b, 5, K("oil_bonus_for_well")); break;
+					default: break;
+					}
+				}
+			}
 			if (gd == 0) farms_add_animals(g, b.fort);
 		}
 	}
@@ -852,22 +878,33 @@ void build_disband(Game& g, Build& b, bool full) {
 	} else {
 		refund = true;
 	}
-	const int32_t t = b.type, orig = b.orig_type;
+	const int32_t t = b.type, orig = b.orig_type, bx = b.x, by = b.y;
 	if (b.flags & objflag::kStarted) object_die(g, b, 1, -1, 0.0f);
 	else {
 		build_close(g, b, 0);
 	}
 	if (refund) {
+		std::array<int32_t, 6> got{};
 		for (int32_t k = 0; k < 6; k++) {
 			if (type_avail(g, who, k, 1) == 0) continue;
+			int32_t v = 0;
 			if (!fullp) {
 				if (ct != 0 && done < ct) {
 					const int32_t c = get_cost(g, t, k, who, -1, -1, 0, 1, orig);
-					g.leaders[size_t(who)].bucket[size_t(k)] += int32_t((float(c) * float(ct - done)) / float(ct));
+					v = int32_t((float(c) * float(ct - done)) / float(ct));
 				}
 			} else {
-				g.leaders[size_t(who)].bucket[size_t(k)] += get_cost(g, t, k, who, -1, -1, 0, 1, -1);
+				v = get_cost(g, t, k, who, -1, -1, 0, 1, -1);
 			}
+			g.leaders[size_t(who)].bucket[size_t(k)] += v;
+			got[size_t(k)] = v;
+		}
+		// The owner's 2677 "Salvage: +$NUMBER0 $GOODNAME1" line (then ", +n Good" per further good) in its neon,
+		// located (ping 0), with a text bubble "+n Good, ..." (2678), S_BUILDING_PLUNDERED; goods in the event.
+		if (std::any_of(got.begin(), got.end(), [](int32_t v) { return v != 0; })) {
+			GameEvent& e = game_message(g, who, 0xd124, kMsgNeon, "BUILDING_PLUNDERED", bx, by);
+			e.goods = got;
+			e.style = 3;
 		}
 	}
 }

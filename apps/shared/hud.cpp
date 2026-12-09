@@ -67,6 +67,7 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 	btn_el_ = layout.find("IFACEBUTTONCLASS");
 	ml_el_ = layout.find("IFACEMINILIBRARY");
 	lib_el_ = layout.find("IFACELIBRARY");
+	stat_el_ = layout.find("STATWIN");
 	if (!base_el_ || !res_el_ || !sel_el_ || !opt_el_ || !mini_el_ || !rm_el_ || !btn_el_) {
 		error = "interface.xml lacks a HUD window";
 		return false;
@@ -314,6 +315,8 @@ void Hud::draw(UiRenderer& ui, const State& s) {
 	ui.next_window();
 	draw_minimap(ui, s);
 	draw_display_button(ui);  // over the minimap frame when streamlined
+	ui.next_window();
+	draw_stats(ui, s);
 	ui.next_window();
 	draw_selected(ui, s);
 	ui.next_window();
@@ -989,6 +992,123 @@ void Hud::draw_mini_library(UiRenderer& ui, const State& s) {
 }
 
 // IFaceMiniMap::on_redraw @008152e0 (the frame) and WorldMap::on_redraw @008c81f0 (background, fog, blips, view box).
+// StatWin::draw_normal_stats @7ebd20 (stat_mode 0). The window's right edge is the screen's and its bottom the minimap's
+// top (StatWin::init: screen_ys - 196). Lines go bottom-up from the last entry; each is written right to left: the
+// diplomacy letters (each centred in the widest letter's width), score, territory, age2, age (each right-aligned in
+// its column's widest text, 5 px apart), the pointer (pointer_tex 0 white under pointer_tex 1 in the unit colour)
+// and the name (markup: the wonder count's #ICON46), over the "gradient" in the neon colour from the name column to
+// the right edge. A defeated leader's name takes data_defeat_size and a red strike line. Line pitch: max(font
+// height, pointer height).
+void Hud::draw_stats(UiRenderer& ui, const State& s) {
+	if (!stat_el_) return;
+	if (s.stats.empty()) {
+		draw_stat_entries(ui, s);
+		return;
+	}
+	const int f_norm = ui.font_tag("data_size"), f_def = ui.font_tag("data_defeat_size");
+	const int f0 = f_norm >= 0 ? f_norm : ui.font(12, ron::kFontBold);
+	const int fd = f_def >= 0 ? f_def : f0;
+	const ron::FontMetrics* fm = ui.font_metrics(f0);
+	const int fh = fm ? fm->font_height : 14;
+	const IfacePiece ptr0 = ron::iface_find_piece(*stat_el_, "pointer_tex", 0), ptr1 = ron::iface_find_piece(*stat_el_, "pointer_tex", 1);
+	const IfacePiece grad = ron::iface_find_piece(*stat_el_, "gradient");
+	const int pitch = std::max(fh, ptr0.height);
+	ron::backend::UiRenderer::Markup m;
+	for (int i = 0; i < 6; i++) m.font[i] = f0, m.color[i] = kWhite;
+	m.shadow = kBlack;
+	m.icons = &icons_;
+	auto name_text = [](const StatLine& l) { return l.wonder.empty() ? l.name : l.name + " (" + l.wonder + ")"; };
+	// calc_column_widths @7eff90: the widest text per column (relations: the widest of "*", "A", "P", "W").
+	int w_rel = 0, w_name = 0, w_age = 0, w_age2 = 0, w_terr = 0, w_score = 0, w_econ = 0;
+	for (const char* t : {"*", "A", "P", "W"}) w_rel = std::max(w_rel, ui.text_width(f0, t));
+	for (const StatLine& l : s.stats) {
+		w_name = std::max(w_name, ui.markup_width(m, name_text(l)));
+		w_age = std::max(w_age, ui.text_width(f0, l.age));
+		w_age2 = std::max(w_age2, ui.text_width(f0, l.age2));
+		w_terr = std::max(w_terr, ui.text_width(f0, l.territory));
+		w_score = std::max(w_score, ui.text_width(f0, l.score));
+		w_econ = std::max(w_econ, ui.text_width(f0, l.econ));
+	}
+	const int right = ui.width(), bottom = minimap_win_.t;
+	int y = bottom - pitch - 3;
+	for (int i = int(s.stats.size()) - 1; i >= 0; i--, y -= pitch) {
+		const StatLine& l = s.stats[size_t(i)];
+		const bool defeated = (l.flags & 1) != 0;
+		const int f = defeated ? fd : f0;
+		int x = right - 3;
+		if ((l.flags & 2) && l.who >= 0) {
+			for (int k = int(l.rel.size()) - 1; k >= 0; k--) {
+				const StatRel& r = l.rel[size_t(k)];
+				x -= w_rel;
+				ui.text_centered(f, r.text, {x, x + w_rel, y, y + fh}, rgb(r.rgb[0], r.rgb[1], r.rgb[2]), kBlack);
+			}
+			x -= 5;
+		}
+		auto column = [&](const std::string& t, int w) {
+			if (w <= 0) return;
+			if (!t.empty()) ui.text(f, t, float(x - ui.text_width(f, t)), float(y), kWhite, kBlack);
+			x -= 5 + w;
+		};
+		column(l.econ, w_econ);
+		column(l.score, w_score);
+		column(l.territory, w_terr);
+		column(l.age2, w_age2);
+		column(l.age, w_age);
+		// Pointer, vertically centred on the text cell.
+		const int py = y + (fh - ptr0.height) / 2;
+		ui.add(ptr0, float(x - ptr0.width), float(py));
+		ui.add(ptr1, float(x - ptr1.width), float(py), 0, 0, rgb(l.unit[0], l.unit[1], l.unit[2]));
+		int nx = x - ptr0.width - 5;
+		if (!(l.flags & 2) || l.who < 0) {
+			const int gx = nx - w_name;
+			ui.add(grad, float(gx), float(y + 1), float(right - gx), float(fh - 2), rgb(l.neon[0], l.neon[1], l.neon[2]), UiType::Alpha);
+		}
+		const std::string nt = name_text(l);
+		m.font[0] = f;
+		nx -= ui.markup_width(m, nt);
+		ui.markup(m, nt, float(nx), float(y));
+		if (defeated) ui.fill(float(nx), float(y + fh / 2), float(right - 3 - nx), 1, rgb(255, 0, 0), UiType::Normal);
+	}
+}
+
+// StatWin::on_redraw @7f0e70 for tabs 1..8: entries bottom-up (empty ones take no line), each right-aligned at the
+// right edge - 3 (minus the group icon and 2 px with flag 4) after the diplomacy letters (flag 2: leaders 0..7 from
+// the right, write_right_l), in data_size (data_defeat_size with flag 1), white with a 1,1 black shadow. Tab 7 puts
+// the pointer left of a leader's line (1 px gap).
+void Hud::draw_stat_entries(UiRenderer& ui, const State& s) {
+	if (s.stat_entries.empty()) return;
+	const int f_norm = ui.font_tag("data_size"), f_def = ui.font_tag("data_defeat_size");
+	const int f0 = f_norm >= 0 ? f_norm : ui.font(12, ron::kFontBold);
+	const int fd = f_def >= 0 ? f_def : f0;
+	const IfacePiece ptr0 = ron::iface_find_piece(*stat_el_, "pointer_tex", 0), ptr1 = ron::iface_find_piece(*stat_el_, "pointer_tex", 1);
+	const IfacePiece group = ron::iface_find_piece(*stat_el_, "first_group_icon");
+	const int right = ui.width();
+	int y = minimap_win_.t - 3;
+	for (int i = int(s.stat_entries.size()) - 1; i >= 0; i--) {
+		const StatEntry& e = s.stat_entries[size_t(i)];
+		if (e.text.empty()) continue;
+		const int f = (e.flags & 1) ? fd : f0;
+		const ron::FontMetrics* fm = ui.font_metrics(f);
+		const int fh = fm ? fm->font_height : 14;
+		y -= fh;
+		int x = right - 3;
+		if (e.flags & 4) x -= 2 + group.width;
+		if ((e.flags & 2) && e.who >= 0) {
+			for (const StatRel& r : e.rel) {
+				x -= ui.text_width(f, r.text);
+				ui.text(f, r.text, float(x), float(y), rgb(r.rgb[0], r.rgb[1], r.rgb[2]), kBlack);
+			}
+		}
+		x -= ui.text_width(f, e.text);
+		ui.text(f, e.text, float(x), float(y), kWhite, kBlack);
+		if (s.stat_mode == 7 && e.who >= 0) {
+			const int px = x - 1 - ptr0.width, py = y + (fh - ptr0.height) / 2;
+			ui.add(ptr0, float(px), float(py));
+			ui.add(ptr1, float(px), float(py), 0, 0, rgb(e.unit[0], e.unit[1], e.unit[2]));
+		}
+	}
+}
+
 void Hud::draw_minimap(UiRenderer& ui, const State& s) {
 	ui.add(ron::iface_find_piece(*mini_el_, "back"), float(minimap_win_.l), float(minimap_win_.t));
 	ui.next_window();
@@ -1117,6 +1237,11 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 	}
 	const Object& o = s.selection.front();
 	const int ox = sel_win_.l, oy = sel_win_.t;
+	// Streamlined (IFaceSelected::on_redraw with !opened): the panel takes main_streamlined (626 x 158) and draws only
+	// the progress bar, its text and the queue (the *_streamlined rects and buttons), clipped by the right window.
+	auto nm = [this](const char* n) { return opened_ ? std::string(n) : std::string(n) + "_streamlined"; };
+	auto fits = [this](const IfaceRect& r) { return opened_ || r.r <= right_.r; };
+	if (opened_) {
 	// Frame: back tiled, misc_border borders, misc_tile rules, misc joints.
 	const IfaceRect main = rect_in(e, "IFACERECT", "main", pw, ph).offset(ox, oy);
 	ui.tile(ron::iface_find_piece(e, "back"), main, kWhite, UiType::Normal);
@@ -1150,6 +1275,7 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 		const IfaceRect hp = rect_in(e, "IFACERECT", "hitpoints", pw, ph).offset(ox, oy);
 		ui.text_centered(ui.font(10), std::to_string(o.hp) + "/" + std::to_string(o.max_hp), hp, kWhite);
 	}
+	}  // opened_
 	// Production (update_progress @00824d20, update_queue @00824200): construction or the item in production on the
 	// progress bar (progress_bar0 over the done part, progress_bar1 for the rest), its text above, the current item's
 	// button, then the rest of the queue in 30x32 buttons; the in-progress item gets a translucent green overlay.
@@ -1157,29 +1283,30 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 		const int pct = o.progress >= 0 ? o.progress : o.queue.front().percent;
 		const std::string label = o.progress >= 0 ? "Construction " + std::to_string(pct) + "%"
 		                                          : o.queue.front().name + " " + std::to_string(pct) + "%";
-		const IfaceRect bar = rect_in(e, "IFACERECT", "progress_bar", pw, ph).offset(ox, oy);
+		const IfaceRect bar = rect_in(e, "IFACERECT", nm("progress_bar"), pw, ph).offset(ox, oy);
 		const IfacePiece p0 = ron::iface_find_piece(e, "progress_bar0"), p1 = ron::iface_find_piece(e, "progress_bar1");
 		const int done = bar.w() * pct / 100;
 		ui.add_sub(p0, 0, 0, float(done), float(p0.height), float(bar.l), float(bar.t), float(done), float(bar.h()));
 		ui.add_sub(p1, float(done), 0, float(bar.w() - done), float(p1.height), float(bar.l + done), float(bar.t), float(bar.w() - done),
 		           float(bar.h()));
-		const IfaceRect txt = rect_in(e, "IFACERECT", "progress_bar_text", pw, ph).offset(ox, oy);
+		const IfaceRect txt = rect_in(e, "IFACERECT", nm("progress_bar_text"), pw, ph).offset(ox, oy);
 		const int f = ui.font(12, ron::kFontBold);
 		if (const ron::FontMetrics* m = ui.font_metrics(f)) ui.text(f, label, float(txt.l), float(txt.b - m->font_height), 0xFFCFCFCF, kBlack);
 		if (!o.queue.empty()) {
-			const IfaceRect big = rect_in(e, "BUTTON", "queue", pw, ph, 0).offset(ox, oy);
+			const IfaceRect big = rect_in(e, "BUTTON", nm("queue"), pw, ph, 0).offset(ox, oy);
 			const QueueItem& q0 = o.queue.front();
 			draw_icon_button(ui, q0.tex_id, q0.tex_col, q0.tex_row, q0.tex_x, q0.tex_y, big, big.contains(hover_x_, hover_y_) ? 0xa4 : 0x80, false);
 			ui.next_layer();
 			ui.fill(float(big.l), float(big.t), float(big.w() * q0.percent / 100), float(big.h()), argb(0x80, 0, 255, 0), UiType::ColorBlend);
 			for (size_t i = 1; i < o.queue.size() && i <= 10; i++) {
-				const IfaceRect qb = rect_in(e, "BUTTON", "queue", pw, ph, int(i)).offset(ox, oy);
+				const IfaceRect qb = rect_in(e, "BUTTON", nm("queue"), pw, ph, int(i)).offset(ox, oy);
+				if (!fits(qb)) break;
 				const QueueItem& q = o.queue[i];
 				draw_icon_button(ui, q.tex_id, q.tex_col, q.tex_row, q.tex_x, q.tex_y, qb, qb.contains(hover_x_, hover_y_) ? 0xa4 : 0x80, false);
 			}
 			ui.next_layer();
 		}
-		const char* inf_name = o.repeat ? "infinite_queue_on" : "infinite_queue_off";
+		const std::string inf_name = nm(o.repeat ? "infinite_queue_on" : "infinite_queue_off");
 		const ron::XmlElement* ib = ron::iface_child(e, "BUTTON", inf_name);
 		const ron::XmlElement* it = ib ? ron::iface_child(*ib, "IFACETEX", "tex") : nullptr;
 		if (it) {
@@ -1194,6 +1321,7 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 		int value;
 	};
 	std::vector<Stat> stats;
+	if (!opened_) return;
 	if (o.attack >= 0) stats.push_back({"stat_attack", o.attack});
 	if (o.armor >= 0) stats.push_back({"stat_armor", o.armor});
 	if (o.range >= 0) stats.push_back({"stat_range", o.range});
@@ -1215,7 +1343,8 @@ int Hud::queue_index_at(int x, int y, const State& s) const {
 	if (s.selection.size() != 1 || !s.selection.front().building) return -1;
 	const int pw = sel_win_.w(), ph = sel_win_.h();
 	for (size_t i = 0; i < s.selection.front().queue.size() && i <= 10; i++) {
-		if (rect_in(*sel_el_, "BUTTON", "queue", pw, ph, int(i)).offset(sel_win_.l, sel_win_.t).contains(x, y)) return int(i);
+		const IfaceRect r = rect_in(*sel_el_, "BUTTON", opened_ ? "queue" : "queue_streamlined", pw, ph, int(i)).offset(sel_win_.l, sel_win_.t);
+		if ((opened_ || r.r <= right_.r) && r.contains(x, y)) return int(i);
 	}
 	return -1;
 }

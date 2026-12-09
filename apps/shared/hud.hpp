@@ -89,6 +89,31 @@ struct Ping {
 	bool flash = true;
 };
 
+// One line of the stats panel above the minimap (StatWinEntry2, StatWin::setup_normal_entries @7ecc40): the
+// leader's name, age ("Classical Age-Medieval Age" while researching the next age), territory ("37%"), score and
+// wonders held (the name gets " (N #ICON46)"). flags bit 0 defeated (data_defeat_size font, struck through in red),
+// bit 1 the diplomacy letters column (team_style 0 / 7 / 8 / 11).
+struct StatRel {
+	std::string text;  // StatWin self_str "*" / allied_str "A" / peace_str "P" / war_str "W"
+	uint8_t rgb[3] = {255, 255, 255};  // TeamColor::get_text of that leader
+};
+struct StatLine {
+	int who = -1, flags = 0;
+	std::string name, age, age2, territory, score, team_score, econ, econ_team, wonder;
+	uint8_t unit[3] = {255, 255, 255}, neon[3] = {255, 255, 255};  // pointer tint (get_unit), gradient tint (get_neon)
+	std::vector<StatRel> rel;
+};
+
+// A line of the other stats tabs (StatWinEntry, StatWin::add_line @7f0660): white text, right-aligned. flags bit 0
+// data_defeat_size, bit 1 the diplomacy letters, bit 2 room for a control-group icon; who >= 0 on tab 7 gets the
+// pointer.
+struct StatEntry {
+	std::string text;
+	int who = -1, flags = 0, extra = 0;
+	uint8_t unit[3] = {255, 255, 255};
+	std::vector<StatRel> rel;
+};
+
 // A tooltip (Scene info_first / cost / hotkey / info_text, ui-spec 6.5), in Buffer slot markup.
 struct Tip {
 	std::string title;               // info_first (slot 1 is the title colour)
@@ -170,6 +195,11 @@ struct State {
 	// OPTION_MOUSEOVER_OBJECT: the map object under the mouse (UI point), its tip and a stable id; false = none.
 	std::function<bool(int, int, Tip&, int&)> object_tip;
 	std::string ping_tex;  // the default ping's alpha mask (UiRenderer id), "" = squares only
+	// StatWin (stat_mode 0, draw_normal_stats @7ebd20): the score lines, top first; empty = panel hidden.
+	std::vector<StatLine> stats;
+	// StatWin tabs 1..8 (StatWin::setup_entries @7ed7b0, on_redraw @7f0e70): the lines, top first; stat_mode the tab.
+	std::vector<StatEntry> stat_entries;
+	int stat_mode = 0;
 };
 
 enum class ActionKind { None, Option, MinimapLook, MinimapOrder, SelectIndex, QueueItem, MiniLibToggle, MiniLibResearch, Consumed };
@@ -234,6 +264,8 @@ private:
 	void draw_selected(ron::backend::UiRenderer& ui, const State& s);
 	void draw_options(ron::backend::UiRenderer& ui, const State& s);
 	void draw_tooltip(ron::backend::UiRenderer& ui, const State& s);
+	void draw_stats(ron::backend::UiRenderer& ui, const State& s);
+	void draw_stat_entries(ron::backend::UiRenderer& ui, const State& s);
 	void draw_mini_library(ron::backend::UiRenderer& ui, const State& s);
 	void draw_library(ron::backend::UiRenderer& ui, const State& s);
 	void draw_final_techs(ron::backend::UiRenderer& ui, const State& s);
@@ -287,6 +319,7 @@ private:
 	// The IFaceResources button under (x, y) (adjust_buttons @00819660 ids), -1 none.
 	int res_button_at(int x, int y) const;
 	ron::IfaceRect res_button_rect(int id) const;
+	const ron::XmlElement* stat_el_ = nullptr;  // STATWIN
 	std::vector<ron::IfacePiece> icons_;  // icon_texs.xml (#ICONn = icons_[n - 1])
 	int tip_slot_ = -1, tip_since_ = 0;   // MouseOver: the hovered card slot and the graphic tick it started
 };

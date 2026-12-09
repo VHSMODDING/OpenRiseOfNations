@@ -214,7 +214,11 @@ int32_t leader_action_declare(Game& g, int32_t who, int32_t t, int32_t d, int32_
 				continue;
 			}
 			const int32_t s = std::max(LD(g, t).broke_alliance[size_t(who)], L.broke_alliance[size_t(t)]);
-			if (s != 0 && stamp_age(g, s) < K("ally_to_war_delay")) return 1;
+			if (s != 0 && stamp_age(g, s) < K("ally_to_war_delay")) {
+				// 2318 "It is too soon after the alliance was broken to declare war!" (RED feedback)
+				game_message(g, who, 0xb518, kMsgFeedback, "INVALID_ORDER");
+				return 1;
+			}
 		}
 		if (check && free == 0 && !afford_dow(g, who, t, d)) return 1;  // (LeaderOut::warn_resources)
 		if (d != 0 || war_allowed(g)) {
@@ -249,7 +253,11 @@ int32_t leader_action_declare(Game& g, int32_t who, int32_t t, int32_t d, int32_
 			}
 			return 0;
 		}
-		if (force == 0) return 1;
+		if (force == 0) {
+			// Game::say_no_war (RED feedback, no sound)
+			game_message(g, who, kMsgSayNoWar, kMsgFeedback, "");
+			return 1;
+		}
 		d = 1;
 	}
 }

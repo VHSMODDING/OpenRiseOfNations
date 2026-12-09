@@ -1,0 +1,3 @@
+re/analysis/types_statwin.txt
+.*StatWinEntry2?
+.*/StatWin

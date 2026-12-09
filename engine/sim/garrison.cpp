@@ -122,11 +122,18 @@ void add_garrison_order(Game& g, Unit& u, int32_t ox, int32_t whom, bool find, Q
 
 void group_action_garrison(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q) {
 	const int32_t who = gr.who;
-	if (whom < 0 || whom >= kNumLeaders || !may_use(g, who, whom)) return;
+	if (whom < 0 || whom >= kNumLeaders) return;
+	if (!may_use(g, who, whom)) {
+		game_message(g, who, 0x84e4, kMsgFeedback, "INVALID_ORDER");  // "Can't garrison in enemy buildings!"
+		return;
+	}
 	Build* b = g.build(whom, ox);
 	if (!b || !b->alive()) return;
 	if (get_garrison_limit(g, b->type, b->who) == 0) return;  // TODO(aircraft): airbases (type is 0x... check)
-	if (is_unassimilated(g, *b)) return;
+	if (is_unassimilated(g, *b)) {
+		game_message(g, who, 0x84f8, kMsgFeedback, "INVALID_ORDER");  // "Can't garrison until city is assimilated!"
+		return;
+	}
 	for (int32_t i = 0; i < gr.num; i++) {
 		Unit* u = g.unit(who, gr.list[size_t(i)]);
 		if (!u || !u->alive() || !u->on_map()) continue;

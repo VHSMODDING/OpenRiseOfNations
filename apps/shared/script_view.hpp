@@ -7,6 +7,7 @@
 // simulation: sounds, music, camera moves, selection clears and pauses go back to main.mm through callbacks.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -63,10 +64,21 @@ public:
 	void game_message(const std::string& text, uint32_t color, const Env& env, int ticks = -1, bool blink = false);
 	// MessageWin::add_instructions / add_feedback from the console (empty clears the instructions).
 	void set_instructions(const std::string& text) { instructions_ = text; }
-	void set_feedback(const std::string& text, const Env& env) { feedback_ = text, feedback_start_ = env.tick; }
+	// (feedback_duration: message_length * 45; the colour is MessageWin::feedback_color, RED for most callers)
+	void set_feedback(const std::string& text, const Env& env, uint32_t color = 0xFFFF0000) {
+		feedback_ = text, feedback_start_ = env.tick, feedback_color_ = color;
+	}
+	// A TextBubble over a world point (Recycler<TextBubble>::pop + MessageWin::add_message's bubble): `who` colours it.
+	void add_bubble(const std::string& text, float x, float y, int who, const Env& env) {
+		bubbles_.push_back({text, x, y, env.tick, who});
+	}
 	// MessageWin::add_event @007e9b70 for a located message: a minimap ping in its colour (ping_times: the
 	// profile default, 180 ticks taken as for script pings) and the ANNOUNCE_CIRCLE; the older pings stay.
 	void add_event(float x, float y, uint32_t color, const Env& env);
+	// PingSplineGenerator::add_arrow @910100: a ping path (world points, >= 2) drawn as an arrow strip in `color` for
+	// `duration` graphic ticks (180), with the add_event of its end point. `preview` replaces the local drag preview.
+	void add_ping_arc(const std::vector<std::array<float, 2>>& pts, uint32_t color, const Env& env);
+	void set_ping_preview(const std::vector<std::array<float, 2>>& pts, uint32_t color) { preview_ = {pts, color, 0}; }
 	// SoundGlobal::play(key) through cb.play_effect.
 	void play_global(const std::string& key, const Callbacks& cb);
 	uint32_t leader_neon(const Env& env, int who) const { return neon(env, who); }
@@ -150,12 +162,22 @@ private:
 	std::vector<Message> messages_;
 	std::string instructions_, feedback_;
 	int feedback_start_ = -1000000;
+	uint32_t feedback_color_ = 0xFFFF0000;
 	int scen_msg_start_ = -1;  // graphic tick print_msg was seen (MessageWin::scenario_clock)
 	uint64_t scen_msg_seq_ = 0;
 	std::vector<Bubble> bubbles_;
 	std::vector<Notice> notices_;
 	std::vector<hud::Ping> pings_;
 	std::vector<Announce> announces_;
+	struct PingArc {
+		std::vector<std::array<float, 2>> pts;
+		uint32_t color = 0;
+		int tick = 0;
+	};
+	std::vector<PingArc> arcs_;
+	PingArc preview_;
+	void draw_ping_arcs(ron::backend::UiRenderer& ui, const Env& env);
+	void draw_ping_arc(ron::backend::UiRenderer& ui, const PingArc& a, uint32_t color, const Env& env);
 	std::vector<ObjectiveMark> marks_;
 	ron::sim::ScriptRect objectives_rect_{0, 0, 0, 0};
 	bool popup_open_ = false;
