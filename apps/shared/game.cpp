@@ -3121,10 +3121,273 @@ void MapRenderer::fillStatEntries(std::vector<hud::StatEntry>& out) {
 				}
 			}
 		}
-	} else {
-		// TODO(stats): tabs 1 military, 2 economy, 3 market, 4 cities, 5 upgrades, 6 control groups.
-		static const uint32_t kTitles[7] = {0, 0x10f68, 0x10e00, 0x10d60, 0x10d38, 0x10d24, 0x10c84};
-		if (_statMode >= 1 && _statMode <= 6) line(loc.translated_at_offset(kTitles[_statMode]));
+	} else if (_statMode == 6) {
+		fillStatGroups(out);
+	} else if (_statMode >= 1 && _statMode <= 5 && valid(me)) {
+		fillStatEconomy(out);
+	}
+}
+
+// StatWin::setup_entries @7ed7b0, tab 6 (CONTROL GROUPS): groups 1..9 then 0 (the original's groups 10..17, "F" +
+// n - 9, have no counterpart here). An empty group shows "Empty", or "Camera" for a bookmark (icon 0x11 / 0x12); a
+// group of one object its type name (a dead one: "Unit" / "Building"), of several "Units" / "Buildings" (icon 0x13
+// for buildings); then " (" n ")". Lines carry flag 4 (room for the group icon) and the icon row in `extra`.
+// TODO(stats): HotKeyGroupOut::update_name @7152f0 (the composition name and icons 0..0x10 of a unit group) is not
+// ported: such groups show "Units" and icon 0; clicks on the lines (add_spot) are not handled.
+void MapRenderer::fillStatGroups(std::vector<hud::StatEntry>& out) {
+	namespace sim = ron::sim;
+	const sim::Game& g = *_game;
+	const ron::StringTables& loc = locStrings();
+	auto add = [&](std::string t, int who, int icon) {
+		hud::StatEntry e;
+		e.text = std::move(t), e.who = who, e.flags = 4, e.extra = icon;
+		out.push_back(std::move(e));
+	};
+	add(loc.translated_at_offset(0x10c84), -1, 0);
+	out.back().flags = 0;
+	for (int k = 0; k < 10; k++) {
+		const int n = k < 9 ? k + 1 : 0;
+		const ControlGroup& cg = _groups[n];
+		const bool buildings = cg.units.empty() && !cg.builds.empty();
+		const auto& list = buildings ? cg.builds : cg.units;
+		std::string t;
+		int icon = 0;
+		if (list.empty()) {
+			t = loc.translated_at_offset(cg.bookmark ? 0x10cfc : 0x10d10);
+			icon = cg.bookmark ? 0x12 : 0x11;
+		} else if (list.size() == 1) {
+			const sim::Object* ob = g.object(list[0].first, list[0].second);
+			if (ob && ob->alive() && ob->ptype) t = typeName(ob->type);
+			else t = loc.translated_at_offset(buildings ? 0x10c98 : 0x10cac);
+			icon = buildings ? 0x13 : 0;
+		} else {
+			t = loc.translated_at_offset(buildings ? 0x10cc0 : 0x10cd4);
+			icon = buildings ? 0x13 : 0;
+		}
+		t += loc.translated_at_offset(0x10bf8) + std::to_string(n) + loc.translated_at_offset(0x10c0c);
+		add(std::move(t), n, icon);
+	}
+}
+
+// StatWin::setup_entries @7ed7b0, tabs 1..5 for the viewer (console->who): white lines, the title first.
+//   1 MILITARY: "type: n" for each unit type 50..401 alive (num_units) that is not a worker, a caravan (59), a
+//     merchant or a fisherman (317); then the military buildings (current upgrade of barracks, stable, siege
+//     factory, dock, airbase, missile silo, tower, fortress; num_buildings plus the `to` chain), "Cities: " city_num,
+//     lookouts (each only when non-zero).
+//   2 ECONOMY: one pass over the units (caravans trading / not, merchants packed / not, idle fishermen, workers by
+//     their action or container); then trade routes (" (Max: " get_caravan_limit ")" while below it), idle
+//     caravans, fishermen, farmers / lumberjacks / scholars / miners / oil drillers against the gather slots
+//     (+0x8a4: food, timber, knowledge, metal, oil), builders, repairers, garrison, rare resources, idle merchants,
+//     idle scholars, idle citizens (always).
+//   3 MARKET: without can_buy_sell the reason ("$TECHNAME0" = BUY_SELL's preq[0]); else each available basic good
+//     but wealth and knowledge, "  Buy: b / Sell: s" (calc_market_prices), and "n market".
+//   4 CITIES: villages, towns (+ type 531), metropolises, senates, "Wonder Points: " (team), universities, libraries,
+//     markets, temples, granaries, lumber mills, smelters, refineries (libraries and markets even at 0).
+//   5 UPGRADES AVAIL.: for 16 buildings the viewer has, the count of techs (ages..techs) and unit upgrades
+//     (type_avail 2) researched there that are open and not queued: "current upgrade (n)".
+void MapRenderer::fillStatEconomy(std::vector<hud::StatEntry>& out) {
+	namespace sim = ron::sim;
+	namespace pt = sim::ptype;
+	const sim::Game& g = *_game;
+	const ron::StringTables& loc = locStrings();
+	const int me = localPlayer();
+	const sim::Leader& L = g.leaders[size_t(me)];
+	auto line = [&](const std::string& t) {
+		hud::StatEntry e;
+		e.text = t, e.who = me;
+		out.push_back(std::move(e));
+	};
+	auto S = [&](uint32_t off) { return loc.translated_at_offset(off); };
+	auto num = [&](int32_t t) -> int32_t {
+		return t >= sim::kBuilds && t < sim::kEndBuilds ? L.num_buildings[size_t(t - sim::kBuilds)] : 0;
+	};
+	// num_buildings of t plus get_buildings over its `to` chain (the +0x2e0 pattern).
+	auto count = [&](int32_t t) {
+		int32_t n = num(t);
+		const int32_t to = g.type(t).to;
+		if (to >= sim::kBuilds && to < sim::kEndBuilds && to != t) n += sim::get_buildings(g, me, to, num(to));
+		return n;
+	};
+	// "current upgrade: n" (skipped at 0 unless `always`).
+	auto building_line = [&](int32_t t, bool always) {
+		const int32_t c = sim::current_upgrade(g, me, t);
+		const int32_t n = count(c);
+		if (n != 0 || always) line(typeName(c) + S(0x10c20) + std::to_string(n));
+	};
+	switch (_statMode) {
+		case 1: {
+			line(S(0x10f68));
+			for (int32_t t = sim::kUnits; t < sim::kEndUnits; t++) {
+				const int32_t n = L.num_units[size_t(t - sim::kUnits)];
+				if (n == 0) continue;
+				const sim::Type& T = g.type(t);
+				if ((t >= 50 && t <= 53) || sim::type_is(T, pt::kCara) || t == pt::kMerchant || t == pt::kMerchantDutch ||
+				    t == sim::etype::kFurTrapper || sim::type_is(T, sim::etype::kFishermen))
+					continue;
+				line(typeName(t) + S(0x10c20) + std::to_string(n));
+			}
+			for (int32_t t : {pt::kBarracks, pt::kStable, pt::kSiegeFactory, pt::kDock, pt::kAirbase, pt::kMissileSilo, pt::kTower, pt::kFortX})
+				building_line(t, false);
+			if (L.city_num != 0) line(S(0x10f7c) + S(0x10c20) + std::to_string(L.city_num));
+			building_line(pt::kLookout, false);
+			break;
+		}
+		case 2: {
+			line(S(0x10e00));
+			int trading = 0, idle_caravans = 0, idle_fish = 0, rare = 0, idle_merchants = 0, builders = 0, repairers = 0,
+			    garrison = 0, farmers = 0, lumber = 0, scholars = 0, miners = 0, oil = 0, idle_scholars = 0, idle = 0;
+			auto idle_worker = [&](const sim::Unit& u) { (u.type == pt::kScholars || u.type == pt::kScholarsKorean ? idle_scholars : idle)++; };
+			for (int32_t o = 0; o < g.objects[size_t(me)].unit_mark; o++) {
+				const sim::Unit* u = g.unit(me, o);
+				if (!u || !(u->flags & sim::objflag::kValid)) continue;
+				if (sim::type_is(*u->ptype, pt::kCara)) {
+					const sim::Order* a = sim::get_action(*u);
+					(a && a->type == sim::kTradeRoute ? trading : idle_caravans)++;
+					continue;
+				}
+				if (sim::unit_is_merchant(*u)) ((u->unit_masks & sim::umask::kPacked) ? idle_merchants : rare)++;
+				if (sim::unit_is(g, *u, sim::etype::kFishermen)) {
+					if (u->orders.empty()) idle_fish++;
+					continue;
+				}
+				if (u->type < 50 || u->type > 53) continue;  // ObjectData::is_worker
+				if (u->on_map()) {
+					const sim::Order* a = sim::get_action(*u);
+					if (!a) idle_worker(*u);
+					else if (a->type == sim::kBuildAt) builders++;
+					else if (a->type == sim::kRepair) repairers++;
+					else if (a->type == sim::kGather) {
+						const sim::Object* t = g.object(a->whom, a->ox);
+						switch (t ? t->type : -1) {
+							case pt::kFarm: farmers++; break;
+							case pt::kWoodcutter: lumber++; break;
+							case pt::kMine: miners++; break;
+							case pt::kUniversity: scholars++; break;
+							case pt::kOilWell: case pt::kOilPlatform: oil++; break;
+							default: break;
+						}
+					} else idle_worker(*u);
+					continue;
+				}
+				// Inside: a university (scholars), an oil platform, a unit (builders when it builds), else garrison.
+				const sim::Object* in = g.object(u->inside_up_who, u->inside_up);
+				auto in_is = [&](int32_t t) {  // ObjectData::is (vslot 0xb8)
+					return in->is_unit ? sim::unit_is(g, static_cast<const sim::Unit&>(*in), t) : sim::type_is(*in->ptype, t);
+				};
+				if (!in || !in->ptype) {
+					garrison++;
+				} else if (in_is(pt::kUniversity) && (u->type == pt::kScholars || u->type == pt::kScholarsKorean)) {
+					scholars++;
+				} else if (in_is(pt::kOilPlatform)) {
+					oil++;
+				} else if (in->is_unit) {
+					if (sim::action_type(static_cast<const sim::Unit&>(*in)) == sim::kBuildAt) builders++;
+					else idle_worker(*u);
+				} else {
+					garrison++;
+				}
+			}
+			const std::string open = S(0x10bf8), close = S(0x10c0c), colon = S(0x10c20);
+			const int32_t limit = sim::get_caravan_limit(g, me, 0);
+			if (trading != 0 || limit != 0) {
+				std::string t = S(0x10e14) + std::to_string(trading);
+				if (trading < limit) t += open + S(0x10e28) + std::to_string(limit) + close;
+				line(t);
+			}
+			if (idle_caravans != 0)
+				line(S(0x10e3c) + typeName(sim::current_upgrade(g, me, pt::kCara)) + colon + std::to_string(idle_caravans));
+			// The original assigns "Idle Fishermen: " then overwrites it with "Fishermen: " (idle ones counted).
+			if (idle_fish != 0) line(S(0x10e64) + std::to_string(idle_fish));
+			auto slots_line = [&](uint32_t label, int n, int slots, const std::string& more) {
+				if (n == 0 && slots <= 0) return;
+				std::string t = S(label) + std::to_string(n);
+				if (n < slots) t += open + more + std::to_string(slots - n) + close;
+				line(t);
+			};
+			slots_line(0x10e78, farmers, L.gather_slots[0], S(0x10e3c) + typeName(pt::kFarm) + colon);
+			slots_line(0x10e8c, lumber, L.gather_slots[1], S(0x10ea0));
+			slots_line(0x10eb4, scholars, L.gather_slots[3], S(0x10ec8));
+			slots_line(0x10edc, miners, L.gather_slots[4], S(0x10ea0));
+			// Oil drillers: the original tests `drillers || slots < 0` (sic), so the line shows with drillers only.
+			if (oil != 0 || L.gather_slots[5] < 0) {
+				std::string t = S(0x10ef0) + std::to_string(oil);
+				if (oil < L.gather_slots[5]) t += open + S(0x10e3c) + typeName(pt::kOilWell) + colon + std::to_string(L.gather_slots[5] - oil) + close;
+				line(t);
+			}
+			if (builders) line(S(0x10f04) + std::to_string(builders));
+			if (repairers) line(S(0x10f18) + std::to_string(repairers));
+			if (garrison) line(S(0x10f2c) + std::to_string(garrison));
+			if (rare) line(S(0x10f40) + std::to_string(rare));
+			if (idle_merchants) line(S(0x10f54) + std::to_string(idle_merchants));
+			auto tribe_type = [&](int32_t t) { return sim::tribe_can_type(g, me, t) ? t : sim::get_graft(g, me, t); };
+			if (idle_scholars) line(S(0x10e3c) + typeName(tribe_type(pt::kScholars)) + colon + std::to_string(idle_scholars));
+			line(S(0x10e3c) + typeName(tribe_type(50)) + colon + std::to_string(idle));
+			break;
+		}
+		case 3: {
+			line(S(0x10d60));
+			if (!sim::can_buy_sell(g, me)) {
+				uint32_t off;
+				if (sim::ai_has_market(g, me)) off = 0x10d9c;
+				else if (sim::has_tribe_bonus(g, me, 4) || sim::has_preq(g, me, sim::etype::kBuySell)) off = 0x10d88;
+				else off = 0x10d74;
+				const int32_t p = g.type(sim::etype::kBuySell).preq[0];
+				std::string t = S(off);
+				const std::string name = p >= 0 ? typeName(p) : std::string();
+				for (size_t q; (q = t.find("$TECHNAME0")) != std::string::npos;) t.replace(q, 10, name);
+				line(t);
+				break;
+			}
+			for (int32_t k = 0; k < sim::kNumBasicGoods; k++) {
+				if (k == 2 || k == 3 || sim::type_avail(g, me, k, 1) == 0) continue;  // WEALTH, KNOWLEDGE
+				int32_t buy = 0, sell = 0;
+				sim::calc_market_prices(g, me, k, &buy, &sell);
+				line(typeName(k) + S(0x10db0) + S(0x10dc4) + std::to_string(buy) + S(0x10dd8) + S(0x10dec) + std::to_string(sell));
+			}
+			const int32_t c = sim::current_upgrade(g, me, pt::kMarket);
+			line(std::to_string(count(c)) + S(0x10c70) + typeName(c));
+			break;
+		}
+		case 4: {
+			line(S(0x10d38));
+			const std::string colon = S(0x10c20);
+			auto n_line = [&](int32_t t, int32_t n) {
+				if (n != 0) line(typeName(t) + colon + std::to_string(n));
+			};
+			n_line(pt::kVillage, num(pt::kVillage));
+			n_line(pt::kTown, num(pt::kTown) + num(531));
+			n_line(pt::kMetropolis, num(pt::kMetropolis));
+			n_line(pt::kSenate, num(pt::kSenate));
+			line(S(0x10d4c) + std::to_string(sim::get_team_wonder_value(g, me)));
+			building_line(pt::kUniversity, false);
+			building_line(pt::kLibrary, true);
+			building_line(pt::kMarket, true);
+			for (int32_t t : {pt::kTemple, pt::kGranary, pt::kLumberMill, pt::kSmelter, pt::kRefinery}) building_line(t, false);
+			break;
+		}
+		case 5: {
+			line(S(0x10d24));
+			static constexpr int32_t kBlds[16] = {pt::kLibrary, pt::kSenate, pt::kTemple, pt::kMarket, pt::kUniversity, pt::kGranary,
+			                                      pt::kLumberMill, pt::kSmelter, pt::kFortX, pt::kTower, pt::kBarracks, pt::kStable,
+			                                      pt::kSiegeFactory, pt::kDock, pt::kAirbase, pt::kMissileSilo};
+			for (int32_t b : kBlds) {
+				if (count(b) == 0) continue;
+				int n = 0;
+				for (int32_t t = sim::kAges; t < sim::kEndTechs; t++) {
+					if (g.type(t).where != b || L.has_tech_bit(t) || !sim::has_preq(g, me, t)) continue;
+					if (sim::researching(g, me, t, -1, false, false) || !sim::type_eligible(g, me, t, 1)) continue;
+					n++;
+				}
+				for (int32_t t = sim::kUnits; t < sim::kEndUnits; t++) {
+					if (g.type(t).where != b || sim::type_avail(g, me, t, 1) != 2) continue;
+					if (!sim::researching(g, me, t, -1, false, false)) n++;
+				}
+				if (n == 0) continue;
+				const int32_t c = sim::current_upgrade(g, me, b);
+				line(typeName(c) + S(0x10bf8) + std::to_string(n) + S(0x10c0c));
+			}
+			break;
+		}
 	}
 }
 

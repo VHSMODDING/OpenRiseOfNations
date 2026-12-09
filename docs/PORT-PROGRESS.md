@@ -257,7 +257,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    - Mode HUD réduit : fait (2026-12-02) ; panneau de sélection réduit fait (2026-12-05 : barre de progression et file
      seules, rectangles `*_streamlined`, rognés par la fenêtre droite).
    - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; panneau de statistiques : onglets 0 (scores),
-     7 (statut diplomatique) et 8 (merveilles) faits (2026-12-06) ; restent les onglets 1-6 (titre seul) et les clics.
+     7 (statut diplomatique) et 8 (merveilles) faits (2026-12-06), onglets 1-6 faits (2026-12-10) ;
+     restent les clics et le nom / l'icône de composition des groupes d'unités (HotKeyGroupOut::update_name).
    - Infobulles : objets de la carte (nom, propriétaire, PV), minicarte, plafonds et boutons de barre (help.xml)
      faites (2026-12-02) ; restent OPTION_STATX / GOOD / QUEUE / UNIT_INFO, terrain (OPTION_LAND), frontières,
      (niveaux de verbosité faits le 2026-12-03 : Scene::load_help_key, LV/MV/NV/V, $HOTKEYSTRING). Raccourcis : table par
@@ -921,4 +922,36 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - Vérifié (europe, F12 ×8 puis ×9) : « ÉTAT DIPLOMATIQUE » avec six chefs, nations, « Paix » et lettres colorées ;
     « MERVEILLES » : Khrouchtchev 6 (Kremlin (6), Jardins suspendus (0%)), De Gaulle 9 (Versailles, Tour Eiffel),
     Karamanlis 1 (Colosse), Segni 2 (Colisée). Préférences restaurées après chaque test.
+
+### 2026-12-10 — Panneau de statistiques : onglets 1 à 6
+
+- Commit des travaux du 05 et du 06 (`92af5ef`, sans les changements de droits du dépôt copié).
+- `MapRenderer::fillStatEconomy` (StatWin::setup_entries @7ed7b0, onglets 1-5, lignes du spectateur) :
+  - 1 MILITAIRE : « type : n » par type d'unité vivant (num_units, 50..401) hors ouvriers, caravanes, marchands et
+    pêcheurs ; bâtiments militaires (amélioration courante de caserne, écurie, atelier de siège, port, base aérienne,
+    silo, tour, forteresse ; num_buildings + chaîne `to`), « Cités : » city_num, postes de guet.
+  - 2 ÉCONOMIE : un passage sur les unités (caravanes en route / inactives, marchands emballés = « Marchands
+    inactifs » sinon « Ressources rares », vérifié dans le désassemblage @7eeedf, pêcheurs inactifs, ouvriers selon
+    leur action ou leur contenant), puis routes (« (Max : » limite), fermiers / bûcherons / savants / mineurs /
+    foreurs contre gather_slots (+0x8a4), bâtisseurs, réparateurs, garnison, savants et citoyens inactifs (toujours).
+    Fidélités volontaires : « Pêcheurs : » compte les inactifs (l'original écrase « Pêcheurs inactifs : ») ; la
+    ligne des foreurs teste `n || places < 0` (sic).
+  - 3 MARCHÉ : raison du refus sans can_buy_sell ($TECHNAME0 = preq[0] de BUY_SELL), sinon « Achat / Vente » de chaque
+    bien de base disponible hors richesse et savoir, puis « n Marché ».
+  - 4 CITÉS : villes, bourgs (+ type 531), métropoles, sénats, « Points Merveilles : » (équipe), universités,
+    bibliothèques et marchés (même à 0), temples, greniers, scieries, fonderies, raffineries.
+  - 5 AMÉLIORATIONS DISPO. : 16 bâtiments ; techs (âges..techs, where = bâtiment, ouvertes, éligibles, pas en file)
+    et améliorations d'unités (type_avail 2) : « amélioration courante (n) ».
+- `MapRenderer::fillStatGroups` (onglet 6) : groupes 1..9 puis 0 (les groupes 10..17 « F » de l'original n'existent
+  pas ici) : « Vide » / « Caméra » (icônes 0x11 / 0x12), nom du type pour un objet seul (« Unité » / « Bâtiment » s'il
+  est mort), « Unités » / « Bâtiments » (icône 0x13), drapeau 4 et rangée d'icône dans `extra`. `Hud::draw_stat_entries`
+  dessine first_group_icon (TEX_ALERTS 491,1 20×20, rangée × 21 px) au bord droit. Les rangées 17 et plus sont
+  transparentes dans iface_alerts.tga : vides, caméras et bâtiments n'ont pas d'icône dans l'original non plus.
+- Non porté : HotKeyGroupOut::update_name @7152f0 (nom de composition et icônes 0..0x10 d'un groupe d'unités : ici
+  « Unités » et l'icône 0), clics sur les lignes (add_spot). Ghidra n'est plus installé sur ce Mac (ni `re/map`) :
+  lu au désassembleur (`objdump`) seulement ; job prêt `re/jobs/types_groupdata.txt`.
+- Vérifié (europe, F12 ×2..×7, `--select 1:0,1,2,3,4,5@40 --key ctrl+k18@50`…) : MILITAIRE (Destroyer 5, Caserne 2,
+  Cités 3…), ÉCONOMIE (Routes 0 (Max 6), Bûcherons 6 (Places 4), Savants 0 (Postes 21)…), MARCHÉ (quatre biens, 2
+  Marché), CITÉS (Points Merveilles 12…), AMÉLIORATIONS (Bibliothèque (5)…), GROUPES (Unités (1) + icône, Citoyen (2),
+  Métropole (3), Vide). Préférences de test supprimées après chaque lancement. Aucun fichier de simulation touché.
 
