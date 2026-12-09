@@ -1,0 +1,2 @@
+re/analysis/types_groupdata.txt
+.*/GroupData

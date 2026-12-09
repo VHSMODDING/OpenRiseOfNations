@@ -1101,6 +1101,12 @@ void Hud::draw_stat_entries(UiRenderer& ui, const State& s) {
 		}
 		x -= ui.text_width(f, e.text);
 		ui.text(f, e.text, float(x), float(y), kWhite, kBlack);
+		if (s.stat_mode == 6 && e.who >= 0 && (e.flags & 4) && group.valid()) {
+			// The group icon at the right edge, row `extra` of the strip ((height + 1) px per row), centred on the line.
+			IfacePiece q = group;
+			q.top += (q.height + 1) * e.extra;
+			ui.add(q, float(right - 3 - q.width), float(y + (fh - q.height) / 2));
+		}
 		if (s.stat_mode == 7 && e.who >= 0) {
 			const int px = x - 1 - ptr0.width, py = y + (fh - ptr0.height) / 2;
 			ui.add(ptr0, float(px), float(py));
