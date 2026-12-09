@@ -1,0 +1,2 @@
+re/decomp/hotkeys3
+ObjectData::can_carry

@@ -612,6 +612,7 @@ private:
 	void fillStatEntries(std::vector<hud::StatEntry>& out);  // StatWin::setup_entries, tabs 1..8
 	void fillStatEconomy(std::vector<hud::StatEntry>& out);  // tabs 1..5
 	void fillStatGroups(std::vector<hud::StatEntry>& out);   // tab 6
+	std::pair<std::string, int> groupName(int n);            // HotKeyGroupOut::update_name: name, statwin icon
 	// Set by techMessage / eventMessage: the SoundGlobal key to play ("" none) and the message's world location
 	// (MessageWin::add_message with a location also calls add_event: minimap ping + ANNOUNCE_CIRCLE), -1 none.
 	std::string _msgSound;

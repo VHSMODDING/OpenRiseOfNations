@@ -30,8 +30,11 @@ if [[ -z "$headless" ]]; then
 fi
 [[ -n "$headless" ]] || { echo "analyzeHeadless not found; brew install ghidra, or set GHIDRA_HEADLESS" >&2; exit 1; }
 if [[ -z "${JAVA_HOME:-}" ]]; then
-	jdk="$(brew --prefix openjdk@21 2>/dev/null)/libexec/openjdk.jdk/Contents/Home"
-	[[ -d "$jdk" ]] && export JAVA_HOME="$jdk" && export PATH="$JAVA_HOME/bin:$PATH"
+	# Ghidra 12.1 used openjdk@21; the 12.2 bottle depends on openjdk@25.
+	for v in openjdk@21 openjdk@25 openjdk; do
+		jdk="$(brew --prefix "$v" 2>/dev/null)/libexec/openjdk.jdk/Contents/Home"
+		[[ -d "$jdk" ]] && export JAVA_HOME="$jdk" && export PATH="$JAVA_HOME/bin:$PATH" && break
+	done
 fi
 export GHIDRA_HEADLESS_MAXMEM="${GHIDRA_HEADLESS_MAXMEM:-12G}"
 
