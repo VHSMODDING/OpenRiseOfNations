@@ -3128,12 +3128,136 @@ void MapRenderer::fillStatEntries(std::vector<hud::StatEntry>& out) {
 	}
 }
 
+// HotKeyGroupOut::update_name @7152f0 for group slot n of the viewer: the composition name and the statwin icon.
+// Buildings: the city name when all are in one city, then " Buildings" when the types differ, else the type name
+// (nothing more for villages). Units: each live captain (a transport that carries ground units and is not a carrier
+// counts as the first unit it carries) adds to its type's category (Type.cat 0..8) and to sub-counters; the name is
+// the ordinal of the slot ("1st ".."9th ", "10th " for slot 0) and the main category ("Infantry", "Cavalry", "Armor",
+// "Artillery", "Support", "Fleet", "Air Force"), or "Army" / "Expeditionary Force" (when a fleet is in the group)
+// when the second category has at least half the units of the first; the icon (rows 0..0x10 of first_group_icon)
+// follows the sub-counters. Empty groups get icon 0x11, bookmarks 0x12, building groups 0x13.
+std::pair<std::string, int> MapRenderer::groupName(int n) {
+	namespace sim = ron::sim;
+	namespace pt = sim::ptype;
+	const sim::Game& g = *_game;
+	const ron::StringTables& loc = locStrings();
+	auto S = [&](uint32_t off) { return loc.translated_at_offset(off); };
+	const ControlGroup& cg = _groups[n];
+	const bool buildings = cg.units.empty() && !cg.builds.empty();
+	const auto& list = buildings ? cg.builds : cg.units;
+	std::string name;
+	int icon = 0;
+	if (list.empty()) return {name, cg.bookmark ? 0x12 : 0x11};
+	if (buildings) {
+		icon = 0x13;
+		int type = -1, city = -1;
+		bool mixed_types = false, mixed_cities = false;
+		for (const auto& k : list) {
+			const sim::Build* b = g.build(k.first, k.second);
+			if (!b || !b->ptype) continue;  // the original's vslot 0x1c (is_wall: any building) on its live objects
+			if (type == -1) type = b->type;
+			else if (type != b->type) mixed_types = true;
+			if (city < 0) city = b->city;
+			else if (city != b->city) mixed_cities = true;
+		}
+		const int who = list[0].first;
+		if (city >= 0 && !mixed_cities && size_t(city) < g.cities[size_t(who)].size() && g.cities[size_t(who)][size_t(city)].valid())
+			name += g.cities[size_t(who)][size_t(city)].name;
+		if (mixed_types || (type >= 0 && (mixed_cities || !sim::type_is(g.type(type), pt::kVillage)))) {
+			if (!name.empty()) name += S(0x8688);
+			name += mixed_types ? S(0x869c) : typeName(type);
+		}
+		return {name, icon};
+	}
+	int cats[9] = {};
+	// Sub-counters (the original's locals): ground melee / ranged / "is 100" / hero-special / 0x10-mask / 0x1000-mask
+	// melee / ranged; sea transports / non-combat / warships before age 5 / from age 5.
+	int melee = 0, ranged = 0, is100 = 0, special = 0, mask10 = 0, m1000_melee = 0, m1000_ranged = 0;
+	int transports = 0, sea_other = 0, sea_young = 0, sea_old = 0;
+	auto carries_ground = [&](const sim::Unit& u) {  // ObjectData::can_carry(GROUND) @646c40
+		return u.ptype->carry != 0 && !sim::unit_is(g, u, 0x15f);
+	};
+	for (const auto& k : list) {
+		const sim::Unit* u = g.unit(k.first, k.second);
+		if (!u || !u->alive() || !u->ptype || u->o_up >= 0) continue;  // live captains
+		if (carries_ground(*u) && u->inside_down >= 0) {
+			if (const sim::Unit* in = g.unit(u->inside_down_who, u->inside_down)) u = in;
+		}
+		const sim::Type& T = *u->ptype;
+		if (T.cat >= 0 && T.cat < 9) cats[T.cat]++;
+		if (T.domain == 2) continue;
+		if (T.domain == 1) {
+			if (carries_ground(*u)) transports++;
+			else if (!(T.role & 0x10) && T.attack != 0) (T.age < 5 ? sea_young : sea_old)++;
+			else sea_other++;
+			continue;
+		}
+		if (u->type >= 50 && u->type <= 53) continue;  // ObjectData::is_worker
+		if ((T.unit_flags2 & 0x20) || (T.unit_flags2 & 0x10)) {  // is_hero, is_special
+			special++;
+			continue;
+		}
+		const uint32_t om = uint32_t(T.obj_masks);
+		if (om & 0x10) mask10++;
+		else if (sim::unit_is(g, *u, 0x109) || sim::unit_is(g, *u, 0x117) || sim::unit_is(g, *u, 0x116)) {
+		} else if (om & 0x1000) (T.max_range == 0 ? m1000_melee : m1000_ranged)++;
+		else if (om & 0x200000) {
+		} else if (sim::unit_is(g, *u, 100)) is100++;
+		else (T.max_range == 0 || T.attack == 0 ? melee : ranged)++;
+	}
+	int first = -1, second = -1, n1 = 0, n2 = 0;
+	bool naval = false;
+	for (int c = 0; c < 9; c++) {
+		const int v = cats[c];
+		if (v != 0 && (c == 6 || c == 7)) naval = true;
+		if (n1 < v) second = first, n2 = n1, first = c, n1 = v;
+		else if (n2 < v) n2 = v, second = c;
+	}
+	int mix = n1 <= n2 * 2 ? n2 : 0;
+	const int second_cat = n1 <= n2 * 2 ? second : -1;
+	if ((first == 6 || first == 7) && (second_cat == 6 || second_cat == 7)) mix = 0;
+	// The ordinal: slot 0 is the tenth group, slots 1..9 the first to ninth (slots 10..17 would be 11th..18th).
+	const int ord = n == 0 ? 10 : n;
+	name = ord >= 1 && ord <= 18 ? S(0x86d8 + uint32_t(ord - 1) * 0x14) : std::to_string(ord);
+	const std::string army = S(naval ? 0x86b0 : 0x86c4);
+	switch (first) {
+		case 0:
+			name += mix == 0 ? S(0x8840) : army;
+			if (special <= melee + ranged + is100) icon = is100 ? 3 : ranged ? (melee != 0) + 9 : 10;
+			else icon = 0xc;
+			break;
+		case 1:
+			name += mix == 0 ? S(0x8854) : army;
+			if (m1000_ranged + m1000_melee < mask10) icon = 7;
+			else if (is100 == 0 && ranged == 0 && melee == 0) icon = m1000_melee < m1000_ranged ? 1 : 0;
+			else icon = 2;
+			break;
+		case 2: name += naval ? army : S(0x8868), icon = 0x10; break;
+		case 3: name += naval ? army : S(0x887c), icon = 0xd; break;
+		case 4: name += S(0x8890), icon = 0xc; break;
+		case 5: name += S(0x8890), icon = 4; break;
+		case 6:
+		case 7: {
+			name += S(0x88a4);
+			int best = transports, which = 10;
+			if (best < sea_other) which = 0xd, best = sea_other;
+			if (best < sea_young) which = 0xc, best = sea_young;
+			if (best < sea_old) which = 0xb;
+			icon = which == 10 ? 0xf : which == 0xb ? 5 : which == 0xc ? 6 : 0xe;
+			break;
+		}
+		case 8: name += S(0x88b8), icon = 8; break;
+		default: break;
+	}
+	return {name, icon};
+}
+
 // StatWin::setup_entries @7ed7b0, tab 6 (CONTROL GROUPS): groups 1..9 then 0 (the original's groups 10..17, "F" +
-// n - 9, have no counterpart here). An empty group shows "Empty", or "Camera" for a bookmark (icon 0x11 / 0x12); a
-// group of one object its type name (a dead one: "Unit" / "Building"), of several "Units" / "Buildings" (icon 0x13
-// for buildings); then " (" n ")". Lines carry flag 4 (room for the group icon) and the icon row in `extra`.
-// TODO(stats): HotKeyGroupOut::update_name @7152f0 (the composition name and icons 0..0x10 of a unit group) is not
-// ported: such groups show "Units" and icon 0; clicks on the lines (add_spot) are not handled.
+// n - 9, have no counterpart here). The count is of live objects (GroupData::get_num_const). An empty group shows
+// "Empty", or "Camera" for a bookmark (icon 0x11 / 0x12); a named group (update_name, groupName above) its name and
+// statwin icon; otherwise one object its type name (none alive: "Unit" / "Building"), several "Units" / "Buildings"
+// (icon 0x13 for buildings); then " (" n ")". Lines carry flag 4 (room for the group icon) and the icon row in
+// `extra`. TODO(stats): clicks on the lines (add_spot) are not handled.
 void MapRenderer::fillStatGroups(std::vector<hud::StatEntry>& out) {
 	namespace sim = ron::sim;
 	const sim::Game& g = *_game;
@@ -3150,19 +3274,20 @@ void MapRenderer::fillStatGroups(std::vector<hud::StatEntry>& out) {
 		const ControlGroup& cg = _groups[n];
 		const bool buildings = cg.units.empty() && !cg.builds.empty();
 		const auto& list = buildings ? cg.builds : cg.units;
-		std::string t;
-		int icon = 0;
-		if (list.empty()) {
+		const sim::Object* alive = nullptr;
+		int live = 0;
+		for (const auto& o : list) {
+			const sim::Object* ob = g.object(o.first, o.second);
+			if (ob && ob->alive()) live++, alive = alive ? alive : ob;
+		}
+		auto [t, icon] = live ? groupName(n) : std::pair<std::string, int>{};
+		if (live == 0) {
 			t = loc.translated_at_offset(cg.bookmark ? 0x10cfc : 0x10d10);
 			icon = cg.bookmark ? 0x12 : 0x11;
-		} else if (list.size() == 1) {
-			const sim::Object* ob = g.object(list[0].first, list[0].second);
-			if (ob && ob->alive() && ob->ptype) t = typeName(ob->type);
-			else t = loc.translated_at_offset(buildings ? 0x10c98 : 0x10cac);
-			icon = buildings ? 0x13 : 0;
-		} else {
-			t = loc.translated_at_offset(buildings ? 0x10cc0 : 0x10cd4);
-			icon = buildings ? 0x13 : 0;
+		} else if (t.empty()) {
+			if (live == 1) t = alive->ptype ? typeName(alive->type) : loc.translated_at_offset(buildings ? 0x10c98 : 0x10cac);
+			else t = loc.translated_at_offset(buildings ? 0x10cc0 : 0x10cd4);
+			if (buildings) icon = 0x13;
 		}
 		t += loc.translated_at_offset(0x10bf8) + std::to_string(n) + loc.translated_at_offset(0x10c0c);
 		add(std::move(t), n, icon);

@@ -1,0 +1,4 @@
+re/decomp/hotkeys3
+HotKeyGroupOut::update_name
+GroupData::find_leader
+GroupData::get_num_const

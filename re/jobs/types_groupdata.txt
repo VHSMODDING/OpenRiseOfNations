@@ -1,2 +1,5 @@
 re/analysis/types_groupdata.txt
 .*/GroupData
+.*/HotKeyGroupOut
+.*/HotKeyGroup
+.*/HotKeyGroups

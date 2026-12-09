@@ -258,7 +258,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
      seules, rectangles `*_streamlined`, rognés par la fenêtre droite).
    - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; panneau de statistiques : onglets 0 (scores),
      7 (statut diplomatique) et 8 (merveilles) faits (2026-12-06), onglets 1-6 faits (2026-12-10) ;
-     restent les clics et le nom / l'icône de composition des groupes d'unités (HotKeyGroupOut::update_name).
+     noms et icônes de groupes (update_name) faits le même jour ; restent les clics.
    - Infobulles : objets de la carte (nom, propriétaire, PV), minicarte, plafonds et boutons de barre (help.xml)
      faites (2026-12-02) ; restent OPTION_STATX / GOOD / QUEUE / UNIT_INFO, terrain (OPTION_LAND), frontières,
      (niveaux de verbosité faits le 2026-12-03 : Scene::load_help_key, LV/MV/NV/V, $HOTKEYSTRING). Raccourcis : table par
@@ -954,4 +954,22 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   Cités 3…), ÉCONOMIE (Routes 0 (Max 6), Bûcherons 6 (Places 4), Savants 0 (Postes 21)…), MARCHÉ (quatre biens, 2
   Marché), CITÉS (Points Merveilles 12…), AMÉLIORATIONS (Bibliothèque (5)…), GROUPES (Unités (1) + icône, Citoyen (2),
   Métropole (3), Vide). Préférences de test supprimées après chaque lancement. Aucun fichier de simulation touché.
+- Suite : Ghidra 12.2 réinstallé (`brew install ghidra`, avec openjdk@25 ; `ghidra-run.sh` essaie maintenant openjdk@21
+  puis @25). Décompilés dans `re/decomp/hotkeys3` : HotKeyGroupOut::update_name, GroupData::find_leader /
+  get_num_const, ObjectData::can_carry ; types `re/analysis/types_groupdata.txt` (GroupData 0x9cc, HotKeyGroupOut
+  +0x9e0 name, +0x9f4 statwin_icon).
+- `MapRenderer::groupName` (update_name) : bâtiments = nom de la ville commune + « Bâtiments » (types mêlés) ou le nom
+  du type (rien de plus pour un village d'une seule ville) ; unités = chaque capitaine vivant (un transport terrestre
+  hors porte-avions 0x15f compte comme sa première unité transportée) ajoute à sa catégorie Type.cat (0..8) et à des
+  sous-compteurs (sol : masque 0x10, types 0x109 / 0x117 / 0x116 ignorés, masque 0x1000 mêlée / distance, 0x200000
+  ignoré, type 100, mêlée / distance ; héros et spéciaux ; mer : transports, non combattants, navires d'âge < 5 /
+  >= 5 via get_age @661ac0 ; air rien). Nom = ordinal du groupe (« 1st ».. « 9th », « 10th » pour le groupe 0) +
+  catégorie principale (Infanterie, Cavalerie, Blindés, Artillerie, Soutien, Flotte, Aviation), ou « Armée » /
+  « Corps expéditionnaire » (une flotte dans le groupe) quand la deuxième catégorie fait au moins la moitié de la
+  première ; icônes 0..0x10 selon les sous-compteurs. `fillStatGroups` compte les objets vivants (get_num_const) et
+  prend ce nom quand il n'est pas vide (sinon l'ancien repli « Unité » / « Unités »…).
+- Écart : les groupes du portage n'ont pas de propriétaire (update_name ne nomme que ceux du spectateur dans
+  l'original).
+- Vérifié (europe, onglet 6) : « 1er/re Renfort (1) » + marteau (citoyens, catégorie Soutien), « London (3) »
+  (métropole seule), « 1er/re Flotte (1) » + navire. Aucun fichier de simulation touché.
 
