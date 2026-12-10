@@ -1,0 +1,3 @@
+re/decomp/boardship/folded.asm
+0041e0e0-0041e0f0
+0041c000-0041c010

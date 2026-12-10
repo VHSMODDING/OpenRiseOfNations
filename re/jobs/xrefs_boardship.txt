@@ -1,0 +1,4 @@
+re/decomp/boardship/xrefs.txt
+BoardOrder::_vftable_
+AwaitBoardOrder::_vftable_
+CommandPackage::process_board_ship

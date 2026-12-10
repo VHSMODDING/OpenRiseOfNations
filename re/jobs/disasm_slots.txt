@@ -1,0 +1,3 @@
+re/decomp/boardship/slots.asm
+0046cda0-0046cdc0
+0063ed40-0063edc0

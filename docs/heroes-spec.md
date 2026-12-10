@@ -180,8 +180,8 @@ Ported 2026-12-04 (`engine/sim/plunder.cpp`):
   counterintel / 0x3b double agent / 0xc sabotage / 4 default; the click (picked_spot -> target_spell) issues SPELL
   with the picked object when is_valid_target passes.
 - FILTER_SPELL_TARGET (20, Search::valid_filter @67e385): is_valid_target(f1 = spell, f2 = who), then BRIBE / SNIPER
-  need an undamaged target (ObjectData +0x24 damage == 0), COUNTERINTEL any, DOUBLE_AGENT a building (type slots
-  +0x4c / +0x178 not resolved), others none. ObjectsData::find @65c6b0 ported as `objects_find`.
+  need an undamaged target (ObjectData +0x24 damage == 0), COUNTERINTEL any, DOUBLE_AGENT an active building (object vslot 0x4c
+  WallData::is_active, flags & 4) whose garrison limit for its owner is > 0 (vslot 0x178 WallData::get_garrison_limit), others none. ObjectsData::find @65c6b0 ported as `objects_find`.
 - AI (Unit::think_spellcaster @5f27a0): human special units auto-cast COUNTERINTEL in range; computer cloaked spies
   COUNTERINTEL a friendly target within 5x range, else BRIBE an undamaged enemy combat unit within 5x range; special
   units SNIPE an undamaged enemy combat unit in range, else (r % 3 == 0 or in an army) COUNTERINTEL in range.

@@ -1,0 +1,8 @@
+re/decomp/boardship/callers_add.txt
+3
+Unit::add_board_order
+Unit::add_await_board_order
+Unit::check_meet_ship
+Unit::think_carry_idle
+Unit::think_carry_military
+Unit::think_carry_civilian

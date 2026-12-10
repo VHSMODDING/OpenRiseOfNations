@@ -535,10 +535,15 @@ bool valid_filter(const Game& g, int32_t cw, int32_t co, int32_t f1, int32_t f2,
 		switch (f1) {
 		case spell::kBribe: case spell::kSniper: return ob->damage == 0;  // ObjectData +0x24: undamaged only
 		case spell::kCounterintel: return true;
-		case spell::kInformer:
-			// A building whose type passes TypeData::is_specialty_type (+0x4c) and slot +0x178 > 0 (not resolved;
-			// no AI branch casts it).
-			return !ob->is_unit;
+		case spell::kInformer: {
+			// @67e3c4: object vslot 0x1c (a folded `return 1` for Build / Wall), then on the object itself (vslot 0x3c
+			// is a folded `return this`): vslot 0x4c WallData::is_active (flags & 4) and vslot 0x178
+			// WallData::get_garrison_limit = BuildTypeData::get_garrison_limit(type, owner) > 0. (Walls return null
+			// from vslot 0x3c; the port keeps them out of the object lists.)
+			if (ob->is_unit || !(ob->flags & objflag::kActive)) return false;
+			const Build& b = *static_cast<const Build*>(ob);
+			return get_garrison_limit(g, b.type, cw) > 0;
+		}
 		default: return false;
 		}
 	}

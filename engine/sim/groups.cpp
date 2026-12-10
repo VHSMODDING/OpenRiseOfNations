@@ -867,8 +867,10 @@ void group_finish_insert(Game& g, Group& gr, std::vector<Order>& saved) {
 			group_action_garrison(g, gr, o.ox, o.whom, kQueueLast, 0);
 			break;
 		default:
-			// BOARD_SHIP (Group::action_board_ship): the port creates no such order (transports board through
-			// TRANSPORT); the other types are not re-issued by the original either.
+			// BOARD_SHIP: dead in the original too. BoardOrder is only made by Unit::add_board_order, called only by
+			// Group::action_board_ship, reached only from here and from command 15 (process_board_ship), which no
+			// CommandManager::issue_* emits (Callers / get_new_order callers, re/decomp/boardship). Transports board
+			// through TRANSPORT. The other types are not re-issued by the original either.
 			break;
 		}
 	}

@@ -1,0 +1,3 @@
+re/decomp/boardship/slots2.asm
+00472350-00472360
+0041bff0-0041c000
