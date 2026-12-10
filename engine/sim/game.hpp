@@ -490,6 +490,8 @@ public:
 	World world;
 	Regions regions;
 	Heights heights;
+	// Bumped when the heights change (terraforming): a change counter for renderers, not simulation state.
+	uint32_t heights_changes = 0;
 	Random rng;  // game_random
 	int32_t frame = 0, tick = 0;
 	uint32_t seed = 0;  // GameInfo.seed (GameAccessConst::gamec->info.seed; bird graphics pieces use it)

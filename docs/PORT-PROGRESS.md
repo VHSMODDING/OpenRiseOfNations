@@ -288,8 +288,8 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
-   Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Restent :
-   terraformation au placement, victoire course aux techs, CTW, règles CBP.
+   Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
+   placement et victoire par la course aux techs faites le 2026-12-11. Restent : CTW, règles CBP.
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
    bibliothèque, fin d'âge « Information précoce ») ; reliquat dans « Simplifications connues ».
@@ -1283,3 +1283,23 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   Utilisé par AchieveWin et la diplomatie (fenêtre principale et négociation).
 - Vérifié : instantanés europe (onglets Partie, Militaire, Tableau de score, Chronologie ; diplomatie avec nubs).
   europe f3000 `a41d2f0273a90cfa` rng `0e32099d` inchangé.
+
+### 2026-12-11 — Course aux techs et terraformation au placement
+
+- Victoire par la course aux techs (`Leader::gain_tech` @6dcb60, étapes 32-33, `engine/sim/techs.cpp`) : partie en
+  VICTORY_TECH_RACE (info.victory 9), hors CTW, l'âge qui atteint ending_technology donne `victory(3, 0)` ; en CTW, la
+  28e tech de bibliothèque. La suite de gain_tech continue (le goto de l'original ne saute que la branche d'âge).
+- Terraformation au placement (`TerrainOut::terraform_for_building` @875210, appelée par `Wall::init` @63e9b0 quand
+  le bâtiment n'est pas pré-placé et n'est pas une ferme ; re/decomp/terraform, re/jobs/terraform*.txt) dans
+  `engine/sim/build.cpp` : moyenne (somme flottante dans l'ordre de l'original : colonne x1, ligne y1, rectangle)
+  des sommets de [x0-1, x0+w+2) × [y0-1, y0+h+2), annulée si un sommet est ≤ 0 ; chaque sommet prend la moyenne
+  (bord : moyenne avec l'ancienne valeur) sauf wcoord océan, falaise / montagne dans le 3 × 3, terrain non plaine,
+  ou RESOURCE avec une ressource sur le wcoord. Puis `Unit::update_z` (drapeau 1, vérifié en asm @6065d9) et les z
+  des guys pour les unités terrestres des 81 (cité) ou 25 wcoords autour. refresh_good_z / Farms::recalc_heights :
+  présentation. Le chargement d'un scénario passe preplaced 0 (production-spec 3.3) : les bâtiments du scénario
+  aplanissent aussi (648 appels à f0 sur europe). Trace : `RON_TERRAFORM_TRACE=1`.
+- Affichage : `Game::heights_changes` (compteur hors état) ; `refreshTerrainHeights` recopie les hauteurs dans le
+  terrain de l'appli et met à jour les sommets (hauteur, normale) du sol et des transitions, aussi après un
+  chargement. Couleurs du sol gardées de l'ombrage initial.
+- Nouvelle référence europe f3000 : digest `4cf6f800a9f7828a` rng `844d1361` (avant : `a41d2f0273a90cfa` /
+  `0e32099d`), auto-contrôle OK, instantané f1500 re-sauvegardé identique. Rendu de la base vérifié (snapshot).
