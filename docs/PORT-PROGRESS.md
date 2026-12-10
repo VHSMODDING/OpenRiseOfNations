@@ -259,7 +259,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
      noms et icônes de groupes (update_name) faits le même jour ; clics (Spot : diplomatie directe, groupes,
      CYCLE_BUILDING) et infobulles des lignes de chefs faits le 2026-12-10.
    - Infobulles : objets de la carte (nom, propriétaire, PV), minicarte, plafonds et boutons de barre (help.xml)
-     faites (2026-12-02) ; restent OPTION_STATX / GOOD / QUEUE / UNIT_INFO, terrain (OPTION_LAND), frontières,
+     faites (2026-12-02) ; OPTION_STATX / GOOD / QUEUE / UNIT_INFO, terrain (OPTION_LAND) et frontières faits le 2026-12-10
      (niveaux de verbosité faits le 2026-12-03 : Scene::load_help_key, LV/MV/NV/V, $HOTKEYSTRING). Raccourcis : table par
      défaut faite (2026-12-02), personnalisation faite (2026-12-03 : volet Raccourcis, `keymap.cpp`, prefs
      « Hotkey.NOM », touche affichée dans les infobulles). Chat (ChatBox, Verb::Chat, « Dialoguer ac alliés / tous /
@@ -1229,3 +1229,19 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     -> « Un de vos marchands amasse déjà cette ressource. ». Survols : « Diplomatie » / « Nation actuelle ». Spots :
     chef 1 -> négociation ouverte, soi -> rien, 2:435 -> un bâtiment sélectionné. europe f3000 `a41d2f0273a90cfa`
     rng `0e32099d` inchangé. Préférences de test (StatMode / StatShown) retirées après chaque lancement.
+- 2026-12-10 (suite) : interface, infobulles restantes.
+  - `Hud` garde des TipSpot du dernier dessin (plafonds pop / commerce / cité, lignes de ressources, lignes
+    d'infrastructure, boutons de file, cases de statistiques de l'unité) ; `draw_tooltip` les teste d'abord, QUEUE par
+    `res_op`, les autres par `State.panel_tip` -> `MapRenderer::panelTip`.
+  - OPTION_STATX (176) : « #ICONn nom » (icônes 20/21/22/9/7/8/11/10/12, 0xe36c..0xe420), commerce + 0xe394 (plafond
+    minimal / 16, secondes de collecte), aide CAPS/POPCAP.. ($NUMBER0/1 = pop / plafond). OPTION_GOOD (165) :
+    « #ICON(g+1) nom: » + 0xe150 (revenu (inc + 8) / 16, secondes = gather_rate / 15 × 100 / (100 + handicap), × 2/3
+    en turbo, connaissance × 4/3 ou × 2 selon tech_cost). QUEUE (166) : nom du type seul. UNIT_INFO (192) : titre
+    0xe448 + 0x14 n (table @72bbdc), aide STATS/… (les dernières clés de la table sont supposées).
+  - Terrain (MouseOver::set_land) : montagne 5, WData 0x40 -> 8, sinon gather_land (rivière -> 9, 0xe614) ; 7 sans
+    pétrole -> 6, 1 -> 2, 0 rien ; aide LANDn (+A). Frontières (describe_border_info) : voisins en demi-wcoords, eau
+    libre ignorée, « Frontière nationale : X et Y » (0xcd8c / 0xcda0 / 0xcdb4) selon can_see_borders (bonus 0x13,
+    alliés, map_style 16/17, traité + SEE_ENEMY_BORDERS) ; le bit de révélation du sémaphore n'est pas modélisé.
+  - Vérifié : europe, survols plafond pop / cité, « Nourriture: » + « Collecte en cours : +280 toutes les 32
+    secondes. », forêt (« Forêt » + aide), Force / Blindage sur une caravane armée. europe f3000 `a41d2f0273a90cfa`
+    rng `0e32099d` inchangé.

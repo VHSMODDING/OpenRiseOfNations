@@ -199,6 +199,8 @@ struct State {
 	std::function<void(const Option&, Tip&)> describe;
 	// OPTION_MOUSEOVER_OBJECT: the map object under the mouse (UI point), its tip and a stable id; false = none.
 	std::function<bool(int, int, Tip&, int&)> object_tip;
+	// Options::describe + Scene::set_help_type for a panel spot (option, index): title and help lines; false = none.
+	std::function<bool(int, int, Tip&)> panel_tip;
 	std::string ping_tex;  // the default ping's alpha mask (UiRenderer id), "" = squares only
 	// StatWin (stat_mode 0, draw_normal_stats @7ebd20): the score lines, top first; empty = panel hidden.
 	std::vector<StatLine> stats;
@@ -219,6 +221,9 @@ struct Action {
 class Hud {
 public:
 	void set_verbosity(int v) { verbosity_ = v; }
+	int verbosity() const { return verbosity_; }
+	// Scene::load_help_key for `key` (a "CATEGORY/NAME" key uses NAME) with $NUMBER0 / $NUMBER1 = numbers[0..1].
+	bool help_key(const std::string& key, Tip& tip, const int* numbers) const;
 	void set_hotkey_text(const std::string& s) const { hotkey_ = s; }
 	bool init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std::string& error);
 	// Resolves every panel against a ui_w x ui_h screen (called by draw; call it before hit tests on resize).
@@ -326,6 +331,14 @@ private:
 		int kind = 0, id = -1;
 	};
 	std::vector<StatSpot> stat_spots_;
+	// MouseOver spots of the panels (option, index), rebuilt each draw: STATX 176 (top strip caps 0 / 2, commerce cap
+	// 1, infrastructure rows 3..8), GOOD 165 (resource rows), QUEUE 166 (queue buttons, index = slot, object = type),
+	// UNIT_INFO 192 (stat cells).
+	struct TipSpot {
+		ron::IfaceRect r;
+		int option = -1, index = -1, object = -1;
+	};
+	std::vector<TipSpot> tip_spots_;
 	int stat_spot_at(int x, int y) const;
 	int pressed_res_ = -1;
 	bool minilib_open_ = true;

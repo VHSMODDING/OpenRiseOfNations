@@ -1,0 +1,2 @@
+re/decomp/tips2
+Console::on_mouse_move.*

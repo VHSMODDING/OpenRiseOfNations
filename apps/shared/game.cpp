@@ -4097,7 +4097,16 @@ hud::State MapRenderer::makeHudState() {
 		// OPTION_MOUSEOVER_OBJECT: name, owner, hit points of the visible unit or building under the mouse.
 		if (!_game || _placeType >= 0) return false;
 		int32_t who = -1, o = -1, type = -1;
-		if (!pickAt_who_o_type(Pt(x, y), who, o, type) || type < 0 || type >= ron::sim::kNumTypes) return false;
+		if (!pickAt_who_o_type(Pt(x, y), who, o, type)) {
+			// No object: the border under the cursor (describe_border_info), else the land (OPTION_LAND).
+			const simd_float2 g = groundAt(toDrawable(Pt(x, y)));
+			if (borderTip(g, tip) || landTip(g, tip)) {
+				id = 0x20000000 | (int(g.x) / 192) * 4096 + int(g.y) / 192;
+				return true;
+			}
+			return false;
+		}
+		if (type < 0 || type >= ron::sim::kNumTypes) return false;
 		tip.title = "{" + ron::sim::to_utf8(_game->type(type).display_name) + "}";
 		if (who >= 0 && who < int(_game->leaders.size()) && !_game->leaders[size_t(who)].name.empty())
 			tip.title += " (" + _game->leaders[size_t(who)].name + ")";
@@ -4108,11 +4117,17 @@ hud::State MapRenderer::makeHudState() {
 		id = who * 65536 + o;
 		return true;
 	};
+	s.panel_tip = [this](int option, int index, hud::Tip& tip) { return panelTip(option, index, tip); };
 	s.describe = [this](const hud::Option& o, hud::Tip& tip) {
 		// Options::describe @724460: a type's name and its cost (Scene::set_good_required: {*1#ICONn amount} when
 		// affordable, {*2...} when not, ", " between goods, in " (Cost: ...)").
 		if (!_game || o.object < 0 || o.object >= ron::sim::kNumTypes) return;
 		if (o.option == hud::kOptDiplo || o.option == 180) return;  // the object is a leader / a tribe (StatWin lines)
+		if (o.option == 166) {
+			// OPTION_QUEUE: the queued item's name (the option's DESC stays as the line), no cost.
+			tip.title = "{" + ron::sim::to_utf8(_game->type(o.object).display_name) + "}";
+			return;
+		}
 		if (o.option == hud::kOptBuy || o.option == hud::kOptSell) {
 			// Options::describe @724460, BUY / SELL (@724af4), by the help verbosity v (prefs +0x14, message_detail):
 			//   Alt: "{Buy all $GOODTYPE0}"-like lines 0xd3b8 (v >= 2) / 0xd3cc, sell 0xd3e0 / 0xd3f4;
@@ -5052,6 +5067,174 @@ void MapRenderer::orderAtWorldX_y_modifiers(float x, float y, uint32_t m, int ki
 		issueAs_block(me, [&]() -> bool { return _cm.issue_gather_point(*_game, objs, ix, iy, 0, add); });
 		std::printf("rally %zu building(s) at (%d, %d)\n", objs.size(), ix, iy);
 	}
+}
+
+// Options::describe @724460 (title) + Scene::set_help_type @8be140 (help key, verbosity >= 2) for the panel spots.
+//   OPTION_STATX 176: "#ICONn {name}" (0 pop cap #ICON20 0xe36c, 1 commerce cap #ICON21 0xe380 + ": " + 0xe394 "no
+//     more than +N every M seconds", 2 city cap #ICON22 0xe3a8, 3..8 the wealth, food, timber, metal, knowledge, oil
+//     infrastructure #ICON9 / 7 / 8 / 11 / 10 / 12 0xe3bc..0xe420); help CAPS/POPCAP ($NUMBER0 pop, $NUMBER1 cap),
+//     RESCAP, CITYCAP, CARAVANCAP, FOODCAP, WOODCAP, METALCAP, KNOWLEDGECAP, OILCAP.
+//   OPTION_GOOD 165: "#ICONg name: " then, for the six basic goods, 0xe150 "gathering +N every M seconds" (N = income /
+//     16 rounded, M = gather_rate / 15 x 100 / (100 + gather handicap), x 2/3 in turbo resources, knowledge x 4/3 or
+//     x 2 with tech costs 5..6 / 7+). Not ported: say_income_bonus and the support / stock lines after it.
+//   OPTION_UNIT_INFO 192: the stat's name (jump table @72bbdc over 0xe448.. by 0x14) and STATS/<key>.
+// MouseOver spot ids: STATX 0 / 1 / 2 the top strip caps, 3 caravans, 4 farmers, 5 woodcutters, 6 miners, 7 scholars,
+// 8 oil; UNIT_INFO 0 armor, 1 attack, 2 anti-air, 3 range...
+bool MapRenderer::panelTip(int option, int index, hud::Tip& tip) {
+	namespace sim = ron::sim;
+	if (!_game) return false;
+	const int me = localPlayer();
+	if (me < 0) return false;
+	const ron::StringTables& loc = locStrings();
+	auto L = [&](uint32_t off) { return loc.translated_at_offset(off); };
+	const bool help = _hud.verbosity() >= 2;
+	int nums[2] = {0, 0};
+	const sim::Leader& ld = _game->leaders[size_t(me)];
+	// gather_rate frames in seconds (15 frames a second), scaled by the gather handicap and the turbo rules.
+	auto gather_secs = [&](int good) {
+		static const int k_gr = sim::constant_offset("gather_rate");
+		int32_t secs = (k_gr >= 0 ? _game->rules->constants.at(uint32_t(k_gr)) : 0) / 15 * 100 / (100 + sim::get_gather_handicap(*_game, me));
+		if ((_game->info.flags & 2) || _game->info.game_rules == 9) secs = secs * 2 / 3;
+		const int tc = _game->info.tech_cost;
+		if (good == 3 && tc > 1 && tc > 4) secs = tc <= 6 ? secs * 4 / 3 : secs * 2;
+		return secs;
+	};
+	auto subst = [](std::string t, int n0, int n1) {
+		for (size_t p; (p = t.find("$NUMBER0")) != std::string::npos;) t.replace(p, 8, std::to_string(n0));
+		for (size_t p; (p = t.find("$NUMBER1")) != std::string::npos;) t.replace(p, 8, std::to_string(n1));
+		return t;
+	};
+	if (option == 176 && index >= 0 && index <= 8) {
+		static const int icons[9] = {20, 21, 22, 9, 7, 8, 11, 10, 12};
+		static const uint32_t names[9] = {0xe36c, 0xe380, 0xe3a8, 0xe3bc, 0xe3d0, 0xe3e4, 0xe3f8, 0xe40c, 0xe420};
+		static const char* keys[9] = {"POPCAP", "RESCAP", "CITYCAP", "CARAVANCAP", "FOODCAP", "WOODCAP", "METALCAP", "KNOWLEDGECAP", "OILCAP"};
+		tip.title = "#ICON" + std::to_string(icons[index]) + L(0xd50c) + L(names[index]);
+		if (index == 1) {
+			int32_t cap = ld.resource_cap[0];
+			for (int k = 1; k < 6; k++) cap = std::min(cap, ld.resource_cap[size_t(k)]);
+			tip.title += L(0xdb38) + subst(L(0xe394), cap / 16, gather_secs(0));
+		}
+		if (index == 0) nums[0] = _hudState.res.pop, nums[1] = _hudState.res.pop_cap;
+		if (help) _hud.help_key(keys[index], tip, nums);
+		return true;
+	}
+	if (option == 165 && index >= 0 && index < 50) {
+		tip.title = "#ICON" + std::to_string(index + 1) + L(0xd50c) + sim::to_utf8(_game->type(index).display_name) + L(0xdb38);
+		if (index < 6) {
+			const int32_t inc = ld.income[size_t(index)];
+			tip.lines.push_back(subst(L(0xe150), (inc + 8) / 16, gather_secs(index)));
+		}
+		return true;
+	}
+	if (option == 192 && index >= 0 && index < 24) {
+		// Title jump table @72bbdc (stat -> 0xe448 + 0x14 n) and set_help_type case 0x61 (STATS/...).
+		static const int title_n[24] = {2, 0, 1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21, 16, 17, 18, 19, 20, 3, 4, 21, 21};
+		static const char* keys[24] = {"STATARMOR", "STATATTACK", "STATANTIAIR", "STATRANGE", "STATCLOAK", "STATBLOWNCLOAK",
+		                               "STATENTRENCHED", "STATGARRISON", "STATPOWER", "STATCRAFT", "STATSUPPLIES", "STATDECOY",
+		                               "STATAIRBASE", "STATSPLASH", "INFORMERMINE", "STATBUILDINGS", "STATINSUPPLY",
+		                               "STATOUTOFSUPPLY", "STATATTRITION", "STATRADIUS", "STATHITPOINTS", "STATSUPPORT",
+		                               "STATGARRISONQ", "INFORMERMINE"};
+		tip.title = L(0xe448 + 0x14 * uint32_t(title_n[index]));
+		if (help) _hud.help_key(keys[index], tip, nums);
+		return true;
+	}
+	return false;
+}
+
+// MouseOver::describe_border_info @7d2420: on a seen land wcoord (BordersOut::no_border: not open water), the owners
+// (WData +0xf) of the 8 half-wcoord neighbours that differ from the cell's own, each if the viewer can see its borders,
+// listed from the viewer + 1 on: "{National border}" (0xcd8c), then ": " name (0xcda0) / " and " name (0xcdb4) for
+// the others; the viewer alone (when nobody else) gives the title only. Help: BORDER (verbosity >= 2).
+// LeaderData::can_see_borders(who, 0) @6d5f60 for the viewer `me` (the game-over / tournament clause is left out).
+static bool can_see_borders(const ron::sim::Game& g, int me, int who) {
+	namespace sim = ron::sim;
+	if (who >= 0 && sim::has_tribe_bonus(g, who, 0x13)) return who == me || sim::is_ally(g, me, who) || sim::has_tribe_bonus(g, me, 0x13);
+	if (who == me || who < 0) return true;
+	if (sim::is_ally(g, me, who) || g.info.map_style == 16 || g.info.map_style == 17) return true;
+	return (g.leaders[size_t(me)].treaty(who) & 1) && sim::has_preq(g, me, 689);  // SEE_ENEMY_BORDERS
+}
+
+bool MapRenderer::borderTip(simd_float2 g, hud::Tip& tip) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	if (!_game || me < 0) return false;
+	const sim::World& w = _game->world;
+	// terrain_x / terrain_y are half-wcoords (x / 384); the cell is >> 1 of them, neighbours (t + 2 d) >> 2 of 2t.
+	const int32_t hx = int32_t(g.x) / 384, hy = int32_t(g.y) / 384;
+	const int32_t wx = hx >> 1, wy = hy >> 1;
+	if (!w.in_w(wx, wy)) return false;
+	auto open_water = [&](const sim::WData& d) { return !(d.flags & 0x100) && (d.land == 1 || d.land == 2); };
+	if (open_water(w.w(wx, wy))) return false;
+	if (!sim::was_seen(*_game, hx, hy, me)) return false;
+	const int own = w.w(wx, wy).who;
+	uint8_t marked = 0;
+	for (int dx = -1; dx < 2; dx++) {
+		for (int dy = -1; dy < 2; dy++) {
+			if (dx == 0 && dy == 0) continue;
+			const int32_t nx = (hx * 2 + dx * 2) >> 2, ny = (hy * 2 + dy * 2) >> 2;
+			if (nx < 0 || ny < 0 || !w.in_w(nx, ny)) continue;
+			const sim::WData& d = w.w(nx, ny);
+			if (open_water(d)) continue;
+			const int other = d.who;
+			if (other == own) continue;
+			if (own >= 0 && own < 8 && can_see_borders(*_game, me, own)) marked |= uint8_t(1u << own);
+			if (other >= 0 && other < 8 && can_see_borders(*_game, me, other)) marked |= uint8_t(1u << other);
+		}
+	}
+	const ron::StringTables& loc = locStrings();
+	std::string t;
+	int flags = 0;
+	for (int k = 0; k < 8; k++) {
+		const int l = (me + 1 + k) & 7;
+		if (!(_game->leaders[size_t(l)].flags & 1) || !(marked & (1u << l))) continue;
+		if (l == me) {
+			if (flags) continue;
+			t += loc.translated_at_offset(0xcd8c);
+			flags |= 2;
+			continue;
+		}
+		if (!flags) t += loc.translated_at_offset(0xcd8c);
+		t += loc.translated_at_offset(flags ? 0xcdb4 : 0xcda0) + _game->leaders[size_t(l)].name;
+		flags |= 1;
+	}
+	if (!flags) return false;
+	tip.title = t;
+	if (_hud.verbosity() >= 2) _hud.help_key("BORDER", tip, nullptr);
+	return true;
+}
+
+// Console::on_mouse_move @7cef20 -> MouseOver::set_land, shown by MouseOver::describe as OPTION_LAND on a seen point:
+// a mountain tile (tmask & 3 == 2) is land 5, a WData flag 0x40 cell 8, else get_land(w, 1) (a river tile, tmask
+// 0x800, turns it into 9 "River"); land 7 (oil) without OIL available reads as 6, land 1 as 2; land 0 shows nothing.
+// Title: the land's localised rules name (Lands +0x108), 9+ "River" (0xe614). Help (verbosity >= 2): LANDS/LANDn, + "A"
+// for 5 / 8 while METAL is not available, or for 7 over the ocean.
+bool MapRenderer::landTip(simd_float2 g, hud::Tip& tip) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	if (!_game || me < 0) return false;
+	const sim::World& w = _game->world;
+	const int32_t x = int32_t(g.x), y = int32_t(g.y);
+	const int32_t tx = x / 0xc0, ty = y / 0xc0, wx = x / 0x300, wy = y / 0x300;
+	if (!w.in_t(tx, ty) || !w.in_w(wx, wy) || !sim::was_seen(*_game, x / 384, y / 384, me)) return false;
+	int land;
+	bool river = false;
+	if ((w.t(tx, ty) & 3) == 2) land = 5;
+	else if (w.w(wx, wy).flags & 0x40) land = 8;
+	else land = w.gather_land(wx, wy), river = (w.t(tx, ty) & 0x800) != 0;
+	if (land == 7 && sim::type_avail(*_game, me, sim::ptype::kOil, 1) == 0) land = 6;
+	if (land == 0) return false;
+	if (land == 1) land = 2;
+	else if (river) land = 9;
+	const ron::StringTables& loc = locStrings();
+	static const char* names[9] = {"Land", "Sandy", "Ocean", "Coast", "Forest", "Mountains", "Rocks", "Oil", "Cliffs"};
+	tip.title = "{" + (land < 9 ? loc.lookup_any(names[land]) : loc.translated_at_offset(0xe614)) + "}";
+	if (_hud.verbosity() >= 2) {
+		std::string key = "LAND" + std::to_string(land);
+		if ((land == 5 || land == 8) && sim::type_avail(*_game, me, sim::ptype::kMetal, 1) == 0) key += "A";
+		if (land == 7 && w.is_ocean(wx, wy)) key += "A";
+		_hud.help_key(key, tip, nullptr);
+	}
+	return true;
 }
 
 // Console::execute_at_cursor with buildings selected and an object under the cursor (find_target): an own active
