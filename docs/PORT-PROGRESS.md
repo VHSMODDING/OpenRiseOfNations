@@ -224,9 +224,10 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 - Alertes d'attaque : branche héros de la Conquête du monde (2683), hors périmètre tant que CtW n'est pas porté.
 - Groupes : BOARD_SHIP n'est jamais créé par le port (l'embarquement passe par TRANSPORT), donc
-  `Group::finish_insert` ne le réémet pas ; commerce maritime de `Group::action_trade` non porté.
-- Hors liste, encore en TODO dans `combat_damage.cpp` : éjection de garnison par lance-flammes / brûlots / avions,
-  Sunka Wakan, suppression coréenne « construire sous le feu », déclaration de guerre IA sur missile.
+  `Group::finish_insert` ne le réémet pas ; commerce maritime de `Group::action_trade` laissé de côté (l'original
+  plante dans do_trade pour une flotte, non constructible avec les règles livrées).
+- `Caravans::new_danger` (relance des routes commerciales menacées, @73e0c0) attend les routes des caravanes
+  (PathFinder::find_road, point 7).
 
 ## Reste à faire (par priorité)
 
@@ -1054,3 +1055,24 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     d'artillerie et réémission BUILD_AT / GATHER de finish_insert, isolées par bissection) : f3000 `e31f8501c732a106`
     rng `50a3c154` ; arm64 = x86_64 (europe, tut1) ; instantané europe f700 re-sauvegardé identique, auto-contrôle OK
     partout. Non vérifié à l'écran : la bibliothèque désactivée.
+- 2026-12-10 (suite) : commit `af61428` (animaux gaïa, menu, simplifications), puis les TODO de `do_damage` /
+  `take_damage` (combat-spec 5.3-5.5) :
+  - `attempt_launch` remis à sa place (@64a6b6, avant les dégâts, donc aussi sur un coup mortel).
+  - Lance-flammes (131) : garnison éjectée (tuée) d'un bâtiment sans avions ; s'il y avait des occupants, jusqu'à
+    x_size / 2 citoyens (50 ou greffe) sortent et brûlent (close 4) tant qu'il y a moins de cadavres que cela sur
+    des pièces au-delà de `kFirstBuild` ; sur une unité retranchée : fin du retranchement (+ Antipater / marines).
+  - Sunka Wakan (205) sur un bâtiment de collecte / amélioration nourriture, bois, métal : leftover +=
+    trunc256(lakota_cav_dmg_bonus x gather_rate x 16 x hp), unités entières dans le stock.
+  - Brûlots (334 / 335) et avions vident un dock (`BuildTypeData::is_dock` = vslot 0x108 = is(432) ; vtable
+    obtenue avec `DumpVtables`, qui lit maintenant aussi les symboles « vftable{for X} »).
+  - Collatéral : les objets d'un joueur au bonus coréen 16 sont épargnés si `korean_build_under_fire`.
+  - `take_damage` : `frame_attacked` seulement en solo et difficulté < 2 (l'IA facile évite alors le joueur attaqué
+    depuis moins de 7200 images) ; missile (pas nucléaire) chez une IA non ennemie sur son territoire → déclaration
+    de guerre ; alarme de ville IA quand un citoyen y est touché (même en dégâts silencieux) ; chantier IA inactif
+    (build_masks 0x2000) à moitié détruit abandonné (`build_disband`, sans aléa) ; figures explosées tournées vers
+    le point d'impact de l'obus (find_angle(ammo ex/ey - guy), @652b89).
+  - `BuildData::hits` : un bâtiment actif dont la file commence par DISBAND / DEPOPULATE voit ses PV réduits selon
+    l'avancement (float) ; `get_kill_value` ajoute `num_queued`.
+  - Vérifié : skirmish, cegeneral3, tut1 inchangés ; europe change à partir de f1000 à cause de la seule condition de
+    `frame_attacked` (isolée) : f3000 `b1febb37a6b06901` rng `8c82ce62` ; arm64 = x86_64 (europe, skirmish) ;
+    instantané europe f700 identique, auto-contrôle OK.

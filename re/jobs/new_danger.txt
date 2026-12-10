@@ -1,0 +1,3 @@
+re/decomp/caravans
+Caravans::new_danger.*
+Caravans::.*danger.*

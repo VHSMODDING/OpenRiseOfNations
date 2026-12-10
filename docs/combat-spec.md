@@ -2449,7 +2449,7 @@ if att.is(FLAMETHROWER 131):
 if !tgt.is_build: return
 if att.is(SUNKAWAKAN 205):  resource-gather building hit (good 0, 1 or 4): leader(att).leftover[g] +=
     trunc256(lakota_cav_dmg_bonus × gather_rate×16 × hp_int); whole units carried into bucket[g]   // XOR-encoded LeaderDataEncrypt
-if tgt.type is a garrison type (type vslot 0x108) and (att.type in {FIRERAFT 334, HEAVYFIRERAFT 335} or att.domain == AIR):
+if tgt.type is a dock (BuildType vslot 0x108 = BuildTypeData::is_dock = is(DOCK 432)) and (att.type in {FIRERAFT 334, HEAVYFIRERAFT 335} or att.domain == AIR):
     eject_contents(tgt, 1, −1, 0, 1)
 building collateral (§5.5)
 if tgt is a city (BuildType::is_city) and whom != att.who and !Build::check_capture(tgt, att.o, att.who)
