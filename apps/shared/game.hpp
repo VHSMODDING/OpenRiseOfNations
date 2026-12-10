@@ -333,6 +333,32 @@ public:
 	std::string endGameText();
 	int _egMode = 0, _egVictory = 0, _egDefeat = -1;
 	bool _egInstantV = false, _egInstantD = false, _egTeam = false;
+	// The game statistics screen (achieve.cpp): AchieveWin as _gameMenu 5; items 100..112 the tabs, 113 Close.
+	void openAchieve(int back);
+	std::vector<GmItem> achieveItems();
+	std::vector<int> achievePlayers();
+	std::vector<int> achieveData(int tab, int who);
+	std::vector<int> achieveAwards();
+	void drawAchieve();
+	void drawAchieveChart(const ron::XmlElement& cw, int px, int py);
+	void drawAchievePlayer(const ron::XmlElement& cw, int who, const ron::IfaceRect& r, int awards);
+	void drawAchieveGame(const ron::XmlElement& cw, int px, int py);
+	void drawAchieveGraph(const ron::XmlElement& gw, int px, int py);
+	void drawMiscPoints(const ron::XmlElement& w, int x0, int y0, int pw, int ph);
+	void recordAchieve();
+	int _achTab = 0, _achBack = 0;
+	uint32_t _achHidden = 0;  // AchieveGraphPane::display_who, inverted (bit per player)
+	// The player-speed counters (Achieve: hotkeys, clicks, ... ; synced in the original, local here).
+	struct SpeedStats {
+		int hotkeys = 0, clicks = 0, minimap_clicks = 0, mainmap_clicks = 0, frames_zoomed_in = 0, frames_zoomed_out = 0,
+		    groups_formed = 0, groups_activated = 0;
+	};
+	SpeedStats _playerSpeed;
+	// Achieve::capture_data: a sample every _achRate frames (score, military, territory, resources, tech), halved at
+	// 1000 samples. UI-side: read from the sim after each frame, never written back.
+	std::vector<int32_t> _achTimes;
+	std::array<std::array<std::vector<int32_t>, 5>, 8> _achHist;
+	int _achRate = 15, _achNext = 0;  // the sampling period and the frame of the next new sample
 	// The diplomacy window (diplo.cpp).
 	void openDiplo();
 	void testOpenDiplo() { _diploPending = true; }

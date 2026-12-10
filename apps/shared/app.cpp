@@ -313,7 +313,7 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 	if (const char* t = std::getenv("RON_POPUP_TEST")) r->testPopup(t);
 	if (const char* t = std::getenv("RON_CHAT_TEST")) r->testChat(t);
 	if (std::getenv("RON_PING_TEST")) r->testPingPath();  // snapshot check: a dragged ping path  // snapshot check: a sent line, a ping, the open box
-	if (const char* t = std::getenv("RON_GAME_MENU")) r->openGameMenu(std::atoi(t));  // 1 the game menu, 2 game over
+	if (const char* t = std::getenv("RON_GAME_MENU")) r->openGameMenu(std::atoi(t));  // 1 the game menu, 2 game over, 5 the statistics
 	if (o.play >= 0) r->setLocalPlayer(o.play);
 	for (const AppOptions::Select& s : o.selects) {
 		if (s.frame < 0) r->selectWho_objects_buildings(s.who, s.objs, s.builds);

@@ -7,7 +7,7 @@
 // straight away (Leader::action_declare checks and pays the cost).
 // The contact button opens the negotiation window (IFaceDiploNeg, DIPLOWIN/NEGOTIATE), drawn by drawDiploNeg.
 // Chat: drawDiploChat (the STRINGBOX, the EDITBOX, Chat / Chat Ally / Chat All) and the chat_state column.
-// TODO(spec): the nubs (misc_point).
+// The nubs: drawMiscPoints (GraphicWinXML::draw_points, achieve.cpp), on the main window and on the negotiation one.
 #include "game.hpp"
 
 #include "../shared/command_card.hpp"
@@ -125,6 +125,8 @@ void MapRenderer::drawDiplo() {
 			_ui.fill(0, 0, float(_uiW), float(_uiH), rg::argb(90, 0, 0, 0), rg::UiType::ColorBlend);
 			_ui.next_layer();
 			draw_frame(_ui, *np, W, H, x0, y0);
+			_ui.next_layer();
+			drawMiscPoints(*np, x0, y0, W, H);
 			drawDiploNeg(*np, x0, y0);
 			return;
 		}
@@ -169,6 +171,8 @@ void MapRenderer::drawDiplo() {
 			if (ron::iface_tag_is(t, "IFACETEX")) _ui.add(piece_of(w, t), float(x0 + c.get_int("x")), float(y0 + c.get_int("y")));
 		}
 	}
+	_ui.next_layer();
+	drawMiscPoints(w, x0, y0, W, H);
 	_ui.next_layer();
 	const ron::StringTables& loc = locStrings();
 	const int f14 = _ui.font(14, -1);
