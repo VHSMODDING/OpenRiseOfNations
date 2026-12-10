@@ -141,7 +141,7 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		// process_garrison @948760: whom < 0, ox < 0, or objects[whom][ox] valid -> Group::action_garrison.
 		if (group < 0) return;
 		const Object* t = (c.whom >= 0 && c.ox >= 0) ? g.object(c.whom, c.ox) : nullptr;
-		if (c.whom < 0 || c.ox < 0 || (t && t->alive())) group_action_garrison(g, g.groups.g[size_t(group)], c.ox, c.whom, QueuePos(c.queued));
+		if (c.whom < 0 || c.ox < 0 || (t && t->alive())) group_action_garrison(g, g.groups.g[size_t(group)], c.ox, c.whom, QueuePos(c.queued), 0);
 		return;
 	}
 	case Verb::LaunchPatrol:

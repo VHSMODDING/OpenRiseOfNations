@@ -1,0 +1,4 @@
+re/decomp/gaia/asm
+Animal::.*
+Herd::.*
+Herds::.*

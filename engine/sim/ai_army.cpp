@@ -8,6 +8,8 @@
 // GameDaemon_calc_danger / do_danger, re/decomp/bld2/GroupData_count, re/decomp/move/Unit_go_to.
 #include <algorithm>
 
+#include "sim/groups.hpp"
+#include "sim/guard.hpp"
 #include "sim/ai_internal.hpp"
 #include "sim/combat.hpp"
 #include "sim/orders.hpp"
@@ -320,15 +322,19 @@ void send_here(Game& g, Army& A, int32_t x, int32_t y, int32_t order) {  // Army
 	}
 }
 
-// Group::action_siege_attack_to @70d830: the siege members (or a supply wagon, else a hero, for computer owners) move
-// to the point; TODO(ai-spec 12.11.7): the rest should escort them with Group::action_guard (not ported: the guard
-// order is not simulated), approximated by an ATTACK_TO move of the whole group behind them.
+// Group::action_siege_attack_to @70d830: the siege members (or a supply wagon, else a hero, for computer owners) form a
+// sub-group (a local Group with this group's id and army) that moves to the point (ATTACK_TO); the members it moved take
+// its formation slots back into this group (offsets, positions, angles, Unit::replace_form_id), and the whole group
+// then guards the chosen leader L (Group::action_guard, siege offsets on): the rest escorts the siege train.
 void siege_attack_to(Game& g, int32_t id, int32_t x, int32_t y, uint32_t angle) {
 	Group& gr = GR(g, id);
-	if (gr.buildings || gr.num < 1) return;
+	if (gr.buildings) return;
+	group_drop_ignoring(g, gr);
+	if (gr.num < 1) return;
 	const int32_t who = gr.who;
 	Group S;
 	group_clear(S, -1);
+	S.id = gr.id;
 	S.army = gr.army;
 	for (int32_t i = 0; i < gr.num; i++) {
 		const Unit* u = g.unit(who, gr.list[size_t(i)]);
@@ -377,25 +383,28 @@ void siege_attack_to(Game& g, int32_t id, int32_t x, int32_t y, uint32_t angle) 
 		move_group_to(g, id, x, y, kQueueNew, true, angle, kAttackTo);
 		return;
 	}
-	const int32_t sid = groups_push_group(g, who, S, 1);
-	if (sid < 0) return;
-	group_action_move_to(g, GR(g, sid), x, y, kQueueNew, true, angle, kAttackTo, 1, -1, -1, 0);
-	// (escort: see the TODO above)
-	Group R;
-	group_clear(R, -1);
-	for (int32_t i = 0; i < GR(g, id).num; i++) {
-		const int32_t o = GR(g, id).list[size_t(i)];
-		if (!group_member(g, GR(g, sid), o, who)) group_add(g, R, o, who, 0, 0);
+	group_action_move_to(g, S, x, y, kQueueNew, true, angle, kAttackTo, 1, -1, -1, 0);
+	Group& G = GR(g, id);
+	for (int32_t i = 0; i < G.num; i++) {
+		const int32_t o = G.list[size_t(i)];
+		Unit* u = g.unit(who, o);
+		if (!u || !u->alive() || !u->on_map()) continue;
+		int32_t k = -1;
+		for (int32_t j = 0; j < S.num; j++)
+			if (S.list[size_t(j)] == o) {
+				k = j;
+				break;
+			}
+		if (k < 0) continue;
+		G.off_x[size_t(i)] = S.off_x[size_t(k)];
+		G.off_y[size_t(i)] = S.off_y[size_t(k)];
+		G.curr_x[size_t(i)] = S.curr_x[size_t(k)];
+		G.curr_y[size_t(i)] = S.curr_y[size_t(k)];
+		G.angles[size_t(i)] = S.angles[size_t(k)];
+		for (Order& ord : u->orders)  // Unit::replace_form_id @5fd420: the group orders' slot
+			if (order_is_group(ord.type)) ord.form_id = i;
 	}
-	if (R.num > 0) {
-		const int32_t rid = groups_push_group(g, who, R, 1);
-		if (rid >= 0) {
-			int32_t px = x, py = y;
-			project(x, y, angle + 0x80000000u, 384, &px, &py);
-			group_action_move_to(g, GR(g, rid), px, py, kQueueNew, true, angle, kAttackTo, 1, -1, -1, 0);
-		}
-	}
-	for (int32_t i = 0; i < GR(g, sid).num; i++) set_group_chain(g, who, GR(g, sid).list[size_t(i)], id);
+	group_action_guard(g, G, L, who, kQueueNew, 1);
 }
 
 int32_t find_aggressive_army(const Game& g, int32_t who) {
@@ -1413,14 +1422,15 @@ void army_process(Game& g, Army& A, int32_t force) {
 
 // Army::stop @6f9180: every listed group (with members) gets Group vslot 0x14 (action_begin); a unit group also resets
 // its form (+0x10 = -1) and each live member on the map that is not a plane (helicopters included) loses its orders: MULTIMOVE and
-// AUTO_EXPLORE cleared, queue_time 0, close_orders, clear_partial_path, update_action. (ScenarioData::ignore_orders:
-// TODO(scripts); transports' is_entering_or_exiting: never, transports are not simulated.)
+// AUTO_EXPLORE cleared, queue_time 0, close_orders, clear_partial_path, update_action, after the ScenarioData::ignore_orders
+// prelude. (Transports' is_entering_or_exiting: never, transports are not simulated.)
 void army_stop(Game& g, Army& A) {
 	for (int32_t i = 0; i < A.num_groups; i++) {
 		const int32_t id = A.list[size_t(i)];
 		if (id < 0) continue;
 		Group& gr = GR(g, id);
 		if (gr.num == 0) continue;
+		group_drop_ignoring(g, gr);
 		gr.disband = 0;  // action_begin
 		if (gr.buildings) continue;
 		gr.form = -1;  // (Group +0x10)

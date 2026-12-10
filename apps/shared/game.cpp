@@ -224,8 +224,8 @@ static bool debug_skip(const char* pass) {
 	return !skip.empty() && skip.find(std::string(",") + pass + ",") != std::string::npos;
 }
 // IFaceMiniLibrary::update_visibility @008145a0 for the console player. Epoch lines: military 572, civic 565,
-// commerce 558, science 551 (+ LeaderDataEncrypt.epoch[cat]); finals 579..582. TODO(spec): GameInfo.flags bit 31 (the
-// alternate final-tech mapping) is taken as clear.
+// commerce 558, science 551 (+ LeaderDataEncrypt.epoch[cat]); finals 579..582. GameInfo.flags bit 31 (End Age "Early
+// Info Age") stops each line at its last epoch tech (578, 571, 564, 557) and keeps the epoch view after Missile Shield.
 static hud::MiniLib hud_mini_library(const ron::sim::Game* g, int who) {
 	namespace sim = ron::sim;
 	hud::MiniLib m;
@@ -248,7 +248,9 @@ static hud::MiniLib hud_mini_library(const ron::sim::Game* g, int who) {
 	if (lib < 0) {
 		// No library: what the player has reached, all disabled.
 		age = clamp_age();
-		for (int c = 0; c < 4; c++) cat[c] = std::min(kBase[c] + L.epoch[size_t(c)], kFinal[c]);
+		const bool early = (g->info.flags & 0x80000000u) != 0;
+		for (int c = 0; c < 4; c++) cat[c] = kBase[c] + L.epoch[size_t(c)] > kBase[c] + 6 ? (early ? kBase[c] + 6 : kFinal[c])
+		                                                                                     : kBase[c] + L.epoch[size_t(c)];
 	} else {
 		for (int t = 544; t < 551; t++) {
 			if (sim::type_avail(*g, who, t, 1) && !sim::has_tech(*g, who, t)) {
@@ -257,7 +259,7 @@ static hud::MiniLib hud_mini_library(const ron::sim::Game* g, int who) {
 			}
 		}
 		if (age < 0) age = clamp_age();
-		if (!sim::has_preq(*g, who, 579)) {
+		if (!sim::has_preq(*g, who, 579) || (g->info.flags & 0x80000000u)) {
 			for (int c = 0; c < 4; c++) cat[c] = -1;
 			for (int t = 551; t < 579; t++) {
 				if (!sim::type_avail(*g, who, t, 1) || sim::has_tech(*g, who, t)) continue;
@@ -3742,21 +3744,35 @@ hud::State MapRenderer::makeHudState() {
 		// affordable, {*2...} when not, ", " between goods, in " (Cost: ...)").
 		if (!_game || o.object < 0 || o.object >= ron::sim::kNumTypes) return;
 		if (o.option == hud::kOptBuy || o.option == hud::kOptSell) {
-			// Options::describe @724460, BUY / SELL: translated string 2719 / 2722 ("Click to {Buy $NUMBER0 $GOODTYPE0}
-			// for $NUMBER1 #ICON3", verbosity 2) with 100 and the price when the player can trade, else 2715 / 2717
-			// ("{Buy $NUMBER0 $GOODTYPE0}") with 100. TODO(ui): Shift (500, 2714 / 2716) and Alt (2710 / 2712).
+			// Options::describe @724460, BUY / SELL (@724af4), by the help verbosity v (prefs +0x14, message_detail):
+			//   Alt: "{Buy all $GOODTYPE0}"-like lines 0xd3b8 (v >= 2) / 0xd3cc, sell 0xd3e0 / 0xd3f4;
+			//   Shift (500), or no market access (100): 0xd408 / 0xd41c, sell 0xd430 / 0xd444, with the lot size;
+			//   else 100 at the current price: 0xd458 (v >= 3) / 0xd46c (v >= 2) / 0xd480, sell 0xd494 / 0xd4a8 / 0xd4bc.
 			const ron::StringTables* loc = &locStrings();
 			const int me = localPlayer();
 			const bool buy = o.option == hud::kOptBuy;
+			const int v = opt::get("message_detail");
+			const bool alt = (_keys[0x12] & 0x80) != 0, shift = (_keys[0x10] & 0x80) != 0;
 			const bool trade = ron::sim::can_buy_sell(*_game, me);
-			std::string t = loc->translated_at_offset(trade ? (buy ? 0xd46c : 0xd4a8) : (buy ? 0xd41c : 0xd444));
+			std::string t;
+			int32_t lot = 100;
+			bool price = false;
+			if (alt) t = loc->translated_at_offset(buy ? (v >= 2 ? 0xd3b8 : 0xd3cc) : (v >= 2 ? 0xd3e0 : 0xd3f4));
+			else if (shift || !trade) {
+				if (shift) lot = 500;
+				t = loc->translated_at_offset(buy ? (v >= 2 ? 0xd408 : 0xd41c) : (v >= 2 ? 0xd430 : 0xd444));
+			} else {
+				price = true;
+				t = loc->translated_at_offset(buy ? (v >= 3 ? 0xd458 : v >= 2 ? 0xd46c : 0xd480)
+				                                  : (v >= 3 ? 0xd494 : v >= 2 ? 0xd4a8 : 0xd4bc));
+			}
 			int32_t pb = 0, ps = 0;
-			if (trade) ron::sim::calc_market_prices(*_game, me, o.object, &pb, &ps);
-			auto subst = [&](const std::string& key, const std::string& v) {
+			if (price) ron::sim::calc_market_prices(*_game, me, o.object, &pb, &ps);
+			auto subst = [&](const std::string& key, const std::string& val) {
 				const size_t i = t.find(key);
-				if (i != std::string::npos) t.replace(i, key.size(), v);
+				if (i != std::string::npos) t.replace(i, key.size(), val);
 			};
-			subst("$NUMBER0", "100");
+			subst("$NUMBER0", std::to_string(lot));
 			subst("$NUMBER1", std::to_string(buy ? pb : ps));
 			subst("$GOODTYPE0", ron::sim::to_utf8(_game->type(o.object).display_name));
 			tip.title = t;

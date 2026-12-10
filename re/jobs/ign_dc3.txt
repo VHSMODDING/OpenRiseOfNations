@@ -1,0 +1,4 @@
+re/decomp/ignore
+WallData::is_sea_trade$
+WallData::is_trade$
+UnitTypeData::is_caravan$

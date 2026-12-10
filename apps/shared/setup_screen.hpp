@@ -74,8 +74,9 @@ inline std::vector<SetupRow> build(const ron::Scenario& sc, const std::string& m
 	    sc.rush_rules);
 	opt("Start Age:", {"Ancient", "Classical", "Medieval", "Gunpowder", "Enlightenment", "Industrial", "Modern", "Information"},
 	    sc.start_tech);
+	// The combo shows GameInfo.ending_technology - 1 (SetupWin::setup_combos); "Early Info" is the last entry.
 	opt("End Age:", {"Classical", "Medieval", "Gunpowder", "Enlightenment", "Industrial", "Modern", "Information", "Early Info"},
-	    sc.has_settings ? sc.end_tech : 7);
+	    (sc.has_settings ? sc.end_tech : 7) - 1 + (sc.early_info ? 1 : 0));
 	opt("Elimination:", {"Conquest", "Capital", "Sudden Death Capital", "Sudden Death"}, sc.elimination);
 	opt("Victory:", {"Standard", "Sudden Death", "Conquest", "Score", "Time Limit", "Musical Chairs", "Wonder", "Territory", "Economic",
 	                 "Tech Race", "Scenario Victory"},
@@ -146,7 +147,7 @@ inline std::vector<SetupRow> build_random(const ron::GameFiles& files, const std
 	std::vector<SetupRow> std_rows;
 	{
 		std::vector<int32_t> none;
-		defaults.has_settings = true, defaults.end_tech = 6, defaults.elimination = 1, defaults.wonderwin = 5, defaults.popwin = 8;
+		defaults.has_settings = true, defaults.end_tech = 7, defaults.elimination = 1, defaults.wonderwin = 5, defaults.popwin = 8;
 		std_rows = build(defaults, "", tribes, 1, difficulty, none);
 	}
 	for (const SetupRow& r : std_rows)

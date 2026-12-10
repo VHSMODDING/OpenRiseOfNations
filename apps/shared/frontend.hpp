@@ -263,6 +263,7 @@ public:
 	rg::TexRef _creditPic;
 private:
 	int _setupReturn = 2;  // the list screen to return to
+	bool _setupToPage = false;  // opened by Quick Battle: Back returns to the Solo page (SetupWin)
 	// animation / time
 	int _anim;
 	double _animT, _timeMs, _lastFrame;

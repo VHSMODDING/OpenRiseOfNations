@@ -124,6 +124,7 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 		for (const auto& [who, o] : *c.selected) {
 			const sim::Unit* u = g.unit(who, o);
 			if (!u || !u->alive() || sim::unit_is_plane(*u)) continue;
+			if (sim::object_ignores_orders(g, o, who)) continue;  // make_options: none for a unit_ignore_orders object
 			ground = true;
 			{
 				const int32_t lvl = sim::leader_transport_level(g.leaders[size_t(who)]);
@@ -228,7 +229,7 @@ inline std::vector<hud::Option> build_options(const Ctx& c) {
 	if (!c.selected_builds->empty()) {
 		const auto [who, o] = c.selected_builds->front();
 		const sim::Build* b = g.build(who, o);
-		if (!b) return out;
+		if (!b || sim::object_ignores_orders(g, o, who)) return out;  // BuildOut::make_options @629ed0
 		const bool own = who == me;
 		for (int32_t t = 50; t < 629; t++) {
 			if (!g.type(t).loaded) continue;

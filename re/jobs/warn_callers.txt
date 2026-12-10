@@ -1,0 +1,3 @@
+re/decomp/warnres/callers.txt
+1
+LeaderOut::warn_resources$

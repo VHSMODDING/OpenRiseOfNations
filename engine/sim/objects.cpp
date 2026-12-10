@@ -3,6 +3,7 @@
 // remove_from_world, Objects::process_all / inc_time, Unit::process).
 #include <algorithm>
 
+#include "sim/animals.hpp"
 #include "sim/attrition.hpp"
 #include "sim/combat.hpp"
 #include "sim/combat_internal.hpp"
@@ -614,13 +615,14 @@ void spawn_birds(Game& g) {
 	const ObjectList& L = g.objects[kGaiaWho];
 	for (int32_t o = 0; o < L.unit_mark; o++) {
 		const Unit* u = g.unit(kGaiaWho, o);
-		if (u && u->alive() && u->type == kBird) have++;  // TODO: is_animal() && ptype.type == BIRD exactly
+		if (u && u->alive() && is_animal(*u) && u->type == kBird) have++;
 	}
 	for (int32_t k = 0; k < target - have; k++) {
 		const int32_t tx = g.rnd(w.xs), ty = g.rnd(w.ys);
 		if (w.w(tx, ty).flags & 0x20) {
-			const int32_t o = init_unit(g, kGaiaWho, kBird, tx * 768 + 384, ty * 768 + 384, -1, -1, -1);
-			(void)o;  // TODO(frame-spec 6): add_air_patrol_order(x, y, -1, -1, 0) — air units are not simulated yet
+			const int32_t x = tx * 768 + 384, y = ty * 768 + 384;
+			const int32_t o = init_unit(g, kGaiaWho, kBird, x, y, -1, -1, -1);
+			if (o >= 0) add_air_patrol_order(g, *g.unit(kGaiaWho, o), x, y, kQueueNew, -1, -1, false);
 		}
 	}
 }
@@ -635,7 +637,10 @@ void objects_process_all(Game& g) {
 		for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {  // the mark is re-read every iteration
 			Unit* u = g.unit(who, o);
 			if (!u) continue;
-			if (u->alive()) unit_process(g, *u);  // TODO: Animal::process for gaia animals
+			if (u->alive()) {
+				if (is_animal(*u)) animal_process(g, *u);  // vtable +0x9c: Animal::process
+				else unit_process(g, *u);
+			}
 			else if (u->hold_frames) u->hold_frames--;
 		}
 	}
@@ -661,7 +666,7 @@ void objects_process_all(Game& g) {
 	// 3. gaia birds and herds
 	if (g.frame % 32 == 0) {
 		spawn_birds(g);
-		// TODO(frame-spec 6): every 64 frames Herd::process(herds[(frame / 64) % max(5, herds.length)]).
+		herds_process(g);  // every 64 frames
 	}
 }
 

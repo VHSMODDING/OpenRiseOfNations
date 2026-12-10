@@ -1,0 +1,6 @@
+re/decomp/ignore
+Army::stop$
+UnitOut::make_options$
+BuildOut::make_options$
+Group::action_air_patrol$
+Group::action_recall$

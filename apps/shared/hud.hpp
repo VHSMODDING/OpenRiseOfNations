@@ -268,6 +268,7 @@ private:
 	void draw_stat_entries(ron::backend::UiRenderer& ui, const State& s);
 	void draw_mini_library(ron::backend::UiRenderer& ui, const State& s);
 	void draw_library(ron::backend::UiRenderer& ui, const State& s);
+	void draw_disabled_message(ron::backend::UiRenderer& ui, const std::string& msg, const ron::IfaceRect& r);
 	void draw_final_techs(ron::backend::UiRenderer& ui, const State& s);
 	// The library cell id under (x, y) (UI pixels, Library::cell ids), -1 none; and a cell's screen rect.
 	int library_cell_at(int x, int y, const State& s) const;

@@ -1,0 +1,2 @@
+re/decomp/gaia/asm
+Objects::process_all

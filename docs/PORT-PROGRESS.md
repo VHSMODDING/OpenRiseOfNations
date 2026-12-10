@@ -46,6 +46,11 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Pas encore testé sur un vrai PC Windows.
 
 ### Menus
+- Pages du menu principal identiques à topmenu.xml (bloc EE) depuis le 2026-12-10 : mêmes boutons, mêmes titres, rien
+  de grisé, logo EE du jeu (le logo du projet seulement avec `RON_PROJECT_LOGO=1`). Les fonctions absentes (CtW,
+  éditeurs, test de niveau, parties enregistrées, QuickMatch, classements) répondent par un message ; « Navigateur de
+  parties » ouvre le salon LAN. « Bataille rapide » ouvre directement la configuration (carte aléatoire), comme
+  SetupWin ; les cartes Custom sont dans « Charger un scénario ». La barre « Dossier du jeu » reste.
 - Écran de configuration de partie comme l'original (Joueur / Nation / Couleur / Difficulté / Équipe + options) en solo
   et en LAN, Mac Metal et SDL (`apps/shared/setup_screen.hpp`).
 - Gestionnaire de mods (cases à cocher du jeu, contrôle de compatibilité, choix du dossier Workshop).
@@ -60,6 +65,10 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   que la surface de l'eau couvre aussi le plateau peu profond.
 
 ### Simulation
+- Animaux gaïa (`sim/animals.*`, 2026-12-10) : troupeaux des ressources (Herds::init_herd, Herd::create_units,
+  dérive Herd::process), Animal::process / work / do_idle (pâture, retour vers le troupeau, animaux de ferme), oiseaux
+  (patrouille + Animal::think_bird), volées `Objects::add_flock`, visibilité AnimalData::is_seen. Joueurs 8 et 9
+  valides comme dans Game::init_rules_and_teams.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
 - Transports : les unités terrestres embarquent, traversent l'eau et débarquent (propagation du flag de chemin 4 à
@@ -212,25 +221,12 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   (slots +0x4c / +0x178, sans effet : aucune branche IA ne le lance).
 
 ## Simplifications connues (TODO)
-- Garnisons : avions des aérodromes / porte-avions (ordres de mitraillage, can_carry), insertion QUEUE_FIRST
-  d'action_garrison, emballage du siège avant d'entrer, comptes de l'université à la sortie des érudits. (Faits le
-  2026-12-04 : branche capture, bâtiments détruits / capturés, kill_contents, compteurs +0xa28.., ville et autre
-  bâtiment de la ville dans do_garrison ; la fin de transport était déjà dans transport_unload.)
-- Alertes d'attaque : branche héros CtW (2683) et `Armies::emergency` (local_30) de `do_damage` absentes (l'alerte IA
-  de ville sur coup reçu par un bâtiment de collecte ou la ville est faite, 2026-12-04) ; éclaireur
-  = type 69 (pas le type de remplacement de la civilisation).
-- Alarme : faite le 2026-12-04 (reste le prélude ScenarioData::ignore_orders, commun aux actions de groupe).
-- Emballage : marchands faits le 2026-12-04 ; reste l'IA qui ne repositionne pas son artillerie avant de déballer.
-- Infobulles : seulement sur la carte de commandes (pas sur les objets de la carte, les panneaux, la minicarte) ; pas
-  de raccourcis clavier ni de texte help.xml ; verbosité fixe (2).
-- Marché : infobulles d'achat / vente sans les variantes Maj (500) et Alt (tout).
-- Alerte de ressources (`warn_resources`) : faite le 2026-12-04 (flash, message, conseils, son) ; appelée depuis
-  construire, former / rechercher et la déclaration de guerre, pas encore depuis les sorts.
-- Volet infrastructure : le test « à l'intérieur » (vslot 0x60 du type) est pris comme université / puits de pétrole, et
-  le test ptype +0x218 des caravanes n'est pas modélisé.
-- Bibliothèque : les pièces `misc` de la carte (séparateurs) que `IFaceLibrary::on_redraw` dessine aussi sont omises
-  (ordre de profondeur non résolu) ; GameInfo.flags bit 31 (autres techs finales) pris à 0.
-- Interface : messages de jeu hors scripts ; minicarte : couleurs de relation (pref 0x100) et filtre d'alpha par onglet absents.
+Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
+- Alertes d'attaque : branche héros de la Conquête du monde (2683), hors périmètre tant que CtW n'est pas porté.
+- Groupes : BOARD_SHIP n'est jamais créé par le port (l'embarquement passe par TRANSPORT), donc
+  `Group::finish_insert` ne le réémet pas ; commerce maritime de `Group::action_trade` non porté.
+- Hors liste, encore en TODO dans `combat_damage.cpp` : éjection de garnison par lance-flammes / brûlots / avions,
+  Sunka Wakan, suppression coréenne « construire sous le feu », déclaration de guerre IA sur missile.
 
 ## Reste à faire (par priorité)
 
@@ -287,10 +283,11 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
-   Raser, Immortels…). Restent : routes des caravanes (PathFinder::find_road), terraformation au placement, troupeaux
-   gaïa (`Objects::add_flock`), victoire course aux techs, CTW, règles CBP.
-8. **Simplifications à reprendre** : garnisons (sortie et retour au travail faits le 2026-12-03, bâtiments détruits /
-   capturés, ville et autre bâtiment de la ville le 2026-12-04 ; restent les avions et les détails de la liste) ; alarme faite le 2026-12-04 ; voir « Simplifications connues ».
+   Raser, Immortels…) ; animaux gaïa le 2026-12-10. Restent : routes des caravanes (PathFinder::find_road),
+   terraformation au placement, victoire course aux techs, CTW, règles CBP.
+8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
+   ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
+   bibliothèque, fin d'âge « Information précoce ») ; reliquat dans « Simplifications connues ».
 
 ## Outils de test
 - Jeu sur ce Mac : `/Users/yohanmbp/Library/Application Support/Steam/steamapps/common/Rise of Nations`
@@ -1005,3 +1002,55 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   affiche aussi PV, armure, attaque et portée.
 - Vérifié : citoyens à 65 PV (Minuteman), espion 15, « Aux armes » sur europe → 2 Minutemen ; europe, cegeneral3,
   tut1 3000 images avec IA : auto-contrôle OK, arm64 = x86_64 ; instantané à f1000 re-sauvegardé identique.
+
+### 2026-12-10 — Animaux gaïa et menu principal
+- Nouveau `engine/sim/animals.cpp` (`re/decomp/herd`, `re/decomp/flock`, `re/decomp/gaia`) : un troupeau par ressource
+  troupeau au chargement (poisson 3, baleine 1, chevaux / moutons / bisons / ours / paons 4, joueur 8), créé après
+  `compute_all_territory` comme Setup::build_game ; Herds::process toutes les 64 images ; Animal::process remplace
+  Unit::process pour les types 402..413 (pas de minuteries ni d'attrition) ; Animal::work marque la ressource vue
+  (test du leader de l'animal à chaque passe, comme l'original) ; Animal::do_idle (30 % en fin d'animation : pâture de
+  1 à 4 ucoords ou retour au tiers du chemin vers la destination du troupeau) ; think_farm_animal (près du premier
+  fermier du parc, toutes les 128 images) ; think_bird appelé par do_air_patrol (le point de patrouille erre dans la
+  région, saut aléatoire vers une autre case de la région) ; oiseaux avec leur ordre de patrouille ; `add_flock`
+  (limite de 225 images par leader, Leader +0x7b8 = `flock_frame`) branché dans take_damage et do_group_move ;
+  AnimalData::is_seen dans `object_is_seen`. Les joueurs 8 et 9 sont VALID | ACTIVE | HUMAN, tribu 0 (l'original le
+  fait dans Game::init_rules_and_teams, `OR [leader],7`). Troupeaux dans l'instantané et l'empreinte de ron-sim ;
+  `--stats` liste aussi les joueurs 8 et 9 et le nombre de troupeaux.
+- Vérifié : skirmish 38 troupeaux (4 bisons, 4 ours, 90 poissons…), europe 76, caribbean 38 ; les animaux pâturent
+  (ordres MOVE_TO suivis) ; europe, skirmish, cegeneral3, tut1 3000 images avec IA : arm64 = x86_64 ; instantané
+  skirmish à f1000 re-sauvegardé identique, auto-contrôle OK. (Champs +0x44 / +0x48 de think_bird faits
+  plus tard le même jour.)
+- Menu (`apps/shared/frontend.cpp`) : pages TopMenu telles que topmenu.xml (plus de bouton LAN ajouté, plus de « Mods »,
+  plus de grisé), logo EE du jeu par défaut, message pour les fonctions absentes, Navigateur de parties → salon LAN,
+  Bataille rapide → configuration directe ; cartes Custom ajoutées à « Charger un scénario ». La barre « Dossier du
+  jeu » est conservée (demande de l'utilisateur). Reste : l'écran de configuration lui-même n'est pas encore la mise
+  en page de setupwin.xml (SetupWin décompilé dans `re/decomp/setupwin`).
+- 2026-12-10 : simplifications soldées.
+  - Prélude `ScenarioData::ignore_orders` (`group_drop_ignoring`, `object_ignores_orders`) dans toutes les actions de
+    groupe (halt, move_near, attaque, collecte, construction, garde / suivi / attaque au sol, patrouille, sorts,
+    garnison, transport, file, aviation dont scramble, armées IA) ; `action_begin` (`disband = 0`) ajouté où il
+    manquait ; `Object::close` retire l'objet de la liste ; carte de commandes vide pour ces objets.
+  - `Group::finish_insert` réémet aussi BUILD_AT / REPAIR (swarm_around), GATHER, CAST_SPELL, TRADE_ROUTE, GARRISON.
+  - Garnisons : `Group::action_garrison` @700490 fidèle (insertion QUEUE_FIRST, may_use / assimilés, aérodrome à
+    limite 0, domaine 2 seulement avec 0x20, find_garrison_build, ouvriers en QUEUE_FIRST, emballeurs en cours) ;
+    `add_garrison_order` QUEUE_NEW / explicite ; hélicoptère vers un aérodrome (can_carry_plane sinon 0x12034,
+    ordre de mitraillage) dans `do_garrison` ; `Unit::action_come_out` (ordres vidés, érudit quittant son
+    université : recalcul + rotation cur_time / cur_anim) ; `unit_come_out` : fin d'alarme de ville vide, test de
+    ralliement intermédiaire (collecte / garnison), ordre de garnison au point final ; `build_train` : érudits,
+    collecte intérieure, mort si sortie impossible au-delà de la limite. Alarme de ville via `group_action_garrison`.
+  - `Group::action_trade` @701cc0 fidèle (village actif, caravanes 0x3b / 0x13e, terrestres seulement).
+  - `do_damage` : `Armies::emergency` pour un propriétaire IA (avertissements 2686 / 2684) ; éclaireur = 0x45 ou sa
+    greffe de civilisation. `Group::action_siege_attack_to` @70d830 fidèle (groupe d'artillerie local en
+    formation, offsets recopiés, `replace_form_id`, le reste garde le chef).
+  - Interface : infobulle du marché Maj (500 / 100) et Alt, prix selon `message_detail` ; volet infrastructure
+    d'après draw_infra_area (caravanes domaine 0, conteneur extérieur, université / plate-forme pétrolière) ;
+    bibliothèque désactivée = branche disabled d'`IFaceLibrary::on_redraw` (pièces misc / blank_button à +3, +3,
+    message centré : ce n'était pas un problème d'ordre de profondeur) ; mini-bibliothèque et bit 31.
+  - Fin d'âge « Information précoce » : `GameInfo.flags` bit 31 (`Scenario::early_info`, SetupWin::setup_game : index
+    7 → 6 + bit 31) ; corrigé au passage un décalage d'un : « Information » finissait à l'âge moderne
+    (ending_technology = index + 1).
+  - think_bird : `oxx` / `whose` (AirOrder +0x44 / +0x48) remis à -1.
+  - Vérifié : skirmish, cegeneral3, tut1 identiques à la référence (3000 images) ; europe change dès f500 (escorte
+    d'artillerie et réémission BUILD_AT / GATHER de finish_insert, isolées par bissection) : f3000 `e31f8501c732a106`
+    rng `50a3c154` ; arm64 = x86_64 (europe, tut1) ; instantané europe f700 re-sauvegardé identique, auto-contrôle OK
+    partout. Non vérifié à l'écran : la bibliothèque désactivée.

@@ -373,6 +373,15 @@ struct GoodObj {
 	bool alive() const { return (flags & objflag::kValid) != 0; }
 };
 
+// Herd (0x24, herds.obj; sim/animals.cpp): the wild animals of a herd good. x / y the starting wcoord (+0x0 / +0x4),
+// dest_x / dest_y the wcoord the herd drifts to (+0x8 / +0xc), type the animal (+0x10), good its good index (+0x14),
+// index its own slot (+0x18), flags bit 0 = valid (+0x1a).
+struct HerdRec {
+	int32_t x = 0, y = 0, dest_x = 0, dest_y = 0, type = -1, good = -1;
+	int16_t index = 0;
+	uint8_t flags = 0;
+};
+
 // ---------------------------------------------------------------- combat objects
 
 // Ammo (AmmoData, 0x6c; combat-spec 4.1): one projectile in flight, or an arrow stuck in the ground (flags == 1).

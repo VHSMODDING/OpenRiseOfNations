@@ -7,9 +7,8 @@
 // is ported, though no call reaches it outside the editor: every kill call ejects everyone, which a building defers.
 // The transport tail of eject_contents (barge unloading: damage, caravan, orders / path or group hand-over) is
 // transport.cpp's transport_unload; its unload sound is presentation (not played).
-// Simplified for now (TODO): aircraft at airbases / carriers (strafe orders, can_carry); the QUEUE_FIRST insert of
-// action_garrison (treated as QUEUE_NEW); packing siege units before they enter; scholars' university bookkeeping in
-// action_come_out; scenario objects that ignore orders.
+// Not modelled: UnitData::is_entering_or_exiting (transport boarding orders, which the port does not create) and the
+// presentation of do_garrison (Options::rebuild, the names in the 0x12070 line).
 #include "sim/garrison.hpp"
 
 #include <algorithm>
@@ -44,6 +43,21 @@ bool bt_is(const Game& g, int32_t bt, int32_t t) { return bt >= 0 && type_is(g.t
 // Mutual allies (or the same leader): the owner may garrison the building.
 bool may_use(const Game& g, int32_t who, int32_t whom) {
 	return who == whom || (g.leaders[size_t(who)].diplos(whom) == 2 && g.leaders[size_t(whom)].diplos(who) == 2);
+}
+
+// ObjectData::get_inside @651a80: the outermost container (o, *who) of a carried unit, -1 when on the map.
+int32_t outer_container(const Game& g, const Unit& u, int32_t* who) {
+	*who = -1;
+	if (u.inside_up < 0) return -1;
+	int32_t w = u.inside_up_who, o = u.inside_up;
+	for (const Object* c = g.object(w, o); c && c->is_unit;) {
+		const Unit& cu = static_cast<const Unit&>(*c);
+		if (cu.inside_up < 0) break;
+		w = cu.inside_up_who, o = cu.inside_up;
+		c = g.object(w, o);
+	}
+	*who = w;
+	return o;
 }
 
 Unit& captain_of(Game& g, Unit& u) {
@@ -103,10 +117,12 @@ bool garrison_has_room(const Game& g, const Build& b, const Unit& u) {
 	return object_num_inside(g, b, false) + size <= limit;
 }
 
-void add_garrison_order(Game& g, Unit& u, int32_t ox, int32_t whom, bool find, QueuePos q) {
+void add_garrison_order(Game& g, Unit& u, int32_t ox, int32_t whom, bool find, QueuePos q, bool expl) {
 	if (q == kQueueNew) {
 		u.unit_masks &= ~umask::kMultimove;
+		u.queue_time = 0;
 		close_orders(g, u, false);
+		clear_partial_path(u);
 		update_action(g, u);
 	}
 	Order o;
@@ -116,12 +132,30 @@ void add_garrison_order(Game& g, Unit& u, int32_t ox, int32_t whom, bool find, Q
 	const Object* t = ox >= 0 && whom >= 0 ? g.object(whom, ox) : nullptr;
 	o.uid = t ? t->uid : 0xffff;
 	o.goto_build = find ? 1 : 0;  // the "find another building" flag (+0x14)
+	if (expl) o.flags |= orderflag::kExplicit;
 	add_order(g, u, o, q == kQueueFirst ? kQueueFirst : kQueueLast);
 	update_action(g, u);
 }
 
-void group_action_garrison(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q) {
+// The garrison limit test of Group::action_garrison / do_garrison: get_garrison_limit, and an airbase (limit 0)
+// still takes the group (its helicopters land there through do_garrison's air branch).
+static bool takes_garrison(const Game& g, const Build& b) {
+	return get_garrison_limit(g, b.type, b.who) != 0 || type_is(*b.ptype, ptype::kAirbase, false);
+}
+
+void group_action_garrison(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q, int32_t find) {
+	group_drop_ignoring(g, gr);
+	gr.disband = 0;  // action_begin
+	if (q == kQueueFirst) {
+		// The insert pattern: the explicit orders are saved, the group halts, garrisons (QUEUE_NEW) and re-issues them.
+		std::vector<Order> saved = group_set_up_insert(g, gr);
+		group_action_halt(g, gr, 0);
+		group_action_garrison(g, gr, ox, whom, kQueueNew, 0);
+		group_finish_insert(g, gr, saved);
+		return;
+	}
 	const int32_t who = gr.who;
+	gr.form = -1;
 	if (whom < 0 || whom >= kNumLeaders) return;
 	if (!may_use(g, who, whom)) {
 		game_message(g, who, 0x84e4, kMsgFeedback, "INVALID_ORDER");  // "Can't garrison in enemy buildings!"
@@ -129,21 +163,53 @@ void group_action_garrison(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePo
 	}
 	Build* b = g.build(whom, ox);
 	if (!b || !b->alive()) return;
-	if (get_garrison_limit(g, b->type, b->who) == 0) return;  // TODO(aircraft): airbases (type is 0x... check)
+	if (!takes_garrison(g, *b)) return;
 	if (is_unassimilated(g, *b)) {
 		game_message(g, who, 0x84f8, kMsgFeedback, "INVALID_ORDER");  // "Can't garrison until city is assimilated!"
 		return;
 	}
+	int32_t dest = -1;  // (kept from one member to the next, as the original's local)
 	for (int32_t i = 0; i < gr.num; i++) {
 		Unit* u = g.unit(who, gr.list[size_t(i)]);
 		if (!u || !u->alive() || !u->on_map()) continue;
-		if (u->ptype->domain == 2 && !(u->ptype->unit_flags & 0x20)) continue;
+		if (u->ptype->domain == 2 && !(u->ptype->unit_flags & 0x20)) continue;  // planes (helicopters may)
+		// (UnitData::is_entering_or_exiting: transport boarding orders, never true here.)
 		if (action_type(*u) == kGarrison) {
 			repath(g, *u);
 			kill_current_order(g, *u, false);
 		}
 		if (!type_can_garrison(g, *u->ptype, b->type)) continue;
-		add_garrison_order(g, *u, ox, whom, false, q == kQueueFirst ? kQueueNew : q);
+		if (find) dest = find_garrison_build(g, *u, b->city, whom);
+		if (dest < 0) dest = ox;
+		QueuePos uq = q;
+		if (q == kQueueNew) {
+			if (g.editor) {
+				// The editor puts the unit straight in when there is room.
+				Build* d = g.build(whom, dest);
+				if (d && object_num_inside(g, *d, false) + ((u->unit_masks & umask::kDecoy) ? 0 : u->ptype->control_cost) <=
+				             get_garrison_limit(g, d->type, d->who))
+					unit_go_inside(g, *u, dest, whom);
+				continue;
+			}
+			if (u->ptype->type >= 50 && u->ptype->type <= 53) {  // ObjectData::is_worker
+				uq = kQueueFirst;  // citizens and scholars go in ahead of their work
+			} else if ((u->ptype->unit_flags2 & utflag2::kPacker) && (unit_is_packing(*u) || unit_is_unpacking(*u))) {
+				// Siege units in the middle of (un)packing: an unpacking one starts over; a packing one keeps only its
+				// last order (the pack cast) and garrisons after it.
+				if (unit_is_unpacking(*u)) {
+					uq = kQueueNew;
+				} else {
+					if (!u->orders.empty()) {
+						Order last = u->orders.back();
+						clear_orders(g, *u);
+						u->orders.push_back(last);
+						update_action(g, *u);
+					}
+					uq = kQueueLast;
+				}
+			}
+		}
+		add_garrison_order(g, *u, dest, whom, find != 0, uq, true);
 	}
 }
 
@@ -173,6 +239,19 @@ int32_t do_garrison(Game& g, Unit& u, Order& ord) {
 		kill_current_order(g, u, false);
 		return 0;
 	};
+	// A helicopter sent to an airbase lands there as aircraft do (a return STRAFE to that base, in front); a full base
+	// sends it to the building's foot with the feedback line 0x12034.
+	if ((u.ptype->unit_flags & 0x20) && b && type_is(*b->ptype, ptype::kAirbase, false)) {
+		if (!can_carry_plane(g, *b, u)) {
+			kill_current_order(g, u, false);
+			add_move_order(g, u, b->x, b->y, 1, false, kQueueFirst, false, -1, -1);
+			order_feedback(g, u.who, 0x12034);
+			return 0;
+		}
+		kill_current_order(g, u, false);
+		add_strafe_order(g, u, -1, -1, kQueueFirst, ox, whom, true, true);  // (started +0x3c = 1: set for a return)
+		return 0;
+	}
 	if (!b || !b->alive() || !(b->flags & objflag::kActive)) return fail();
 	if (!may_use(g, u.who, whom)) return fail();
 	if (get_garrison_limit(g, b->type, b->who) == 0 || !type_can_garrison(g, *u.ptype, b->type)) return fail();
@@ -210,8 +289,9 @@ int32_t do_garrison(Game& g, Unit& u, Order& ord) {
 		    g.cities[size_t(whom)][size_t(b->city)].valid()) {
 			const int32_t nb = find_garrison_build(g, u, b->city, whom);
 			if (nb >= 0) {
+				const bool expl = (ord.flags & orderflag::kExplicit) != 0;
 				kill_current_order(g, u, false);
-				add_garrison_order(g, u, nb, whom, true, kQueueFirst);
+				add_garrison_order(g, u, nb, whom, true, kQueueFirst, expl);
 				return 0;
 			}
 		}
@@ -231,7 +311,36 @@ int32_t do_garrison(Game& g, Unit& u, Order& ord) {
 }
 
 void unit_action_come_out(Game& g, Unit& u) {
-	// Unit::action_come_out: TODO the scholars' university bookkeeping (leader flag recompute, gatherer swap).
+	// Unit::action_come_out @5e20b0: the orders are dropped; a scholar leaving its own university marks the leader for a
+	// recompute and hands its animation clock (guy 0 cur_time / cur_anim) down the scholars inside after it, each
+	// passing its own on (a rotation along the inside chain; the guys' +0xd0 render field is not kept here).
+	u.unit_masks &= ~umask::kMultimove;
+	u.queue_time = 0;
+	close_orders(g, u, false);
+	clear_partial_path(u);
+	update_action(g, u);
+	int32_t bw = -1;
+	const int32_t bo = outer_container(g, u, &bw);
+	if (bo >= 0 && (u.ptype->type == 0x34 || u.ptype->type == 0x35) && bw == u.who) {
+		const Object* in = g.object(bw, bo);
+		if (in && !in->is_unit && type_is(*in->ptype, kGUniversity, false)) {
+			g.leaders[size_t(u.who)].flags |= leaderflag::kRecompute;
+			if (!u.guys.empty()) {
+				uint32_t t = u.guys[0].cur_time;
+				int8_t a = u.guys[0].cur_anim;
+				for (Object* c = &u; c->inside_down >= 0;) {
+					Object* n = g.object(c->inside_down_who, c->inside_down);
+					if (!n) break;
+					c = n;
+					if (!c->is_unit || !(c->type == 0x34 || c->type == 0x35)) continue;
+					Unit& s = static_cast<Unit&>(*c);
+					if (s.guys.empty()) continue;
+					std::swap(s.guys[0].cur_time, t);
+					std::swap(s.guys[0].cur_anim, a);
+				}
+			}
+		}
+	}
 	unit_come_out(g, u, 0);
 }
 
@@ -361,7 +470,7 @@ void object_eject_contents(Game& g, Object& ob, int32_t kill, int32_t only_type,
 }
 
 void group_action_eject_all(Game& g, Group& gr, int32_t back_to_work, int32_t who, int32_t eject_o, int32_t eject_who) {
-	// TODO(scenarios): the ScenarioData::ignore_orders prelude.
+	group_drop_ignoring(g, gr);
 	if ((eject_who < 0 && who == gr.who) || who < 0) {
 		for (int32_t i = gr.num - 1; i >= 0; i--) {
 			Object* ob = g.object(gr.who, gr.list[size_t(i)]);

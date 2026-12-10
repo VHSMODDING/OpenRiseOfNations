@@ -1,5 +1,6 @@
 // Fog of war and line of sight (docs/fog-spec.md); see sim/fog.hpp. Every function names the original it ports.
 #include "sim/fog.hpp"
+#include "sim/animals.hpp"
 #include "sim/spells.hpp"
 #include "sim/production.hpp"
 
@@ -852,12 +853,7 @@ bool object_is_seen(const Game& g, const Object& ob, int32_t who, bool ignore_cl
 	}
 	const Unit& u = static_cast<const Unit&>(ob);
 	int32_t fx, fy;
-	if (is_gaia_animal(u)) {
-		// AnimalData::is_seen @5d8160, non-herd animals not attached to an object (TODO(herds): herd animals).
-		if (g.info.reveal_map == 3) return true;
-		if (!fog_cell_of(g, u, &fx, &fy)) return false;
-		return was_seen(g, fx, fy, who);
-	}
+	if (is_gaia_animal(u)) return animal_is_seen(g, u, who);  // AnimalData::is_seen @5d8160
 	if (!ignore_cloak && unit_is_cloaked(u) && !(u.unit_masks & umask::kBlowCover) && !unit_is_detected(g, u, who))
 		return false;
 	if (who == u.who || g.info.reveal_map == 3) return true;

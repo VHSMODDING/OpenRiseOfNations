@@ -153,6 +153,7 @@ void walk(Ar& a, Game& g) {
 	M(g.goods);
 	M(g.items);
 	M(g.good_mark);
+	M(g.herds);
 	M(g.everyone_mask);
 	M(g.scen_ally_mask);
 	M(g.scen_diplomacy_setting);
@@ -229,7 +230,7 @@ constexpr uint32_t kMagic = 0x50414e53;  // "SNAP"
 uint32_t snapshot_layout() {
 	const size_t sizes[] = {sizeof(Game), sizeof(Leader), sizeof(Unit), sizeof(Build), sizeof(Object), sizeof(Order),
 	                        sizeof(Guy), sizeof(PathData), sizeof(World), sizeof(WData), sizeof(CollBlock),
-	                        sizeof(City), sizeof(Army), sizeof(Type), sizeof(ScenarioData), sizeof(GoodObj),
+	                        sizeof(City), sizeof(Army), sizeof(Type), sizeof(ScenarioData), sizeof(GoodObj), sizeof(HerdRec),
 	                        sizeof(Ammo), sizeof(Group), sizeof(FormData), sizeof(Region)};
 	uint32_t h = 2166136261u;
 	for (size_t s : sizes) h = (h ^ uint32_t(s)) * 16777619u;

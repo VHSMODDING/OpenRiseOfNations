@@ -1,0 +1,4 @@
+re/decomp/setupwin
+SetupWin::.*
+TopMenu::.*
+TopMenuSelection::.*

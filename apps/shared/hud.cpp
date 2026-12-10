@@ -814,8 +814,7 @@ void Hud::draw_library(UiRenderer& ui, const State& s) {
 		draw_final_techs(ui, s);
 		return;
 	}
-	// TODO(spec): on_redraw also draws IFACEOPTIONS' misc_tile / misc / blank_button pieces (+3, +3); drawn over the
-	// back they would cut the age grid with the card's 5-column dividers, so their depth order is unresolved: skipped.
+	// (IFACEOPTIONS' misc_tile / misc / blank_button pieces belong to on_redraw's disabled branch: Hud::draw_options.)
 	ui.add(ron::iface_find_piece(e, "back"), float(left_.l), float(left_.t));
 	ui.next_layer();
 	if (s.library.partial_span) {
@@ -1373,6 +1372,27 @@ void Hud::draw_options(UiRenderer& ui, const State& s) {
 	}
 	const ron::XmlElement& e = *opt_el_;
 	const int pw = opt_win_.w(), ph = opt_win_.h();
+	if (s.library.shown && lib_el_) {
+		// IFaceLibrary::on_redraw @008071d0, disabled branch: IFACEOPTIONS' misc_tile, misc and a blank_button at every
+		// option button, each moved by (+3, +3), then the message (font 18, WHITE / BLACK shadow) wrapped to the
+		// library's rect less 10 on the right and bottom, centred vertically; no option button is drawn.
+		const int ox = opt_win_.l + 3, oy = opt_win_.t + 3;
+		for (int i = 0; i < 8; i++) ui.tile(ron::iface_find_piece(e, "misc_tile", i), rect_in(e, "IFACERECT", "misc_tile", pw, ph, i).offset(ox, oy));
+		ui.next_layer();
+		for (int i = 0; i < 15; i++) {
+			const IfaceRect rc = rect_in(e, "IFACERECT", "misc", pw, ph, i).offset(ox, oy);
+			ui.add(ron::iface_find_piece(e, "misc", i), float(rc.l), float(rc.t), float(rc.w()), float(rc.h()));
+		}
+		ui.next_layer();
+		const IfacePiece blank = ron::iface_find_piece(e, "blank_button");
+		for (int x = 0; x < 5; x++)
+			for (int y = 0; y < 4; y++) {
+				const IfaceRect rc = card_[x][y].offset(3, 3);
+				ui.add(blank, float(rc.l), float(rc.t), float(rc.w()), float(rc.h()), kWhite, UiType::Normal);
+			}
+		if (!s.disabled_msg.empty()) draw_disabled_message(ui, s.disabled_msg, IfaceRect{left_.l, left_.r - 10, left_.t, left_.b - 10});
+		return;
+	}
 	for (int i = 0; i < 8; i++) {
 		ui.tile(ron::iface_find_piece(e, "misc_tile", i), rect_in(e, "IFACERECT", "misc_tile", pw, ph, i).offset(opt_win_.l, opt_win_.t));
 	}
@@ -1444,36 +1464,40 @@ void Hud::draw_options(UiRenderer& ui, const State& s) {
 		}
 	}
 	if (s.disabled && !s.disabled_msg.empty()) {
-		// on_redraw: the message in font 18, WHITE with a BLACK shadow, wrapped to the rect inset by 10 and centred
-		// vertically (Buffer::wrap_height / wrap_cent); the rect ends at row 2's bottom (row 3 keeps the buttons).
-		IfaceRect r{opt_win_.l + 10, opt_win_.r - 10, opt_win_.t + 10, card_[0][2].b - 10};
-		const int f = ui.font(18);
-		if (f >= 0) {
-			std::vector<std::string> lines;
-			std::string line, word;
-			auto flush_word = [&]() {
-				if (word.empty()) return;
-				const std::string cand = line.empty() ? word : line + " " + word;
-				if (!line.empty() && ui.text_width(f, cand) > r.w()) lines.push_back(line), line = word;
-				else line = cand;
-				word.clear();
-			};
-			for (char c : s.disabled_msg) {
-				if (c == ' ') flush_word();
-				else if (c == '\n') flush_word(), lines.push_back(line), line.clear();
-				else word += c;
-			}
-			flush_word();
-			if (!line.empty()) lines.push_back(line);
-			const auto* m = ui.font_metrics(f);
-			const int lh = m && m->line_height > 0 ? m->line_height : 18;
-			int y = r.t + (r.h() - lh * int(lines.size())) / 2;
-			ui.next_layer();
-			for (const std::string& l : lines) {
-				ui.text_centered(f, l, IfaceRect{r.l, r.r, y, y + lh}, 0xFFFFFFFF, 0xFF000000);
-				y += lh;
-			}
-		}
+		// on_redraw: the message wrapped to the rect inset by 10, centred vertically; the rect ends at row 2's bottom
+		// (row 3 keeps the buttons).
+		draw_disabled_message(ui, s.disabled_msg, IfaceRect{opt_win_.l + 10, opt_win_.r - 10, opt_win_.t + 10, card_[0][2].b - 10});
+	}
+}
+
+// The options_disabled message of IFaceOptions / IFaceLibrary::on_redraw: font 18, WHITE with a BLACK shadow, wrapped
+// to the rect's width and centred in it (Buffer::wrap_height / wrap_cent).
+void Hud::draw_disabled_message(UiRenderer& ui, const std::string& msg, const IfaceRect& r) {
+	const int f = ui.font(18);
+	if (f < 0) return;
+	std::vector<std::string> lines;
+	std::string line, word;
+	auto flush_word = [&]() {
+		if (word.empty()) return;
+		const std::string cand = line.empty() ? word : line + " " + word;
+		if (!line.empty() && ui.text_width(f, cand) > r.w()) lines.push_back(line), line = word;
+		else line = cand;
+		word.clear();
+	};
+	for (char c : msg) {
+		if (c == ' ') flush_word();
+		else if (c == '\n') flush_word(), lines.push_back(line), line.clear();
+		else word += c;
+	}
+	flush_word();
+	if (!line.empty()) lines.push_back(line);
+	const auto* m = ui.font_metrics(f);
+	const int lh = m && m->line_height > 0 ? m->line_height : 18;
+	int y = r.t + (r.h() - lh * int(lines.size())) / 2;
+	ui.next_layer();
+	for (const std::string& l : lines) {
+		ui.text_centered(f, l, IfaceRect{r.l, r.r, y, y + lh}, 0xFFFFFFFF, 0xFF000000);
+		y += lh;
 	}
 }
 

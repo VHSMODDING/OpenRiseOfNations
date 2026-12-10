@@ -449,6 +449,7 @@ uint64_t digest(const Game& g) {
 	}
 	for (const GoodObj& gd : g.goods) f.add(uint32_t(gd.flags) | uint32_t(gd.ever_seen) << 8);
 	for (const GoodObj& it : g.items) f.add(uint32_t(it.flags) | uint32_t(it.ever_seen) << 8);
+	for (const HerdRec& h : g.herds) f.add(uint32_t(h.flags)), f.add(uint32_t(h.dest_x)), f.add(uint32_t(h.dest_y));
 	f.add_bytes(g.world.seen);
 	f.add_bytes(g.world.seen2);
 	f.add_bytes(g.world.seen3);
@@ -1526,7 +1527,7 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 	if (print && fo.stats) {
 		// One line per (leader, type, stats) combination of the living captains, with its count.
 		std::vector<std::string> lines;
-		for (int32_t who = 0; who < 8; who++) {
+		for (int32_t who = 0; who < kNumLeaders; who++) {  // 8: herd animals, 9: gaia
 			for (int32_t o = 0; o < g->objects[size_t(who)].unit_mark; o++) {
 				const Unit* u = g->unit(who, o);
 				if (!u || !u->alive() || u->o_up >= 0) continue;
@@ -1539,6 +1540,9 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 		}
 		std::sort(lines.begin(), lines.end());
 		std::printf("\nunit stats at frame %d (count, leader, type, stats):\n", g->frame);
+		int32_t herds_valid = 0;
+		for (const HerdRec& h : g->herds) herds_valid += h.flags & 1;
+		std::printf("herds: %zu slots, %d valid\n", g->herds.size(), herds_valid);
 		for (size_t i = 0; i < lines.size();) {
 			size_t j = i;
 			while (j < lines.size() && lines[j] == lines[i]) j++;

@@ -3,6 +3,7 @@
 // Unit::come_out, unqueue and refunds, gather points, BUILDMASK, libraries, Unit::set_type, containment.
 #include <algorithm>
 
+#include "sim/garrison.hpp"
 #include "sim/plunder.hpp"
 #include "sim/air.hpp"
 #include "sim/ai.hpp"
@@ -412,8 +413,8 @@ int32_t build_queue_up(Game& g, Build& b0, int32_t t, int32_t use_escrow) {
 }
 
 void group_action_queue_up(Game& g, Group& gr, int32_t t, int32_t num) {
-	// prelude (orders-spec 2.1): scenario ignore_orders TODO; action_begin.
-	gr.disband = 0;
+	group_drop_ignoring(g, gr);  // prelude (orders-spec 2.1)
+	gr.disband = 0;            // action_begin
 	if (!gr.buildings) return;
 	const int32_t who = gr.who;
 	std::vector<int16_t> S(gr.list.begin(), gr.list.begin() + gr.num);
@@ -854,7 +855,21 @@ int32_t unit_come_out(Game& g, Unit& u0, int32_t param) {
 			group_add(g, tmp, u.o, who, 0, 0);
 			slot = groups_push_group(g, who, tmp, 1);
 		}
-		// TODO(economy): the city alarm flag reset (CITY_ALARM with no worker garrisoned).
+		// An empty city centre on alarm: unless a worker of its owner is still on its way in (action GARRISON to it),
+		// a human owner's alarm is over (CITY_ALARM cleared).
+		if ((XB.flags & objflag::kCity) && XB.inside_down < 0 && XB.city >= 0 &&
+		    size_t(XB.city) < g.cities[size_t(Xwho)].size() &&
+		    (g.cities[size_t(Xwho)][size_t(XB.city)].city_flags & cityflag::kAlarm)) {
+			bool pending = false;
+			for (int32_t k = 0; k < g.objects[size_t(Xwho)].unit_mark && !pending; k++) {
+				Unit* w = g.unit(Xwho, k);
+				if (!w || !w->alive() || !(w->type >= 50 && w->type <= 53) || action_type(*w) != kGarrison) continue;
+				const Order* a = update_action(g, *w);
+				pending = a && a->ox == X && a->whom == Xwho;
+			}
+			if (!pending && (g.leaders[size_t(Xwho)].flags & leaderflag::kHuman))
+				g.cities[size_t(Xwho)][size_t(XB.city)].city_flags &= ~cityflag::kAlarm;
+		}
 		bool final_pt = false;
 		int32_t fx = 0, fy = 0, fact = 0, prevx = sx, prevy = sy;
 		if (!XB.gather.empty() && !build_gather_inside(XB) && u.order_type() == kOrderNone) {
@@ -886,14 +901,20 @@ int32_t unit_come_out(Game& g, Unit& u0, int32_t param) {
 						if (peasant && p.action == 1 && bw == who) {
 							if (!(bb->flags & objflag::kActive)) special = true;
 							else if (bb->damage != 0) special = true;
-							else if (is_gather_type(*bb->ptype) && !type_is(*bb->ptype, ptype::kUniversity)) special = true;  // TODO: num_gatherers < gather_max
+							else if (bb->alive() && is_gather_type(*bb->ptype) && !type_is(*bb->ptype, ptype::kUniversity) &&
+							         build_num_gatherers(g, *bb, false, false) < bb->gather_max)
+								special = true;
 							else skip = true;
 						}
-						if ((bb->flags & objflag::kActive) && is_ally(g, who, bw) && get_garrison_limit(g, bb->type, bw) != 0 && p.action == 1) {
-							skip = true;  // TODO(garrison): can_garrison / num_inside
+						// A friendly building to garrison: the point ends the walk when the unit fits, else it is passed.
+						if ((bb->flags & objflag::kActive) && is_ally(g, who, bw) && get_garrison_limit(g, bb->type, bw) != 0 &&
+						    type_can_garrison(g, T, bb->type) && p.action == 1) {
+							const int32_t cost = (u.unit_masks & umask::kDecoy) ? 0 : T.control_cost;
+							if (get_garrison_limit(g, bb->type, bw) < object_num_inside(g, *bb, false) + cost) skip = true;
+							else special = true;
 						}
 						if (T.attack != 0 && !(u.type >= 50 && u.type <= 53) && is_enemy(g, who, bw) && p.action == 2) special = true;
-						if (skip && !special) continue;
+						if (skip) continue;
 						if (special) {
 							final_pt = true;
 							fx = p.x;
@@ -955,7 +976,16 @@ int32_t unit_come_out(Game& g, Unit& u0, int32_t param) {
 					add_trade_order(g, u, bo, bw, -1, -1, kQueueLast, false);  // (vslot +0x24 is_trade: a city centre)
 					final_pt = false;
 				}
-				// TODO(garrison): garrison orders.
+				// A friendly building with a garrison and room for the type: the captain and its followers garrison there.
+				if (final_pt && bb.alive() && (bb.flags & objflag::kActive) && is_ally(g, who, bw) &&
+				    get_garrison_limit(g, bb.type, bw) != 0 && type_can_garrison(g, T, bb.type) && fact != 0) {
+					add_garrison_order(g, u, bo, bw, false, kQueueLast, false);
+					final_pt = false;
+					for (Unit* m = u.o_down >= 0 ? g.unit(who, u.o_down) : nullptr; m; m = m->o_down >= 0 ? g.unit(who, m->o_down) : nullptr) {
+						add_garrison_order(g, *m, bo, bw, false, kQueueLast, false);
+						if (m->o_down == m->o) break;
+					}
+				}
 				if (T.attack != 0 && is_enemy(g, who, bw)) {
 					if (fact != 0) {
 						for (Unit* m = &u; m; m = m->o_down >= 0 ? g.unit(who, m->o_down) : nullptr) {
@@ -1053,16 +1083,17 @@ int32_t build_train(Game& g, Build& b, int32_t t) {
 		int32_t lim = get_garrison_limit(g, b.type, who);
 		if (lim == 0) lim = 10;
 		if (type_is(*b.ptype, ptype::kUniversity)) {
-			// Scholars stay inside up to gather_max (Build::check_gatherers): TODO(economy). Everything else leaves.
+			// Scholars stay inside up to gather_max (then Build::check_gatherers); everything else leaves.
 			if (!(t == 52 || t == 53)) unit_come_out(g, U, 0);
-		} else {
-			// (BuildData::gather_inside with room keeps the unit garrisoned: TODO(garrison) num_inside)
-			if (build_gather_inside(b) && !unit_is(g, U, ptype::kCarrier, true)) {
-				// stays inside
-			} else if (unit_come_out(g, U, 0) != 0) {
-				// TODO(garrison): killed when the building is over its garrison limit (num_inside(0) > lim).
-				(void)lim;
-			}
+			else if (b.gather_max < object_num_inside(g, b, true)) unit_come_out(g, U, 0);
+			else build_check_gatherers(g, b);
+		} else if (build_gather_inside(b) && object_num_inside(g, b, false) <= lim && !unit_is(g, U, ptype::kCarrier, true)) {
+			// Gathering inside with room: the unit stays garrisoned (the console player's text bubble 0x9b0 over the
+			// building is presentation).
+		} else if (unit_come_out(g, U, 0) != 0 && object_num_inside(g, b, false) > lim) {
+			// Stuck inside an over-full building: the new unit dies.
+			object_die(g, U, 0, -1, 0.0f);
+			return -1;
 		}
 	}
 	U.unit_masks &= ~umask::kMultimove;

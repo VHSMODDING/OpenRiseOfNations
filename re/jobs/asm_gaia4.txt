@@ -1,0 +1,3 @@
+re/decomp/gaia/asm
+Unit::do_air_patrol
+Unit::do_strafe

@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "sim/animals.hpp"
+
 #include "sim/ai.hpp"
 #include "sim/air.hpp"
 #include "sim/alarm.hpp"
@@ -494,9 +496,10 @@ namespace {
 // The warning stamps of Object::do_damage @64a480 (combat-spec 5.3) for a hit by `att` (another player) on `t` of
 // `whom`; q = the damage in hit points * 16 (local_28). Every stamp is walked LeaderData / CityData; the messages and
 // sounds they gate are presentation, logged as GameEvent kind 9 (value = translated string index) for the front end.
-// TODO(combat-spec 5.3): the CtW hero "in danger" branch (2683, console-only stamp) and Armies::emergency for AI owners
-// (local_30) are not done.
-void attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, int32_t q) {
+// Returns local_30: a city (2686) or capital (2684) attack warning fired, which calls Armies::emergency for a computer
+// owner once the hit is taken (do_damage). The CtW hero "in danger" branch (2683) needs Conquer the World (not ported).
+bool attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, int32_t q) {
+	bool emergency = false;
 	const int32_t a = att.who;
 	Leader& V = g.leaders[size_t(whom)];
 	const int32_t f = g.frame;
@@ -534,6 +537,7 @@ void attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, in
 			if (!capital) goto raid;
 			if (f - C.attack_stamp > 300) {
 				warn(2686, ci);
+				emergency = true;
 				V.raid_stamp[size_t(a)] = V.attack_stamp[size_t(a)] = f;
 			}
 			C.attack_stamp = C.raid_stamp = f;
@@ -551,6 +555,7 @@ void attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, in
 		} else {
 			if (f - V.capital_stamp[size_t(a)] > 300) {
 				warn(2684, ci);
+				emergency = true;
 				V.attack_stamp[size_t(a)] = V.raid_stamp[size_t(a)] = V.capital_stamp[size_t(a)] = f;
 			}
 			if (f - V.ally_stamp[size_t(a)] > 300) {
@@ -572,15 +577,17 @@ void attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, in
 				warn(2689, -1);
 				V.raid_stamp[size_t(a)] = f;
 			}
-			return;
+			return emergency;
 		}
 	}
 	if (f - V.attack_stamp[size_t(a)] > 300) {
-		// A scout hit outside its owner's territory: 2690, else 2691 (TODO(spec): the tribe-specific scout type of
-		// tribe_can_type(types[69]) is taken as type 69).
-		warn((t.type == 69 && owner != whom) ? 2690 : 2691, -1);
+		// A scout (types[0x45], or the owner's tribe replacement of it) hit outside its owner's territory: 2690, else
+		// 2691.
+		const int32_t scout = tribe_can_type(g, whom, 0x45) ? 0x45 : get_graft(g, whom, 0x45);
+		warn((scout >= 0 && t.ptype && type_is(*t.ptype, scout, false) && owner != whom) ? 2690 : 2691, -1);
 		V.attack_stamp[size_t(a)] = f;
 	}
+	return emergency;
 }
 
 }  // namespace
@@ -625,10 +632,11 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 	const int32_t add = (au && type_is_siege(*att.ptype) && !t.is_unit) ? 5 : 1;
 	if (att.who >= 0 && att.who < 8) g.leaders[size_t(att.who)].hits_current_frame = int16_t(g.leaders[size_t(att.who)].hits_current_frame + add);
 	if (t.who >= 0 && t.who < 8) g.leaders[size_t(t.who)].hits_current_frame = int16_t(g.leaders[size_t(t.who)].hits_current_frame + add);
+	bool emergency = false;  // local_30
 	if (att.who != t.who && att.who >= 0 && att.who < 8 && t.who >= 0 && t.who < 8) {
 		g.leaders[size_t(att.who)].treaty(t.who) |= 2;
 		g.leaders[size_t(t.who)].treaty(att.who) |= 2;
-		attack_stamps(g, att, t, whom, q);
+		emergency = attack_stamps(g, att, t, whom, q);
 	}
 	const bool tgt_was_active_build = is_build_active(t);
 	// local_70: an active city not yet reduced before this hit (the "last reduced" stamp is not throttled then).
@@ -664,6 +672,8 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 	}
 	// Object::do_damage @64a6b6: a hit base scrambles a fighter over a (non-missile) attacker.
 	if (!has_objmask(att, objmask::kMissile) && att.alive()) attempt_launch(g, t, att.x, att.y);
+	// A computer owner warned of an attack on a city calls its armies home (Armies::emergency, after the kill test).
+	if (emergency && whom >= 0 && whom < 8 && !(g.leaders[size_t(whom)].flags & leaderflag::kHuman)) armies_emergency(g, whom);
 	// TODO(combat-spec 5.3): flamethrower ejection / entrenchment removal, Sunka Wakan, garrison ejection by fire
 	// rafts and aircraft.
 	if (t.is_unit) return;
@@ -734,7 +744,7 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 			const bool fortlike = type_is(*tgt.ptype, 0x1bb) || type_is(*tgt.ptype, 437) || type_is(*tgt.ptype, 415);
 			if (fortlike && att && att->ptype && type_is_siege(*att->ptype)) {
 				const int32_t n = g.rnd_draw(2) + 3;  // @652199
-				(void)n;  // TODO(gaia): Objects::add_flock(tile, -1, n) and its own draws.
+				add_flock(g, tcoord_of(tgt.x), tcoord_of(tgt.y), -1, n);  // Objects::add_flock
 			}
 		}
 		// TODO(combat-spec 5.4): AI war declaration on missile hits.
