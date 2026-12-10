@@ -836,16 +836,72 @@ void build_activate_full(Game& g, Build& b, bool loading, bool msg, bool count) 
 		if (b.type == ptype::kTerraCotta) b.recharging = int16_t(K("terra_cotta_free") * 15);
 		if (b.type == ptype::kKremlin) {
 			b.recharging = int16_t(loading ? K("kremlin_spy") : 1);
-			l.flags |= leaderflag::kKremlinSpy;  // TODO: unless an own SPY with unit_masks 0x400 exists
+			// Unless an own SPY (is 0x3a) already carries the Kremlin mark (unit_masks2 0x400).
+			bool marked = false;
+			for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark && !marked; o++) {
+				const Unit* u = g.unit(who, o);
+				marked = u && (u->flags & objflag::kValid) && unit_is(g, *u, 0x3a) && (u->unit_masks2 & 0x400);
+			}
+			if (!marked) l.flags |= leaderflag::kKremlinSpy;
 		}
+		// Forbidden City: a running capital-loss clock is paused (the remaining time kept, scaled back by the
+		// modifier) and the owner told so (0x834, red).
+		if (b.type == ptype::kForbiddenCity && l.lost_capital_timer != 0) {
+			l.lost_capital_timer = 0;
+			l.lost_capital_stamp -= g.frame;
+			l.lost_capital_stamp = (l.lost_capital_modifier * l.lost_capital_stamp) / 256;
+			game_message(g, who, 0x834, kMsgRed, "");
+		}
+		// Free techs (gain_tech(t, 0, 0, notify, upgrade_existing)): techs with has_preq, not owned, eligible.
+		auto gain_free = [&](int32_t t, int32_t check) {
+			if (has_preq(g, who, t) && !has_tech(g, who, t) && type_eligible(g, who, t, check))
+				gain_tech(g, who, t, 0, 0, true, true);
+		};
+		if (b.type == ptype::kHangingGardens && K("hanging_gardens_upgrades") != 0) {
+			// 609..611, 620..622, 612..614 (the enhancer lines); a copy queued in an own active building of the tech's
+			// `where` type is unqueued (refunded) first.
+			for (const auto& range : {std::pair<int32_t, int32_t>{609, 612}, {620, 623}, {612, 615}}) {
+				for (int32_t t = range.first; t < range.second; t++) {
+					if (!has_preq(g, who, t) || !type_eligible(g, who, t, 1) || has_tech(g, who, t)) continue;
+					for (int32_t o = kBuildBase; o < g.objects[size_t(who)].build_mark; o++) {
+						Build* q = g.build(who, o);
+						if (!q || !(q->flags & objflag::kActive) || !type_is(*q->ptype, g.type(t).where)) continue;
+						if (build_count_queue(g, *q, 1, t) == 0) continue;
+						int32_t idx = -1;  // BuildData::find_in_queue: the first entry that is(t, strict)
+						for (int32_t i = 0; i < q->queued && idx < 0; i++) {
+							const int32_t v = q->build_queue.get_queue(i);
+							if (v >= 0 && type_is(g.type(v), t, true)) idx = i;
+						}
+						build_unqueue(g, *q, idx, true);
+					}
+					gain_tech(g, who, t, 0, 0, true, true);
+				}
+			}
+		}
+
 		if (b.type == ptype::kColossus) calc_pop_cap(g, who);
+		if (b.type == ptype::kColosseum && K("colosseum_fort_upgrades") != 0)
+			for (int32_t t = 593; t < 0x254; t++) gain_free(t, 1);  // FORTIFICATION..
 		if (b.type == ptype::kColosseum || b.type == ptype::kEiffel || b.type == ptype::kTikal) {
 			const int32_t wx = wcoord_of(b.x), wy = wcoord_of(b.y);
 			if (g.world.in_w(wx, wy) && g.world.w(wx, wy).region >= 0) regions_fix_all_borders(g);
 		}
+		if (b.type == ptype::kLiberty && K("liberty_free_upgrades") != 0) {
+			for (int32_t t = 50; t < 0x192; t++) {  // ground unit and airbase lines
+				const Type& T = g.type(t);
+				if (has_preq(g, who, t) && (T.domain == 0 || T.where == 0x1bf) && !has_tech(g, who, t) &&
+				    type_eligible(g, who, t, 0))
+					gain_tech(g, who, t, 0, 0, true, true);
+			}
+		}
+		// Red Fort (or the CTW conquest wonder bit 14, LeaderData +0x6d75 bit 0: not loaded here).
+		if (b.type == ptype::kRedFort && K("red_fort_fortification") != 0)
+			for (int32_t t = 593; t < 0x254; t++) gain_free(t, 1);
+		if (b.type == ptype::kRedFort && K("red_fort_tactics") != 0)
+			for (int32_t t = 583; t < 0x24a; t++) gain_free(t, 1);  // END_FINALTYPES..
+		if (b.type == ptype::kTikal && K("tikal_temple_upgrades") != 0)
+			for (int32_t t = 586; t < 0x24d; t++) gain_free(t, 1);  // RELIGION..
 		if (b.type == ptype::kSpaceProgram) l.flags |= leaderflag::kRevealEnemy;
-		// TODO(spec 5.13.4): the free techs of Hanging Gardens / Colosseum / Liberty / Red Fort / Tikal and the
-		// Forbidden City capital clock.
 		l.flags |= leaderflag::kCalcUnitStats;
 		// "$WONDERNAME0 finished / captured!" (owner) or "$LEADER0 has finished / captured a wonder" (others).
 		if (msg) game_notice(g, 22, who, loading ? 4 : 3, b.type, b.x, b.y);

@@ -173,8 +173,16 @@ void unit_process_attrition(Game& g, Unit& u) {
 		u.unit_masks |= umask::kAttrition | umask::kSevereAttrition;
 		if (grace_on) return;
 		period = int16_t(constant_at(g, "peace_attrition"));
-	} else if (g.info.team_style == 2 && false) {
-		// TODO(team style 2): assassin_attrition against non-targets (LeaderData::get_target).
+	} else if (g.info.team_style == 2 && get_target(g, who) != t) {
+		// Assassin games: an enemy that is not the leader's target. Warning 3706 (0x12188, same stamp), meet, and the
+		// attrition masks, then assassin_attrition.
+		int32_t& stamp = g.attrition_warn_frame[size_t(who)];
+		if (stamp == 0 || g.frame - stamp > 900) {
+			game_message(g, who, 0x12188, kMsgWhite, "ATTRITION_WARNING", u.x, u.y);
+			stamp = g.frame;
+		}
+		if (!(me.treaty(t) & 1)) leader_meet(g, who, t);
+		u.unit_masks |= umask::kAttrition | umask::kSevereAttrition;
 		period = int16_t(constant_at(g, "assassin_attrition"));
 	} else {
 		period = -1;  // war: the territory's own attrition below

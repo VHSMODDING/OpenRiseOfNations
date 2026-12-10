@@ -6,6 +6,7 @@
 // Unit::kill_group_move with the original's iterator behaviour) are ports. Formation layout (compute_form), the full
 // action_move_near (split, insert pattern, group path), STANCE, FORM and do_group_move are reduced stubs for now.
 #include "sim/groups.hpp"
+#include "sim/production.hpp"
 #include "sim/guard.hpp"
 
 #include "sim/combat.hpp"
@@ -183,11 +184,8 @@ int32_t get_form_mod_option(Game& g, const Group& gr) {
 void add_flock(Game& g, int32_t tx, int32_t ty, int32_t who, int32_t n) {
 	(void)g, (void)tx, (void)ty, (void)who, (void)n;
 }
-// LeaderData::current_upgrade @6e3140. TODO(techs): leader techs are not simulated; the type itself.
-int32_t current_upgrade_type(const Game& g, int32_t who, int32_t t) {
-	(void)g, (void)who;
-	return t;
-}
+// LeaderData::current_upgrade @6e3140 (production.cpp).
+int32_t current_upgrade_type(const Game& g, int32_t who, int32_t t) { return current_upgrade(g, who, t); }
 
 }  // namespace
 

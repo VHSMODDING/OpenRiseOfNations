@@ -75,10 +75,9 @@ bool has_obsidian(const Game& g, int32_t who) {
 }
 constexpr int32_t kStable = 0x1ac;  // TypeData::where of cavalry
 
-// UnitData::attack @6103c0: the type's attack plus wonder, rare and hero aura terms (x10). (ObjectData::attack's own
-// caravan / Dutch merchant terms: TODO.)
+// UnitData::attack @6103c0: ObjectData::attack plus wonder, rare and hero aura terms (x10).
 int32_t unit_attack(const Game& g, const Unit& u) {
-	int32_t a = u.ptype->attack;
+	int32_t a = object_base_attack(g, u);
 	if (a == 0) return 0;
 	const int32_t who = u.who;
 	if (who < 0 || who >= 8) return a;
@@ -125,8 +124,8 @@ int32_t unit_armor(const Game& g, const Unit& u) {
 
 int32_t obj_attack(const Game& g, const Object& ob) {
 	if (ob.is_unit && ob.ptype) return unit_attack(g, static_cast<const Unit&>(ob));
-	// ObjectData::attack @6469f0 = type attack (x10). TODO(combat-spec 5.1): caravan attack tech, Dutch merchants.
-	int32_t a = ob.ptype ? ob.ptype->attack : 0;
+	// ObjectData::attack @6469f0 (caravan tech, Dutch trade units: units only).
+	int32_t a = ob.ptype ? object_base_attack(g, ob) : 0;
 	if (ob.is_unit || !ob.ptype) return a;
 	// BuildData::attack @62e610: towers, forts and cities get +general_building_attack with a general (the tribe's
 	// GENERAL or its graft) inside, Obsidian, and +antipater_garrison_attack_bonus with ANTIPATER (0x169) inside.
@@ -154,7 +153,7 @@ int32_t obj_attack(const Game& g, const Object& ob) {
 
 int32_t obj_armor(const Game& g, const Object& ob) {
 	if (ob.is_unit) return unit_armor(g, static_cast<const Unit&>(ob));
-	return ob.ptype ? ob.ptype->armor : 0;  // ObjectData::armor @647db0 (Wall/Build bonuses: TODO)
+	return ob.ptype ? build_armor(g, static_cast<const Build&>(ob)) : 0;  // WallData::armor @63fa60
 }
 
 int32_t obj_hits(const Game& g, const Object& ob) {
@@ -168,25 +167,13 @@ int32_t obj_hits(const Game& g, const Object& ob) {
 
 int32_t obj_max_range(const Game& g, const Object& ob) {
 	if (!ob.ptype) return 0;
-	if (ob.is_unit) {
-		// UnitData::max_range @60fe90: 0 whenever the raw type value is 0. TODO: siege/naval/archer range bonuses.
-		return raw_max_range(g, *ob.ptype);
-	}
-	// BuildData::max_range @62e470 -> BuildTypeData::get_building_range @639990 with no techs, wonders or nation
-	// powers: towers add tower_fort_range[0], forts fort_upgrade_range[0]. TODO: techs (TOWER/FORT range upgrades),
-	// Colosseum, British/Roman powers, general inside, temple range for city buildings.
-	int32_t r = ob.ptype->max_range;
-	if (type_is(*ob.ptype, 0x1bb)) {
-		r += RON_K(g, "fort_upgrade_range");
-	} else if (type_is(*ob.ptype, 0x1b7)) {
-		r += RON_K(g, "tower_fort_range");
-	}
-	return r;
+	if (ob.is_unit) return unit_max_range(g, static_cast<const Unit&>(ob));
+	return build_max_range(g, static_cast<const Build&>(ob));
 }
 
 int32_t obj_min_range(const Game& g, const Object& ob) {
 	(void)g;
-	return ob.ptype ? ob.ptype->min_range : 0;  // ObjectData::min_range @646c20 (UnitData @6100b0: TODO bonuses)
+	return ob.ptype ? ob.ptype->min_range : 0;  // ObjectData::min_range @646c20 = UnitData @6100b0 (type value)
 }
 
 int32_t obj_hits_left(const Game& g, const Object& ob) {
@@ -467,7 +454,19 @@ int32_t get_damage(Game& g, const Object& att, int32_t ox, int32_t whom, uint32_
 				s.recapture_own_city = g.cities[size_t(t.who)][size_t(tb2.city)].race == att.who;
 		}
 	}
-	// TODO(combat-spec 5.2): team style 2 targets, Wellington, Japanese and Russian powers (leader state).
+	if (au && att.who >= 0 && att.who < 8) {
+		const Leader& AL = g.leaders[size_t(att.who)];
+		// Wellington (368) covering the attacker, against a factory unit (type where is a FACTORY 431).
+		if (AL.num_units[368 - kUnits] != 0 && has_general(g, att, 0, 368) >= 0 && t.ptype->where >= 0 &&
+		    type_is(g.type(t.ptype->where), 431))
+			s.wellington = true;
+		// Japanese (tribe bonus 15) barracks units: min(ages, military epoch).
+		if (att.ptype->where == 0x1ab && has_tribe_bonus(g, att.who, 15)) s.japanese_ages = std::min(AL.age, AL.epoch[0]);
+		// Russian (13) stable units (the core tests the target: supply wagon or siege).
+		if (att.ptype->where == 0x1ac && has_tribe_bonus(g, att.who, 13)) s.cossack = true;
+	}
+	// Assassin games (team style 2): a ship of a player whose target is not the attacker takes double damage.
+	if (tu && g.info.team_style == 2 && whom >= 0 && whom < 8) s.team_style2_not_target = get_target(g, whom) != att.who;
 	if (!att.is_unit) s.building_shot = get_shot(g, att);
 	if (tu && au) {
 		s.has_angles = true;

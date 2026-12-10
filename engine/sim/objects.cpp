@@ -5,6 +5,7 @@
 
 #include "sim/attrition.hpp"
 #include "sim/combat.hpp"
+#include "sim/combat_internal.hpp"
 #include "sim/economy.hpp"
 #include "sim/garrison.hpp"
 #include "sim/game.hpp"
@@ -383,13 +384,47 @@ void unit_init(Game& g, Unit& u, int32_t who, int32_t type, int32_t o, int32_t x
 	u.rare = 0;      // +0x54
 	u.doober = -1;   // +0x86 (workers; caravans get their Caravan slot below)
 	u.cara = -1;
-	// Stance from the leader options by stance type (TODO: get_stance_type per type; combat default here, the
-	// scenario loader overwrites it with the file's stance).
-	u.stance = g.leaders[size_t(who)].combat_stance;
-	// TODO(frame-spec 8.1): UNIT_CAN_TRANSPORT from the leader's transport level, tribe bonuses 0x12 / 0x77,
-	// Supplies / Heroes / Caravans / Specials registration.
+	// Stance from the leader options by stance type (the scenario loader overwrites it with the file's stance).
+	{
+		const Leader& LO = g.leaders[size_t(who)];
+		switch (unit_stance_type(*u.ptype)) {
+		case kStanceCombat: u.stance = LO.combat_stance; break;
+		case kStanceWorker:
+			u.stance = (LO.flags & leaderflag::kHuman) ? LO.worker_stance : int8_t((g.info.starting_resources == 8) + 1);
+			break;
+		case kStanceCaster: u.stance = int8_t(~(LO.options_flags >> 4) & 1); break;
+		case kStancePacker: u.stance = int8_t(~(LO.options_flags >> 3) & 1); break;
+		default: u.stance = 0;
+		}
+	}
+	// (UNIT_CAN_TRANSPORT: unit_init_transport at the end.) Iroquois (tribe bonus 0x12): ground units that are not
+	// buildings-only (obj_masks 4) get unit_masks2 0x80, scouts also MOVE_IN_FOREST. Marines (is 0x77): MARINES.
+	if (who < 8 && has_tribe_bonus(g, who, 0x12)) {
+		if (u.ptype->domain == 0 && !(u.ptype->obj_masks & 4)) u.unit_masks2 |= 0x80;
+		if (unit_is(g, u, 0x45)) u.unit_masks2 |= 0x80 | umask2::kMoveInForest;
+	}
+	if (unit_is(g, u, 0x77)) u.unit_masks2 |= umask2::kMarines;
 	if (u.ptype->unit_flags2 & 4) u.unit_masks |= umask::kPacked;  // packer types start packed
 	if (who < 9) g.total_units++;  // GameData.total_units (read by ObjectsData::find_unit_with_radius)
+	// is(0x143): ATTACK_CIVIES, and the RAID stance (3) for computer players.
+	if (unit_is(g, u, 0x143)) {
+		u.unit_masks2 |= umask2::kAttackCivies;
+		if (!(g.leaders[size_t(who)].flags & leaderflag::kHuman)) u.stance = 3;  // Unit::set_stance(3, 0)
+	} else {
+		u.unit_masks2 &= ~umask2::kAttackCivies;
+	}
+	// Lakota (0x13, lakota_food) citizens / scouts / stable units and Americans (0x14, americans_barracks_gather)
+	// barracks units other than scouts: the leader's gather rates are recomputed.
+	if (who < 8) {
+		Leader& LR = g.leaders[size_t(who)];
+		const Type& T0 = *u.ptype;
+		if (has_tribe_bonus(g, who, 0x13) && RON_K(g, "lakota_food") != 0 &&
+		    (T0.type == 50 || T0.type == 51 || unit_is(g, u, 0x45) || T0.where == 0x1ac))
+			LR.flags |= leaderflag::kRecompute;
+		if (has_tribe_bonus(g, who, 0x14) && RON_K(g, "americans_barracks_gather") != 0 && T0.where == 0x1ab &&
+		    !unit_is(g, u, 0x45))
+			LR.flags |= leaderflag::kRecompute;
+	}
 
 	// Guys: squad_size + crew_size; new ones start cleared (Guy::clear), existing ones keep their state.
 	const int32_t n = u.ptype->squad_size + u.ptype->crew_size;
@@ -447,11 +482,11 @@ void unit_init(Game& g, Unit& u, int32_t who, int32_t type, int32_t o, int32_t x
 		if (u.ptype->unit_flags & 0x4000000) g.leaders[size_t(who)].gov_hero_frame = g.frame;
 	} else if (who < 8 && (u.ptype->unit_flags2 & 8) && u.ptype->domain == 0)
 		u.cara = int16_t(caravans_init(g, who, o));
-	u.myhits = u.ptype->hits;
-	u.myarmor = int16_t(u.ptype->armor);  // Unit::update_armor @6054c0 (leader bonuses: TODO, combat-spec 5.1)
+	unit_update_hits(g, u);  // Unit::init: update_hits(0), update_los, update_speed, update_armor
 	u.damage_frac = 0;
 	unit_update_los(g, u);
 	update_speed(g, u);
+	unit_update_armor(g, u);
 	object_update_seen(g, u, false);
 	if ((g.leaders[size_t(who)].flags & 0xc) != leaderflag::kHuman) u.unit_masks |= umask::kAiControl;
 	unit_init_transport(g, u);

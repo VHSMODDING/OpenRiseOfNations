@@ -9,6 +9,7 @@
 
 #include "sim/game.hpp"
 #include "sim/groups.hpp"
+#include "sim/production.hpp"
 #include "sim/trig.hpp"
 
 #pragma clang fp contract(off)
@@ -24,20 +25,8 @@ bool valid_on_map_unit(const Object* ob) {
 }
 int32_t wmul(int32_t a, int32_t b) { return int32_t(uint32_t(a) * uint32_t(b)); }
 
-// LeaderData::current_upgrade @006e3140: the leader's current upgrade of a type. TODO(techs): needs the leader's
-// researched techs and tribe; without techs no upgrade is available, so the type itself.
-int32_t current_upgrade(const Game& g, int32_t who, int32_t t) {
-	(void)g;
-	(void)who;
-	return t;
-}
-
-// UnitData::is_caravan (type vtable +0x130). TODO(trade): caravans are not simulated; the merchant role bit is not
-// traced, so none.
-bool is_caravan(const Unit& u) {
-	(void)u;
-	return false;
-}
+// UnitData::is_caravan -> UnitTypeData::is_caravan (type vtable +0x130): unit_flags2 & 8.
+bool is_caravan(const Unit& u) { return (u.ptype->unit_flags2 & 8) != 0; }
 
 // The type Form::categorize lays a captain out as: a transport carrying a unit to land uses the carried unit's type;
 // a land unit that can transport itself, sent onto water, the leader's transport barge (merchant fleet for caravans).

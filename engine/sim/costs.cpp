@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "sim/fog.hpp"
+#include "sim/heroes.hpp"
 #include "sim/production_internal.hpp"
 
 namespace ron::sim {
@@ -829,8 +830,23 @@ int32_t construct_time(const Game& g, const Build& b, int32_t all) {
 		if (!other) v = 1;
 	}
 	if (all == 0) {
-		// Hanging Gardens in the same city (hanging_gardens_build_time, 0 in the stock rules): TODO with wonder
-		// cities. The President nearby: heroes not ported.
+		// Hanging Gardens (own, not a CTW conquest one) in the same city as a non-wonder building.
+		const int32_t hg = has_wonder_bits(g, who, ptype::kHangingGardens);
+		if (!is_wonder_type(b.type) && hg != 0 && !(hg & 2) && b.city >= 0) {
+			const auto& W = g.wonder_records[size_t(who)];
+			for (int32_t i = 0; i < LD(g, who).wonder_mark && size_t(i) < W.size(); i++) {
+				const Wonder& wr = W[size_t(i)];
+				if (!(wr.wonder_flags & 1)) continue;
+				const Build* wb = g.build(who, wr.o);
+				if (wb && wb->type == ptype::kHangingGardens && wb->city == b.city) {
+					v = ((100 - K("hanging_gardens_build_time")) * v) / 100;
+					break;
+				}
+			}
+		}
+		// THEPRESIDENT (0x163) nearby (unsigned division, as the original).
+		if (has_general(g, b, 0, 0x163) >= 0)
+			v = int32_t((uint32_t(v) * 100u) / uint32_t(K("thepresident_building_speed") + 100));
 		if (tb(g, who, 18) && is_t(g, b.type, ptype::kSenate) && K("iroquois_quick_senate") != 0 &&
 		    LD(g, who).high_buildings[ptype::kSenate - kBuilds] == 0)
 			v = 0;

@@ -148,10 +148,10 @@ void cast_transport(Game& g, int32_t o, int32_t who) {
 	Unit& u = *g.unit(who, o);  // (init_unit may grow the slot list)
 	Unit& boat = *g.unit(who, bo);
 	// (S_TRANSPORTLOAD when on screen and seen.) Marines (is 0x77) make it a marine barge: unit_masks2 0x200, then
-	// update_hits (vslot 0x15c: + americans_marine_hp_bonus) and update_speed (its marine term is still a TODO there).
+	// update_hits (vslot 0x15c: + americans_marine_hp_bonus) and update_speed (+ the marine speed term).
 	if (unit_is(g, u, 0x77)) {
 		boat.unit_masks2 |= umask2::kMarineBarge;
-		boat.myhits += RON_K(g, "americans_marine_hp_bonus");  // update_hits(0) (other terms TODO)
+		unit_update_hits(g, boat);
 		update_speed(g, boat);
 	}
 	unit_same_damage(g, boat, o, who);

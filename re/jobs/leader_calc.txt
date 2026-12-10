@@ -1,0 +1,3 @@
+re/decomp/leader
+Leader::calc_unit_stats$
+LeaderData::get_temple_range$

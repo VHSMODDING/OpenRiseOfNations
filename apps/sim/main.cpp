@@ -629,6 +629,7 @@ struct FogOpts {
 	bool script_log = false;          // --script-log: script run-time messages and prints
 	std::string scenario_path;        // the scenario file (the scenario script is <dir>/<base>.bhs)
 	int32_t snap_at = -1;             // --snap-at F: after frame F, snapshot the game and go on in a fresh one loaded from it
+	bool stats = false;               // --stats: unit stats (speed, LOS, hits, armor, attack, range) per leader and type at the end
 };
 
 // The presentation queue of the scenario builtins (sim/script_ui.hpp), printed as it fills (--script-log).
@@ -1522,6 +1523,29 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 		}
 	}
 	rr.final_frame = g->frame;
+	if (print && fo.stats) {
+		// One line per (leader, type, stats) combination of the living captains, with its count.
+		std::vector<std::string> lines;
+		for (int32_t who = 0; who < 8; who++) {
+			for (int32_t o = 0; o < g->objects[size_t(who)].unit_mark; o++) {
+				const Unit* u = g->unit(who, o);
+				if (!u || !u->alive() || u->o_up >= 0) continue;
+				char buf[256];
+				std::snprintf(buf, sizeof buf, "L%d tribe %2d %-24s speed %3d los %2d hp %4d armor %2d attack %4d range %2d", who,
+				              g->leaders[size_t(who)].tribe, to_utf8(u->ptype->name).c_str(), int(u->myspeed), object_los(*g, *u),
+				              obj_hits(*g, *u), obj_armor(*g, *u), obj_attack(*g, *u), obj_max_range(*g, *u));
+				lines.push_back(buf);
+			}
+		}
+		std::sort(lines.begin(), lines.end());
+		std::printf("\nunit stats at frame %d (count, leader, type, stats):\n", g->frame);
+		for (size_t i = 0; i < lines.size();) {
+			size_t j = i;
+			while (j < lines.size() && lines[j] == lines[i]) j++;
+			std::printf("  %4zu  %s\n", j - i, lines[i].c_str());
+			i = j;
+		}
+	}
 	if (print) {
 		std::printf("\nmoved units (target, start -> end, distance left, arrival frame, frames moving, max step):\n");
 		for (const Tracked& t : rr.tracked) {
@@ -1692,9 +1716,10 @@ int main(int argc, char** argv) {
 				for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
 					const Unit* u = g.unit(who, o);
 					if (!u || !u->alive()) continue;
-					std::printf("  unit %d:%-4d %-24s (%6d,%6d) angle %08x speed %d los %d%s%s\n", who, o,
-					            type_name(g, u->type).c_str(), u->x, u->y, u->angle, int(u->myspeed), object_los(g, *u),
-					            u->on_map() ? "" : " inside", u->o_up >= 0 ? " follower" : "");
+					std::printf("  unit %d:%-4d %-24s (%6d,%6d) angle %08x speed %d los %d hp %d armor %d attack %d range %d%s%s\n",
+					            who, o, type_name(g, u->type).c_str(), u->x, u->y, u->angle, int(u->myspeed),
+					            object_los(g, *u), obj_hits(g, *u), obj_armor(g, *u), obj_attack(g, *u),
+					            obj_max_range(g, *u), u->on_map() ? "" : " inside", u->o_up >= 0 ? " follower" : "");
 				}
 			}
 			print_production(g, true);
@@ -1718,6 +1743,7 @@ int main(int argc, char** argv) {
 		if (const char* df = arg_value(argc, argv, "--difficulty")) fo.difficulty = int32_t(std::strtol(df, nullptr, 0));
 		fo.scripts = !has_flag(argc, argv, "--no-scripts");
 		fo.script_log = has_flag(argc, argv, "--script-log");
+		fo.stats = has_flag(argc, argv, "--stats");
 		fo.scenario_path = std::filesystem::absolute(file).string();
 		const RunResult a = run(files, sc, rules, art.get(), seed, frames, scripts, dump_every, digest_every, true, fo,
 		                        combat_every, prod_every);
