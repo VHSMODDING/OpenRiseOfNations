@@ -223,7 +223,10 @@ public:
 	bool commandResourceHintAt(Pt p, uint32_t m);  // execute_at_cursor: citizens on trees / mountain / oil / goods
 	bool resourceHintAtGround(simd_float2 g, const std::vector<int32_t>& objs, uint32_t m);
 	void transportHint(int32_t x, int32_t y);  // execute_at_cursor: a ground unit sent across water
-	void orderFeedback(uint32_t off);
+	void orderFeedback(uint32_t off, const char* sound = "INVALID_ORDER");
+	bool merchantHintAt(Pt p);
+	bool merchantHintAtGround(simd_float2 g);
+	bool rallyOnObjectAt(Pt p, uint32_t m);  // buildings selected: the rally point on the object under the cursor  // execute_at_cursor: merchants / fishermen on a good (true: refused, no order)
 	bool validateQueueUp(const std::vector<int32_t>& builds, int32_t t);  // GroupOut::issue_queue_up @708c90
 	std::string sayNoWar();  // Game::say_no_war @592b00
 	void pingPathAdd(Pt p);  // PingSplineGenerator::add_coord
@@ -274,6 +277,7 @@ public:
 	// --tech T (headless tests): the local player gains tech T (gain_tech, no notification).
 	void testGrantTech(int32_t t);
 	void testSetEndTech(int32_t n);
+	int32_t testSpawnUnit(int32_t who, int32_t type, int32_t x, int32_t y);
 	int32_t testSpawnBuild(int32_t who, int32_t type, int32_t x, int32_t y);
 	// --stock N (headless tests): the local player's six goods set to N.
 	void testSetStock(int32_t n);

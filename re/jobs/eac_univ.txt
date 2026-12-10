@@ -1,0 +1,2 @@
+re/decomp/airrange/eac_asm.txt
+007c7270-007c72f0

@@ -1,0 +1,4 @@
+re/decomp/airrange
+GroupData::is_in_air_range.*
+UnitData::in_air_range.*
+UnitData::is_in_air_range.*

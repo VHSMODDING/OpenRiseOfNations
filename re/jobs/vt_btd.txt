@@ -1,0 +1,4 @@
+/private/tmp/claude-501/-Users-yohanmbp-Documents-DEV-MacOS-RISE/da5ca588-1509-4ed1-aadb-e7aa9ed7f5f1/scratchpad/vt_btd.txt
+BuildTypeData
+UnitTypeData
+TypeData

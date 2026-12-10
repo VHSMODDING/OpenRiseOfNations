@@ -316,6 +316,10 @@ int32_t MapRenderer::testSpawnBuild(int32_t who, int32_t type, int32_t x, int32_
 	return o;
 }
 
+int32_t MapRenderer::testSpawnUnit(int32_t who, int32_t type, int32_t x, int32_t y) {
+	return _game ? ron::sim::init_unit(*_game, who, type, x, y) : -1;  // test only (outside the command stream)
+}
+
 void MapRenderer::testSetStock(int32_t n) {
 	if (_game) _game->leaders[size_t(localPlayer())].bucket.fill(n);
 }
@@ -938,6 +942,30 @@ void MapRenderer::stepSimulation(int frames) {
 			std::printf("frame %d: right-click (%d, %d) with %zu citizen(s): %s\n", _game->frame, rx, ry, cits.size(),
 			            resourceHintAtGround(simd_make_float2(float(rx), float(ry)), cits, 0) ? "handled" : "falls through");
 		}
+		// RON_STATSPOT_TEST=frame,kind,id,right: the action of a click on a stats panel line (the spots themselves
+		// need a drawn HUD; --hover checks their geometry).
+		static const char* sspot = getenv("RON_STATSPOT_TEST");
+		int sk = 0, si = 0, sr = 0;
+		if (_headless && sspot && std::sscanf(sspot, "%d,%d,%d,%d", &rf, &sk, &si, &sr) == 4 && rf == _game->frame) {
+			hud::Action a;
+			a.kind = hud::ActionKind::StatSpot, a.option = sk, a.index = si, a.object = sr;
+			handleHudAction_modifiers(a, 0);
+			std::printf("frame %d: stat spot %d:%d -> diplo %d whom %d, %zu unit(s) %zu building(s) selected\n", _game->frame, sk, si,
+			            int(_diploOn), _diploWhom, _selected.size(), _selectedBuilds.size());
+		}
+		// RON_MCLICK_TEST=frame,x,y: the same with every own merchant and fisherman selected (merchantHintAtGround).
+		static const char* mclick = getenv("RON_MCLICK_TEST");
+		if (_headless && mclick && std::sscanf(mclick, "%d,%d,%d", &rf, &rx, &ry) == 3 && rf == _game->frame) {
+			const int me = localPlayer();
+			_selected.clear();
+			for (int32_t o = 0; me >= 0 && o < _game->objects[size_t(me)].unit_mark; o++) {
+				const ron::sim::Unit* u = _game->unit(me, o);
+				if (u && u->alive() && (ron::sim::type_is(*u->ptype, ron::sim::ptype::kMerchant) || ron::sim::type_is(*u->ptype, ron::sim::etype::kFishermen)))
+					_selected.push_back({me, o});
+			}
+			std::printf("frame %d: right-click (%d, %d) with %zu merchant(s) / fishermen: %s\n", _game->frame, rx, ry, _selected.size(),
+			            merchantHintAtGround(simd_make_float2(float(rx), float(ry))) ? "refused" : "move goes on");
+		}
 	}
 	if (frames > 0) syncSimBuildings();
 }
@@ -1318,11 +1346,11 @@ bool MapRenderer::commandTradeAt(Pt p, uint32_t m) {
 	return true;
 }
 
-void MapRenderer::orderFeedback(uint32_t off) {
+void MapRenderer::orderFeedback(uint32_t off, const char* sound) {
 	const std::string text = locStrings().translated_at_offset(off);
 	if (_sviewOn) {
 		_sview.set_feedback(text, scriptEnv());
-		_sview.play_global("INVALID_ORDER", scriptCallbacks());
+		_sview.play_global(sound, scriptCallbacks());
 	}
 	if (_headless && _game) std::printf("frame %d: feedback: %s\n", _game->frame, text.c_str());
 }
@@ -1491,6 +1519,25 @@ bool MapRenderer::commandAirstrikeAt(Pt p) {
 	const int me = localPlayer();
 	int32_t tw = -1, to = -1, type = -1;
 	if (!pickAt_who_o_type(p, tw, to, type) || tw == me || !ron::sim::is_enemy(*_game, me, tw)) return false;
+	// Console::execute_at_cursor: GroupData::is_in_air_range fails -> RED ping of the target, "You do not have the
+	// range to reach this target." (0x35d4) with S_INVALID_ORDER, no order. The selection is the unit group when
+	// it has units, else the building group.
+	if (const ron::sim::Object* t = _game->object(tw, to)) {
+		std::vector<int32_t> group;
+		bool buildings = false;
+		for (const auto& [who, o] : _selected)
+			if (who == me) group.push_back(o);
+		if (group.empty()) {
+			buildings = true;
+			for (const auto& [who, o] : _selectedBuilds)
+				if (who == me) group.push_back(o);
+		}
+		if (!ron::sim::group_in_air_range(*_game, me, group, buildings, *t)) {
+			if (_sviewOn) _sview.add_event(float(t->x), float(t->y), 0xFFFF0000, scriptEnv());
+			orderFeedback(0x35d4);
+			return true;
+		}
+	}
 	issueAs_block(me, [&]() -> bool { return _cm.issue_flight(*_game, objs, to, tw); });
 	return true;
 }
@@ -1524,6 +1571,7 @@ void MapRenderer::commandMoveAt(Pt p, uint32_t m) {
 		}
 	}
 	if (commandAttackAt(p)) return;
+	if (merchantHintAt(p)) return;
 	const simd_float2 g = groundAt(p);
 	const int32_t x = int32_t(std::lround(std::clamp(g.x, 0.0f, _mesh.width - 1))),
 	              y = int32_t(std::lround(std::clamp(g.y, 0.0f, _mesh.height - 1)));
@@ -1532,6 +1580,92 @@ void MapRenderer::commandMoveAt(Pt p, uint32_t m) {
 	for (const auto& [who, o] : _selected) by_owner[who].push_back(o);
 	for (const auto& [who, objs] : by_owner) issueMoveWho_objects_x_y(who, objs, x, y);
 	std::printf("move %zu unit(s) to (%d, %d) at frame %d\n", _selected.size(), x, y, _game->frame);
+}
+
+// Console::execute_at_cursor, merchants (COUNT_TYPE 61) or fishermen (317) right-clicking a seen good (find_good, not
+// oil) with no object under the cursor. A friendly unit of that kind (the good's medium: fishermen on the ocean,
+// merchants on land) other than the first selected one within 0x300 of the good is already on it: RED ping of the
+// good, S_INVALID_MERCHANT, "You already have Fishermen / a Merchant collecting this resource" (0x36c4 / 0x36d8),
+// no order. Otherwise on land, the 121 move offsets around the clicked tile are tried for a merchant spot
+// (good_merchant_spot and not invalid_loc): none -> RED ping, S_INVALID_MERCHANT, "No room for merchant to unpack"
+// (0x36ec); else (and always on water) a GREEN ping and S_MERCHANT_ACK. In both cases the move goes on (the
+// merchant unpacks by itself when it gets there). good_merchant_spot: calc_gather writes
+// its rare / good_obj / BAD_FISH fields (restored after): seat-local code must not change the simulation.
+bool MapRenderer::merchantHintAt(Pt p) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	if (!_game || me < 0) return false;
+	const sim::Unit* first = nullptr;
+	for (const auto& [who, o] : _selected) {
+		const sim::Unit* u = _game->unit(who, o);
+		if (who == me && u && u->alive() && (sim::type_is(*u->ptype, sim::ptype::kMerchant) || sim::type_is(*u->ptype, sim::etype::kFishermen)))
+			first = first ? first : u;
+	}
+	if (!first) return false;
+	int32_t pw = -1, po = -1, pt = -1;
+	if (pickAt_who_o_type(p, pw, po, pt)) return false;
+	return merchantHintAtGround(groundAt(p));
+}
+
+bool MapRenderer::merchantHintAtGround(simd_float2 g) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	if (!_game || me < 0) return false;
+	const sim::Unit* first = nullptr;
+	for (const auto& [who, o] : _selected) {
+		const sim::Unit* u = _game->unit(who, o);
+		if (who == me && u && u->alive() && (sim::type_is(*u->ptype, sim::ptype::kMerchant) || sim::type_is(*u->ptype, sim::etype::kFishermen))) {
+			first = u;
+			break;
+		}
+	}
+	if (!first) return false;
+	const sim::GoodObj* best = nullptr;
+	float bestd = 450;
+	for (const sim::GoodObj& gd : _game->goods) {
+		if (!gd.alive() || !sim::good_is_seen(*_game, gd, me)) continue;
+		const float d = simd_distance(g, simd_make_float2(float(gd.x), float(gd.y)));
+		if (d < bestd) bestd = d, best = &gd;
+	}
+	if (!best || best->type == sim::ptype::kOil) return false;
+	const sim::World& w = _game->world;
+	const int32_t gwx = best->x / 0x300, gwy = best->y / 0x300;
+	const bool ocean = w.in_w(gwx, gwy) && w.is_ocean(gwx, gwy);
+	const int32_t kind = ocean ? sim::etype::kFishermen : sim::ptype::kMerchant;
+	const bool already = sim::objects_find_unit(*_game, best->x, best->y, sim::search::kFriendly, me, 0x300, 0,
+	                                            sim::filter::kNotMe, first->o, first->who, sim::filter::kType, kind, 0) >= 0;
+	auto ping = [&](uint32_t color) {
+		if (_sviewOn) _sview.add_event(float(best->x), float(best->y), color, scriptEnv());
+	};
+	if (already) {
+		ping(0xFFFF0000);
+		orderFeedback(ocean ? 0x36c4 : 0x36d8, "INVALID_MERCHANT");
+		return true;
+	}
+	bool found = ocean;
+	if (!ocean) {
+		// calc_gather writes rare / good_obj / BAD_FISH: restored afterwards (seat-local code must not touch the sim).
+		sim::Unit& probe = *_game->unit(first->who, first->o);
+		const auto rare = probe.rare;
+		const auto good_obj = probe.good_obj;
+		const auto masks = probe.unit_masks;
+		const int32_t tx0 = int32_t(std::clamp(g.x, 0.0f, _mesh.width - 1)) / 0xc0,
+		              ty0 = int32_t(std::clamp(g.y, 0.0f, _mesh.height - 1)) / 0xc0;
+		for (int32_t k = 0; k < 0x1e4 / 4 && !found; k++) {
+			const int32_t tx = tx0 + sim::move_x[size_t(k)], ty = ty0 + sim::move_y[size_t(k)];
+			if (!w.in_t(tx, ty) || !sim::good_merchant_spot(*_game, probe, tx, ty)) continue;
+			found = sim::unit_invalid_loc(*_game, probe, tx, ty, false, false, false, false, false) == 0;
+		}
+		probe.rare = rare, probe.good_obj = good_obj, probe.unit_masks = masks;
+	}
+	if (found) {
+		ping(0xFF00FF00);
+		if (_sviewOn) _sview.play_global("MERCHANT_ACK", scriptCallbacks());
+	} else {
+		ping(0xFFFF0000);
+		orderFeedback(0x36ec, "INVALID_MERCHANT");
+	}
+	return false;
 }
 
 // Console::execute_at_cursor, the move: the group's first unit, a ground one (type domain 0), sent to an explored
@@ -3492,7 +3626,7 @@ std::pair<std::string, int> MapRenderer::groupName(int n) {
 // "Empty", or "Camera" for a bookmark (icon 0x11 / 0x12); a named group (update_name, groupName above) its name and
 // statwin icon; otherwise one object its type name (none alive: "Unit" / "Building"), several "Units" / "Buildings"
 // (icon 0x13 for buildings); then " (" n ")". Lines carry flag 4 (room for the group icon) and the icon row in
-// `extra`. TODO(stats): clicks on the lines (add_spot) are not handled.
+// `extra`. Clicks: Hud stat spots (kind 1, id = group).
 void MapRenderer::fillStatGroups(std::vector<hud::StatEntry>& out) {
 	namespace sim = ron::sim;
 	const sim::Game& g = *_game;
@@ -3727,6 +3861,7 @@ void MapRenderer::fillStatEconomy(std::vector<hud::StatEntry>& out) {
 		}
 		case 5: {
 			line(S(0x10d24));
+			out.back().who = -1;  // add_line(-1, ...): the title has no spot
 			static constexpr int32_t kBlds[16] = {pt::kLibrary, pt::kSenate, pt::kTemple, pt::kMarket, pt::kUniversity, pt::kGranary,
 			                                      pt::kLumberMill, pt::kSmelter, pt::kFortX, pt::kTower, pt::kBarracks, pt::kStable,
 			                                      pt::kSiegeFactory, pt::kDock, pt::kAirbase, pt::kMissileSilo};
@@ -3745,6 +3880,7 @@ void MapRenderer::fillStatEconomy(std::vector<hud::StatEntry>& out) {
 				if (n == 0) continue;
 				const int32_t c = sim::current_upgrade(g, me, b);
 				line(typeName(c) + S(0x10bf8) + std::to_string(n) + S(0x10c0c));
+				out.back().who = c;  // add_line(current_upgrade, ...): the spot's id (OPTION_CYCLE_BUILDING)
 			}
 			break;
 		}
@@ -3976,6 +4112,7 @@ hud::State MapRenderer::makeHudState() {
 		// Options::describe @724460: a type's name and its cost (Scene::set_good_required: {*1#ICONn amount} when
 		// affordable, {*2...} when not, ", " between goods, in " (Cost: ...)").
 		if (!_game || o.object < 0 || o.object >= ron::sim::kNumTypes) return;
+		if (o.option == hud::kOptDiplo || o.option == 180) return;  // the object is a leader / a tribe (StatWin lines)
 		if (o.option == hud::kOptBuy || o.option == hud::kOptSell) {
 			// Options::describe @724460, BUY / SELL (@724af4), by the help verbosity v (prefs +0x14, message_detail):
 			//   Alt: "{Buy all $GOODTYPE0}"-like lines 0xd3b8 (v >= 2) / 0xd3cc, sell 0xd3e0 / 0xd3f4;
@@ -4053,6 +4190,8 @@ hud::State MapRenderer::makeHudState() {
 	if (_game && _statShown && _statMode != 0) fillStatEntries(s.stat_entries);
 	s.stat_mode = _statMode;
 	s.frame = _game ? _game->frame : 0;
+	s.viewer = _game ? localPlayer() : -1;
+	s.viewer_tribe = s.viewer >= 0 && s.viewer < 8 ? _game->leaders[size_t(s.viewer)].tribe : -1;
 	s.paused = _paused;
 	s.speed = _speed;
 	s.cannon = 0, s.cannon_left = -1;
@@ -4826,6 +4965,29 @@ void MapRenderer::handleHudAction_modifiers(const hud::Action& a, uint32_t m) {
 			break;
 		case hud::ActionKind::MinimapOrder: orderAtWorldX_y_modifiers(a.wx, a.wy, m); break;
 		case hud::ActionKind::Option: runOption_object_modifiers(a.option, a.object, m); break;
+		case hud::ActionKind::StatSpot: {
+			// StatWin::on_spot_left_click / on_spot_right_click @7f0cb0 / @7f0db0.
+			const int me = localPlayer();
+			if (a.option == 0 && a.object == 0) {
+				// A leader line: OPTION_DIRECT_DIPLO for a met other leader (LeaderData treaties[who] & 1).
+				if (_game && me >= 0 && a.index >= 0 && a.index < 8 && a.index != me && (_game->leaders[size_t(me)].treaty(a.index) & 1)) {
+					openDiplo();
+					_diploWhom = a.index;
+				}
+			} else if (a.option == 1 && a.index >= 0 && a.index < 10) {
+				// A group line: the console key of group n ('0' + n). Left: Shift held -> Shift+n (add), else n
+				// (recall); right: Shift held -> Shift+n, else Ctrl+n (store).
+				static const unsigned short codes[10] = {29, 18, 19, 20, 21, 23, 22, 26, 28, 25};
+				KeyEvent e;
+				e.keyCode = codes[a.index];
+				const bool shift = (m & NSEventModifierFlagShift) != 0;
+				e.modifierFlags = shift ? NSEventModifierFlagShift : a.object ? NSEventModifierFlagControl : 0;
+				handleGroupKey(e);
+			} else if (a.option == 2 && a.object == 0 && a.index >= 0) {
+				runGlobalOption_param(101, a.index);  // OPTION_CYCLE_BUILDING / type
+			}
+			break;
+		}
 		case hud::ActionKind::SelectIndex: {
 			if (a.index < int(_hudState.selection.size())) {
 				const hud::Object& o = _hudState.selection[size_t(a.index)];
@@ -4890,6 +5052,45 @@ void MapRenderer::orderAtWorldX_y_modifiers(float x, float y, uint32_t m, int ki
 		issueAs_block(me, [&]() -> bool { return _cm.issue_gather_point(*_game, objs, ix, iy, 0, add); });
 		std::printf("rally %zu building(s) at (%d, %d)\n", objs.size(), ix, iy);
 	}
+}
+
+// Console::execute_at_cursor with buildings selected and an object under the cursor (find_target): an own active
+// University while the selection holds a city (COUNT_TYPE 414) -> "To gain Knowledge you must build Scholars at your
+// University" (0x35e8, RED, S_INVALID_ORDER), no order. A building of the selection itself without the Advanced Menu
+// or One Click Garrison prefs (player_profile.prefs 2 / 0x200) -> "Right-Clicking to garrison inside same building
+// only works if you turn on Advanced Options." (0x35fc), no order. Otherwise the rally point goes on the object
+// (issue_gather_point at its position, action 2 on an enemy, else 1; Shift / Ctrl add a waypoint) with a GREEN ping.
+bool MapRenderer::rallyOnObjectAt(Pt p, uint32_t m) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	if (!_game || me < 0) return false;
+	const std::vector<int32_t> objs = ownSelectedBuilds();
+	if (objs.empty()) return false;
+	int32_t tw = -1, to = -1, tt = -1;
+	if (!pickAt_who_o_type(p, tw, to, tt)) return false;
+	const sim::Object* t = _game->object(tw, to);
+	if (!t || !t->alive()) return false;
+	if (tw == me && !t->is_unit && sim::type_is(*t->ptype, sim::ptype::kUniversity) && (t->flags & sim::objflag::kActive)) {
+		bool city = false;
+		for (int32_t o : objs)
+			if (const sim::Build* b = _game->build(me, o)) city = city || sim::type_is(*b->ptype, sim::ptype::kVillage);
+		if (city) {
+			orderFeedback(0x35e8);
+			if (_sviewOn) _sview.add_event(float(t->x), float(t->y), 0xFFFF0000, scriptEnv());
+			return true;
+		}
+	}
+	const bool member = tw == me && std::find(objs.begin(), objs.end(), to) != objs.end();
+	if (member && !_advancedMenu && opt::get("one_click_garrison") == 0) {
+		orderFeedback(0x35fc);
+		if (_sviewOn) _sview.add_event(float(t->x), float(t->y), 0xFFFF0000, scriptEnv());
+		return true;
+	}
+	const int32_t action = sim::is_enemy(*_game, me, tw) ? 2 : 1;
+	const bool add = (m & (NSEventModifierFlagShift | NSEventModifierFlagControl)) != 0;
+	issueAs_block(me, [&]() -> bool { return _cm.issue_gather_point(*_game, objs, t->x, t->y, action, add); });
+	if (_sviewOn) _sview.add_event(float(t->x), float(t->y), 0xFF00FF00, scriptEnv());
+	return true;
 }
 
 // ---------------------------------------------------------------- selection (docs/ui-spec.md 4.1)
@@ -5164,6 +5365,7 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 			} else if (!_selected.empty()) {
 				commandMoveAt(toDrawable(p), m);
 			} else if (!_selectedBuilds.empty()) {
+				if (rallyOnObjectAt(p, m)) return;
 				const simd_float2 g = groundAt(toDrawable(p));
 				orderAtWorldX_y_modifiers(g.x, g.y, m);
 			}
