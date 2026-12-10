@@ -900,6 +900,30 @@ void MapRenderer::indexPrevView() {
 
 // One simulation frame per iteration: execute the commands issued since the last step, then Game::do_frame
 // (docs/frame-spec.md section 2). The renderer only reads the views.
+// TerrainOut::terraform_for_building changed the sim's height grid: copy it, then move the land and transition
+// vertices (heights and normals; the land colours keep their load-time shading) and upload them again.
+void MapRenderer::refreshTerrainHeights() {
+	_heightsSeen = _game->heights_changes;
+	if (_game->heights.h.size() != _terrain.heights.size()) return;
+	_terrain.heights = _game->heights.h;
+	const int vx = _terrain.vxs(), vy = _terrain.vys();
+	auto patch = [&](ron::ColorVertex& v) {
+		const int tx = int(std::lround(v.px / 192.0f)), ty = int(std::lround(v.py / 192.0f));
+		if (tx < 0 || ty < 0 || tx >= vx || ty >= vy) return;
+		v.pz = _terrain.height(tx, ty);
+		float n[3];
+		ron::terrain_normal(_terrain, tx, ty, n);
+		v.nx = n[0], v.ny = n[1], v.nz = n[2];
+	};
+	for (ron::ColorVertex& v : _mesh.land) patch(v);
+	_landVB = rg::make_buffer(_mesh.land.data(), _mesh.land.size() * sizeof(ron::ColorVertex));
+	for (size_t i = 0; i < _mesh.transitions.size() && i < _transitions.size(); i++) {
+		auto& vs = _mesh.transitions[i].vertices;
+		for (ron::ColorVertex2& v : vs) patch(v.base);
+		_transitions[i].vb = rg::make_buffer(vs.data(), vs.size() * sizeof(ron::ColorVertex2));
+	}
+}
+
 void MapRenderer::stepSimulation(int frames) {
 	if (!_game) return;
 	for (int i = 0; i < frames; i++) {
@@ -925,6 +949,7 @@ void MapRenderer::stepSimulation(int frames) {
 		fillScriptInput();
 		_game->do_frame();
 		recordAchieve();
+		if (_game->heights_changes != _heightsSeen) refreshTerrainHeights();
 		// Player speed: frames spent zoomed in (the default level and closer) or out. Approximation: the original
 		// syncs Player::synced_frames_zoomed_in / _out; the threshold is not read yet.
 		(_zoom >= 5 ? _playerSpeed.frames_zoomed_in : _playerSpeed.frames_zoomed_out)++;
@@ -7092,6 +7117,7 @@ void MapRenderer::finishResume() {
 		_netSent = _game->frame - 1;
 	}
 	_gameEventsSeen = _game->events.size();
+	if (_game->heights.h != _terrain.heights) refreshTerrainHeights();  // a save made after terraforming
 	if (const ron::sim::ScriptPresentation* p = pres()) _sview.skip_events(*p);
 	_curView = ron::sim::make_view(*_game);
 	_prevView = _curView;

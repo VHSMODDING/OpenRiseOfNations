@@ -640,6 +640,9 @@ private:
 	bool _inPopup;
 	int _popupResult;
 	size_t _gameEventsSeen;
+	// Terraforming (sim heights_changes): the land / transition vertices take the sim's heights again.
+	uint32_t _heightsSeen = 0;
+	void refreshTerrainHeights();
 	std::string _scenarioArg;                       // the scenario path init was given (saves)
 	std::vector<savegame::Save::Popup> _popupLog;   // script popup answers so far (saves)
 	std::vector<savegame::Save::Popup> _replayPopups;  // answers to give back while resuming

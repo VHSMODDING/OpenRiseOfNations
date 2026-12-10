@@ -2,6 +2,8 @@
 // Wall::init, Build::start, Build::activate, hit points, the leader's building counters, gather tiles, disbanding and
 // closing.
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 #include "sim/combat.hpp"
 #include "sim/heroes.hpp"
@@ -33,6 +35,74 @@ namespace {
 
 [[maybe_unused]] Leader& LD(Game& g, int32_t who) { return g.leaders[size_t(who)]; }
 [[maybe_unused]] const Leader& LD(const Game& g, int32_t who) { return g.leaders[size_t(who)]; }
+
+// TerrainOut::terraform_for_building @875210 (x0 / y0 the footprint's tcoord corner, w / h its size): flattens the
+// vertex heights under a new building to their mean. Nothing on the map's outer row / column. The vertices summed:
+// the column at x1 (rows y0-1 .. y1-1), the row at y1 (columns x0-1 .. x1-1), then the rectangle
+// [x0-1, x1) x [y0-1, y1) with x1 = x0 + w + 2, y1 = y0 + h + 2 (clamped to 4 xs - 1 / 4 ys - 1), in that order
+// (float sum, then / count); any vertex at or below 0 cancels. Each vertex of the rectangle is then set to the mean
+// (on the rectangle's edge: (h + mean) / 2), unless its wcoord is open ocean, a tcoord of the 3 x 3 around it is
+// cliff or mountain, its wcoord is not plain land (land 0), or it is a RESOURCE tcoord whose wcoord holds a good.
+// (prep_terrain_lighting, the normals / tangents and TerrainVis::invalidate_wcoord are presentation.)
+bool terraform_for_building(Game& g, int32_t x0, int32_t y0, int32_t w, int32_t h) {
+	Heights& H = g.heights;
+	const World& W = g.world;
+	if (H.h.empty() || x0 == 0 || y0 == 0) return false;
+	const int32_t nx = W.xs * 4;
+	if (x0 == nx - 1 || y0 == nx - 1) return false;  // (the original tests both against 4 xs - 1)
+	const int32_t row = nx + 1;
+	const int32_t ya = std::max(0, y0 - 1), xa = std::max(0, x0 - 1);
+	int32_t yb = h + y0 + 2, xb = x0 + 2 + w;
+	if (W.ys * 4 <= yb) yb = W.ys * 4 - 1;
+	if (nx <= xb) xb = nx - 1;
+	auto at = [&](int32_t x, int32_t y) -> float& { return H.h[size_t(int64_t(row) * y + x)]; };
+	float sum = 0.0f;
+	int32_t n = 0;
+	for (int32_t y = ya; y < yb; y++, n++) {
+		const float v = at(xb, y);
+		sum = sum + v;
+		if (v <= 0.0f) return false;
+	}
+	for (int32_t x = xa; x < xb; x++, n++) {
+		const float v = at(x, yb);
+		sum = sum + v;
+		if (v <= 0.0f) return false;
+	}
+	for (int32_t y = ya; y < yb; y++) {
+		for (int32_t x = xa; x < xb; x++, n++) {
+			const float v = at(x, y);
+			sum = sum + v;
+			if (v <= 0.0f) return false;
+		}
+	}
+	const float mean = sum / float(n);
+	int32_t changed = 0;
+	for (int32_t y = ya; y < yb; y++) {
+		for (int32_t x = xa; x < xb; x++) {
+			const int32_t wx = x >> 2, wy = y >> 2;
+			const WData& d = W.w(wx, wy);
+			if (World::is_ocean(d)) continue;
+			bool rough = false;
+			for (int k = 0; k < 9 && !rough; k++) {
+				const int32_t tx = x + move_x[k], ty = y + move_y[k];
+				if (tx < 0 || ty < 0 || tx >= W.tile_xs || ty >= W.tile_ys) continue;
+				const uint16_t lf = W.t(tx, ty) & tmask::kLowField;
+				rough = lf == tmask::kMountain || lf == tmask::kCliff;
+			}
+			if (rough || d.land != land::kLand) continue;
+			if ((W.t(x, y) & tmask::kResource) && find_good_at_wcoord(g, wx, wy) >= 0) continue;
+			float& v = at(x, y);
+			v = (y == ya || y == yb - 1 || x == xa || x == xb - 1) ? (v + mean) * 0.5f : mean;
+			changed++;
+		}
+	}
+	g.heights_changes++;
+	static const bool trace = std::getenv("RON_TERRAFORM_TRACE") != nullptr;
+	if (trace)
+		std::fprintf(stderr, "terraform f%d rect (%d,%d)-(%d,%d) mean %.2f, %d of %d vertices set\n", g.frame, xa, ya, xb, yb, double(mean),
+		             changed, (xb - xa) * (yb - ya));
+	return true;
+}
 
 int32_t tdist(int32_t ax, int32_t ay) {
 	uint32_t hi = uint32_t(std::abs(ax)), lo = uint32_t(std::abs(ay));
@@ -390,9 +460,37 @@ int32_t init_build_site(Game& g, int32_t who, int32_t type, int32_t x, int32_t y
 	wall_update_hits(g, b, false);
 	build_update_los(g, b);
 	check_ever_seen(g, b, false);
-	// Not preplaced: tile_corner; TerrainOut::terraform_for_building (heights), Terrain::refresh_good_z,
-	// Farms::recalc_heights. TODO(spec 3.12.5): terraforming is not reproduced (heights unchanged), so the Unit::update_z
-	// pass over the 81 / 25 wcoords around the building changes nothing either.
+	// Not preplaced (Wall::init @63e9b0): tile_corner, then unless a FARM TerrainOut::terraform_for_building;
+	// Terrain::refresh_good_z (the goods' z: not kept here, nothing reads it) and Farms::recalc_heights (the farm
+	// meshes) are presentation.
+	if (!preplaced && !type_is(*b.ptype, ptype::kFarm)) {
+		const Footprint f = footprint(*b.ptype, b.x, b.y);
+		terraform_for_building(g, f.x0, f.y0, f.w, f.h);
+	}
+	// Unit::update_z @606590 for the land units on the 81 (a city) or 25 wcoords around the centre wcoord: the unit's
+	// z (find_tcoord_z, flag 1), its guys' z (Guy::update_z).
+	{
+		const int32_t n = is_city_type(*b.ptype) ? 81 : 25, cwx = wcoord_of(b.x), cwy = wcoord_of(b.y);
+		for (int32_t k = 0; k < n; k++) {
+			const int32_t wx = cwx + move_x[k], wy = cwy + move_y[k];
+			if (!g.world.in_w(wx, wy)) continue;
+			const WData& d = g.world.w(wx, wy);
+			int32_t o = d.down, ow = d.down_who;
+			for (int guard = 0; o >= 0 && guard < 100000; guard++) {
+				Object* ob = g.object(ow, o);
+				if (!ob) break;
+				const int32_t no = ob->down, nw = ob->down_who;
+				if (ob->is_unit) {
+					Unit* u = g.unit(ow, o);
+					if (u && u->ptype && u->ptype->domain == 0) {
+						u->z = find_tcoord_z(g, tcoord_of(u->x), tcoord_of(u->y), 1);
+						for (Guy& gy : u->guys) guy_update_z(g, *u, gy);
+					}
+				}
+				o = no, ow = nw;
+			}
+		}
+	}
 	// ---- Build::init (continued)
 	build_clear_gather(g, b);
 	if (!preplaced) l.buildings_built++;

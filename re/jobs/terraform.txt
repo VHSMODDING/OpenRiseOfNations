@@ -1,0 +1,8 @@
+re/decomp/terraform
+TerrainOut::terraform_for_building.*
+TerrainOut::terraform.*
+Terrain::refresh_good_z.*
+Farms::recalc_heights.*
+Terrain::get_z.*
+TerrainOut::set_height.*
+TerrainOut::get_height.*

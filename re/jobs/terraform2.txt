@@ -1,0 +1,5 @@
+re/decomp/terraform
+Build::init$
+ObjectsData::find_good_at.*
+BuildData::tile_corner.*
+Object::tile_corner.*

@@ -2,6 +2,7 @@
 // recalculation of Leaders::process_all (docs/production-spec.md section 7, 6.10, economy-spec 7.1).
 #include <algorithm>
 
+#include "sim/capture.hpp"
 #include "sim/combat.hpp"
 #include "sim/fog.hpp"
 #include "sim/game.hpp"
@@ -1073,7 +1074,11 @@ void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notif
 		l.gov = t;
 		if (is_t(g, t, ptype::kGovCapitalism) && g.frame != 0) bucket_add(g, who, 5, cst(g, "capitalism_oil_gift"));
 	}
-	// 32-33. TODO(victory): tech-race victory.
+	// 32. Tech race (info.victory 9, VICTORY_TECH_RACE), not CTW: the age that reaches ending_technology wins
+	// (victory(3 = VICTORY_BY_TECH_RACE, 0); gain_tech @6dcb60 then goes on with the following steps).
+	if (is_age_type(t) && g.info.victory == 9 && !g.ctw && l.age == int32_t(g.info.ending_technology)) leader_victory(g, who, 3, 0);
+	// 33. CTW: every epoch tech (raw epochs 0x6959b, the 28 of them) wins the tech race.
+	if (g.ctw && is_epoch_type(t) && g.info.victory == 9 && l.epochs == 28) leader_victory(g, who, 3, 0);
 	// 35. GRANARY2..5 (first match).
 	for (int32_t b = 699; b <= 702; b++) {
 		if (get_preq(g, b, 0, who) == t) {
