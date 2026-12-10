@@ -1,0 +1,6 @@
+re/decomp/leader/callers.txt
+1
+Unit::update_hits$
+Unit::update_armor$
+Unit::update_speed$
+Object::update_hits$

@@ -1,0 +1,2 @@
+re/decomp/spells3
+Build::finished$

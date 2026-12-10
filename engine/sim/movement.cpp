@@ -7,6 +7,10 @@
 
 #include "sim/ai.hpp"
 #include "sim/combat.hpp"
+#include "sim/combat_internal.hpp"
+#include "sim/fog.hpp"
+#include "sim/production.hpp"
+#include "sim/spells.hpp"
 #include "sim/economy.hpp"
 #include "sim/game.hpp"
 #include "sim/groups.hpp"
@@ -89,23 +93,32 @@ void update_speed(Game& g, Unit& u0) {
 	Unit& u = *up;
 	const Type& t = *u.ptype;
 	const Constants& c = g.rules->constants;
+	const int32_t who = u.who;
+	const bool led = who >= 0 && who < 8;
 	int32_t base = t.moves;
-	if (t.domain == 1 && (t.unit_flags & 0x10)) {
-		// TODO(techs): += (leader +0x6eb8 -> +0xe8 ^ 0x63187, the transport level) * military_transport_bonus (0x3c)
-	}
-	if (u.unit_masks2 & 0x200) {
-		// TODO(techs): += the same level * americans_marine_speed_bonus (0x86c)
-	}
+	// Transports and marine barges: + the military library level (LeaderDataEncrypt +0xe8 = epoch[0]) x bonus.
+	if (led && t.domain == 1 && (t.unit_flags & 0x10)) base += g.leaders[size_t(who)].epoch[0] * c.at(0x3c);
+	if (led && (u.unit_masks2 & umask2::kMarineBarge)) base += g.leaders[size_t(who)].epoch[0] * c.at(0x86c);
 	int32_t s = c.at(0x4) * base;  // unit_move_speed
-	// TODO(leader): objmask 0x2000 with the leader's whales bit: s = (whales_ships_move + 100) * s / 100
+	if (led && (t.obj_masks & 0x2000) && has_rare(g, who, 31)) s = ((RON_K(g, "whales_ships_move") + 100) * s) / 100;
 	if (unit_is(g, u, 0x68)) s = s * 36 / 32;
 	else if (unit_is(g, u, 0x66)) s = s * 34 / 32;
 	else if (unit_is(g, u, 100)) s = s * 32 / 27;
 	else if (unit_is(g, u, 0x62)) s = s * 30 / 24;
-	// TODO(tribe bonuses, wonders, techs), in this order: Bantu (tribe bonus 3; where 0x1ab, types 50/51 or is 0x42)
-	// (bantu_units_move + 100) * s / 100; where 0x1ae/0x1af: French (bonus 10) french_siege_move, Versailles (wonder
-	// 0x218) versailles_units_move; air with the aluminum bit aluminum_air_speed; is 0x3a: s += spy_upgrade * s / 4;
-	// heroes: general_upgrade; supply: supply_upgrade; types 50/51 with tribe bonus 0: aztec_move_speed.
+	if (led) {
+		// Bantu (tribe bonus 3): barracks units, citizens and MILITIA (is 0x42).
+		if ((t.where == 0x1ab || t.type == 50 || t.type == 51 || unit_is(g, u, 0x42)) && has_tribe_bonus(g, who, 3))
+			s = ((RON_K(g, "bantu_units_move") + 100) * s) / 100;
+		if (t.where == 0x1ae || t.where == 0x1af) {  // siege workshop / factory units
+			if (has_tribe_bonus(g, who, 10)) s = ((RON_K(g, "french_siege_move") + 100) * s) / 100;
+			if (has_wonder(g, who, 0x218)) s = ((RON_K(g, "versailles_units_move") + 100) * s) / 100;  // Versailles
+		}
+		if (t.domain == 2 && has_rare(g, who, 30)) s = ((RON_K(g, "aluminum_air_speed") + 100) * s) / 100;
+		if (unit_is(g, u, 0x3a)) s += (spy_upgrade(g, who) * s) / 4;
+		if (t.unit_flags2 & 0x20) s += (general_upgrade(g, who) * s) / 4;  // heroes
+		if (t.unit_flags2 & 0x40) s += (supply_upgrade(g, who) * s) / 4;   // supply wagons
+		if ((t.type == 50 || t.type == 51) && has_tribe_bonus(g, who, 0)) s = ((RON_K(g, "aztec_move_speed") + 100) * s) / 100;
+	}
 	u.myspeed = int16_t(s);
 	for (int32_t d = u.o_down; d >= 0;) {
 		Unit* f = g.unit(u.who, d);

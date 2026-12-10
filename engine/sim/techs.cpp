@@ -1219,15 +1219,15 @@ void calc_wall_stats(Game& g, int32_t who) {
 }
 
 void calc_unit_stats(Game& g, int32_t who) {
-	// TODO(combat-spec 10 step 7): calc_attrition, calc_anti_attrition.
+	// calc_attrition / calc_anti_attrition: computed on demand (leader_attrition / leader_anti_attrition, attrition.cpp).
 	for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
 		Unit* u = g.unit(who, o);
 		if (!u || !u->alive()) continue;
 		unit_update_los(g, *u);
 		if (u->o_up < 0) {
-			u->myhits = u->ptype->hits;  // Unit::update_hits(0): leader bonuses TODO(combat-spec 5.1)
+			unit_update_hits(g, *u);  // Unit::update_hits(0)
 			update_speed(g, *u);
-			u->myarmor = int16_t(u->ptype->armor);  // Unit::update_armor
+			unit_update_armor(g, *u);
 		}
 	}
 }

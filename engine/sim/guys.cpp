@@ -20,6 +20,7 @@
 
 #include "sim/compass.hpp"
 #include "sim/combat.hpp"
+#include "sim/fog.hpp"
 #include "sim/game.hpp"
 #include "sim/groups.hpp"
 #include "sim/movement.hpp"
@@ -318,8 +319,11 @@ int32_t unit_set_new_location(Game& g, Unit& u, int32_t x, int32_t y, bool p3, b
 	if (!wc && tc) {
 		// Tile-only change: the old wcoord's HALF_LAND bit decides whether the amphibious test runs.
 		const bool half = w.in_w(owx, owy) && (w.w(owx, owy).flags & wflag::kHalfLand) != 0;
-		// TODO(@5f8e60): tribe bonus 0x12 ground units: unit_masks 0x800 = "standing on a tree tile"
-		// (LeaderData::has_tribe_bonus is not available yet).
+		// Iroquois (tribe bonus 0x12) ground units: under cover (unit_masks 0x800) while on a tree tile.
+		if (u.who >= 0 && u.who < 8 && has_tribe_bonus(g, u.who, 0x12) && u.ptype->domain == 0) {
+			if (w.in_t(ntx, nty) && (w.t(ntx, nty) & tmask::kMedium) == tmask::kTree) u.unit_masks |= umask::kUnderCover;
+			else u.unit_masks &= ~umask::kUnderCover;
+		}
 		check_transform = half;
 	}
 	if (check_transform) {

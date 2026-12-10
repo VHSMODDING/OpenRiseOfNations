@@ -55,8 +55,16 @@ constexpr int32_t kDomainGround = 0, kDomainSea = 1, kDomainAir = 2;
 void init_combat_data(Game& g);
 
 // ---------------------------------------------------------------- stat getters (combat-spec 5.1)
-// The leader-dependent terms (nation powers, generals, heroes, rare goods, wonders, techs) are 0 here: TODO(combat-
-// spec 10 step 8) once leaders, heroes and the economy exist.
+// Leader-dependent terms (nation powers, generals, heroes, rare goods, wonders, techs) in unit_stats.cpp.
+int32_t object_base_attack(const Game& g, const Object& ob);  // ObjectData::attack @6469f0
+int32_t object_base_armor(const Game& g, const Object& ob);   // ObjectData::armor @647db0
+int32_t build_armor(const Game& g, const Build& b);            // WallData::armor @63fa60
+int32_t unit_update_hits(Game& g, Unit& u);    // Unit::update_hits @60e930 (vslot 0x15c; myhits, captain + chain)
+int32_t unit_update_armor(Game& g, Unit& u);   // Unit::update_armor @6054c0 (myarmor, captain + chain)
+int32_t unit_max_range(const Game& g, const Unit& u);    // UnitData::max_range @60fe90
+int32_t build_max_range(const Game& g, const Build& b);  // BuildData::max_range @62e470
+int32_t get_building_range(const Game& g, const Type& t, int32_t who);  // BuildTypeData @639990
+int32_t get_temple_range(const Game& g, int32_t who);    // LeaderData::get_temple_range @6db4a0
 
 // The raw type max_range (+0x1fc) as the original reads it, including the temporary MELEE_AND_RANGED swap.
 int32_t raw_max_range(const Game& g, const Type& t);

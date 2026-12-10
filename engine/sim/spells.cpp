@@ -9,6 +9,7 @@
 
 #include "sim/ai.hpp"
 #include "sim/combat.hpp"
+#include "sim/plunder.hpp"
 #include "sim/compass.hpp"
 #include "sim/fog.hpp"
 #include "sim/game.hpp"
@@ -201,10 +202,10 @@ void cast_decoy(Game& g, int32_t t, Unit& gen) {
 			if (!u) break;
 			u->unit_masks |= umask::kDecoy;
 			u->mana_burn = 0;
-			u->myhits = u->ptype->hits;  // update_hits(0) (leader bonuses TODO, as at Unit::init)
-			unit_update_los(g, *u);      // decoys see 1 tile
+			unit_update_hits(g, *u);  // update_hits(0), as at Unit::init
+			unit_update_los(g, *u);   // decoys see 1 tile
 			update_speed(g, *u);
-			u->myarmor = int16_t(u->ptype->armor);  // update_armor
+			unit_update_armor(g, *u);
 			m = u->o_down;
 		}
 		if (++count >= max) return;  // (S_DECOY sound for the local player: presentation)
@@ -258,16 +259,38 @@ int32_t spell_is_castable(const Game& g, int32_t t, int32_t o, int32_t who, bool
 		return spell_is_pack(t) == !packed ? 3 : 0;
 	}
 	const Type& st = T(g, t);
-	// The caster must be (a graft of) FROM or FROM2. TODO(tribes): tribe_can_type / get_graft substitutions.
-	if (!(st.from >= 0 && unit_is(g, *u, st.from)) && !(st.from2 >= 0 && unit_is(g, *u, st.from2)) &&
-	    t != 0x29a && t != 0x28a)
-		return 0;
+	// The caster must be FROM, FROM2, the tribe's version of FROM (itself when tribe_can_type, else its graft) or
+	// the graft of FROM2.
+	auto is_t = [&](int32_t ty) { return ty >= 0 && unit_is(g, *u, ty); };
+	if (!is_t(st.from) && !is_t(st.from2)) {
+		const int32_t f1 = st.from < 0 ? st.from : tribe_can_type(g, who, st.from) ? st.from : get_graft(g, who, st.from);
+		if (!is_t(f1) && !is_t(st.from2 >= 0 ? get_graft(g, who, st.from2) : -1) && t != 0x29a && t != 0x28a) return 0;
+	}
 	if (u->unit_masks & umask::kDecoy) return 0;  // decoys cast nothing
 	switch (t) {
-	case spell::kSupplies: {
-		// On own territory inside one of the leader's cities (World territory + find_city_at).
+	case 0x294: {  // TOARMSSPELL: a map unit, the leader holds (its version of) MILITIA, MINUTEMAN or PARTISAN, and
+		// stands on unowned, own or allied land.
 		if (!u->on_map()) return 0;
-		// TODO(supplies): the territory / city test; taken as castable.
+		auto ver = [&](int32_t ty) { return tribe_can_type(g, who, ty) ? ty : get_graft(g, who, ty); };
+		if (!has_tech(g, who, ver(0x42)) && !has_tech(g, who, ver(0x43)) && !has_tech(g, who, ver(0x44))) return 0;
+		const int32_t wx = wcoord_of(u->x), wy = wcoord_of(u->y);
+		const int32_t own = g.world.in_w(wx, wy) ? g.world.w(wx, wy).who : -1;
+		if (own >= 0 && own != who && !is_ally(g, who, own)) return 0;
+		break;
+	}
+	case 0x297: case 0x298:  // IMMORTAL_ARCH / IMMORTAL_HINF
+		if (!u->on_map()) return 0;
+		break;
+	case spell::kSupplies: {
+		// On own territory inside one of the leader's own (assimilated) cities: a city tile (T flag 0x100) of a W
+		// cell the leader owns, and find_city_at with race == who; else 2 (not here).
+		if (!u->on_map()) return 0;
+		const int32_t tx = tcoord_of(u->x), ty = tcoord_of(u->y), wx = wcoord_of(u->x), wy = wcoord_of(u->y);
+		if (!g.world.in_t(tx, ty) || !(g.world.t(tx, ty) & tmask::kCity) || !g.world.in_w(wx, wy) ||
+		    g.world.w(wx, wy).who != who)
+			return 2;
+		const int32_t c = find_city_at(g, u->x, u->y, who, -1, 0);
+		if (c < 0 || size_t(c) >= g.cities[size_t(who)].size() || g.cities[size_t(who)][size_t(c)].race != who) return 2;
 		break;
 	}
 	default:
@@ -280,6 +303,13 @@ int32_t unit_packer_stance(const Unit& u) {
 	return unit_stance_type(*u.ptype) == kStancePacker ? u.stance : 1;  // PACKER_NEVER
 }
 
+// LeaderData::get_spy_upgrade @6e1090: SPIES_UPGRADE_1..3 (776..778) held.
+int32_t spy_upgrade(const Game& g, int32_t who) {
+	int32_t n = 0;
+	for (int32_t t = 776; t <= 778; t++) n += has_preq(g, who, t) ? 1 : 0;
+	return n;
+}
+
 // ---------------------------------------------------------------- targets (spies, commandos)
 
 namespace {
@@ -289,12 +319,6 @@ using combat_detail::is_worker_type;
 // Game::teams_locked (costs.cpp): locked unless team_style 0, 8 or 11.
 bool teams_locked(const Game& g) { return g.info.team_style != 0 && g.info.team_style != 8 && g.info.team_style != 11; }
 
-// LeaderData::get_spy_upgrade @6e1090: SPIES_UPGRADE_1..3 (776..778) held.
-int32_t spy_upgrade(const Game& g, int32_t who) {
-	int32_t n = 0;
-	for (int32_t t = 776; t <= 778; t++) n += has_preq(g, who, t) ? 1 : 0;
-	return n;
-}
 // ObjectData::is_infiltrated @653750: a spy of `p` (p < 0: anyone but the owner) is planted in the object.
 bool is_infiltrated(const Object& ob, int32_t p) {
 	if (p == ob.who || ob.infiltrated == 0) return false;
@@ -785,12 +809,90 @@ void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y
 		return;
 	}
 	case 659: cast_civilian(g, o, who); return;  // etype::kCivilianSpell
-	default:
-		// TODO(spells): pilfer (disabled in the shipped rules), assimilate, paradrop,
-		// research project, depopulate, move capital, gates, to arms, immortals,
-		// air defence, disband.
+	case 0x294: cast_retype(g, *u, ptype::kMilitia, 0); return;  // SpellType::cast_to_arms @670880
+	case 0x297:  // cast_immortal_arch @670740: IMMORTALS (162) take up bows (184)
+		if (unit_is(g, *u, 0xa2)) cast_retype(g, *u, 184, -1);
+		return;
+	case 0x298:  // cast_immortal_hinf @670600: back to IMMORTALS
+		if (unit_is(g, *u, 0xb8)) cast_retype(g, *u, 162, -1);
+		return;
+	case 0x282: {  // SpellType::cast_blow_tread @672cb0: the target unit (x = o, y = who) takes 1 damage if unhurt
+		Unit* tg = (y >= 0 && y < 8) ? g.unit(y, x) : nullptr;
+		if (tg && tg->damage == 0) tg->damage = 1;
 		return;
 	}
+	case 0x284: {  // SpellType::cast_paradrop @671f80: jump to a free spot near (x, y), else refund and give the mana
+		int32_t sx = 0, sy = 0;
+		if (find_nearby_spot(g, *u->ptype, x, y, &sx, &sy, 0, 0x600, 0xc0, 0x55555555u, filter::kNotMe, u->o, who, 0, 0,
+		                     -1, 0, -1) == 0) {
+			unit_set_new_location(g, *u, sx, sy, true, true);
+			return;
+		}
+		game_message(g, who, 0x10ab8, kMsgRed, "UNIT_PLACEMENT_BLOCKED");
+		refund_cast(g, t, who);
+		u->mana_burn = int16_t(u->mana_burn - std::min<int32_t>(u->mana_burn, T(g, t).mana));
+		return;
+	}
+	case 0x285:  // SpellType::cast_research_project @670990: +50 knowledge
+		g.leaders[size_t(who)].bucket[3] += 50;
+		return;
+	default:
+		// Pilfer and assimilate have no caster in the stock rules (FROM None); RALLY does nothing (@671600);
+		// LOCK / UNLOCK_GATE write a gate byte of a wall object, which this game has none of.
+		return;
+	}
+}
+
+// The building-cast spells (Build::finished -> SpellType::cast(o, who, 0, 0) with LeaderData::has_spell): FROM /
+// FROM2 or their tribe versions must match the building, then DEPOPULATE (cast_depopulate @671e50: an active city
+// is disbanded with the owner's plunder, else the cost comes back), MOVE_CAPITAL_HERE (@671760), RADARSPELL (the
+// building turns into the leader's AIRDEFENSE upgrade) and DISBAND (cast_disband @671ed0).
+void build_spell_cast(Game& g, Build& b, int32_t t) {
+	const int32_t who = b.who;
+	const Type& st = T(g, t);
+	auto is_t = [&](int32_t ty) { return ty >= 0 && type_is(*b.ptype, ty); };
+	if (!is_t(st.from) && !is_t(st.from2)) {
+		const int32_t f1 = st.from < 0 ? st.from : tribe_can_type(g, who, st.from) ? st.from : get_graft(g, who, st.from);
+		if (!is_t(f1) && !is_t(st.from2 >= 0 ? get_graft(g, who, st.from2) : -1) && t != 0x29a && t != 0x28a) return;
+	}
+	switch (t) {
+	case 0x286:
+		if ((b.flags & objflag::kActive) && (b.flags & objflag::kCity)) {
+			build_plunder(g, b, who);
+			build_disband(g, b, false);
+		} else {
+			refund_cast(g, t, who);
+		}
+		return;
+	case 0x287:
+		if (b.city >= 0) {
+			auto& cs = g.cities[size_t(who)];
+			for (int32_t i = 0; i < g.leaders[size_t(who)].city_mark && size_t(i) < cs.size(); i++)
+				if (cs[size_t(i)].city_flags & cityflag::kValid) cs[size_t(i)].city_flags &= ~cityflag::kCapital;
+			if (size_t(b.city) < cs.size()) {
+				cs[size_t(b.city)].city_flags |= cityflag::kCapital;
+				cs[size_t(b.city)].founder = int8_t(who);
+			}
+		}
+		return;
+	case 0x299: wall_set_type(g, b, current_upgrade(g, who, ptype::kAirDefense), 0); return;
+	case 0x29a:
+		if (b.alive() && (b.flags & objflag::kActive)) build_plunder(g, b, who);
+		build_disband(g, b, false);
+		return;
+	default: return;
+	}
+}
+
+// cast_to_arms / cast_immortal_*: the unit becomes the leader's current upgrade of `base` (remembering its type in
+// +0x54 `rare`), keeping its damage ratio; form = `form` when >= 0.
+void cast_retype(Game& g, Unit& u, int32_t base, int32_t form) {
+	const int32_t h0 = obj_hits(g, u), d0 = u.damage;
+	u.rare = u.ptype->type;
+	unit_set_type(g, u, current_upgrade(g, u.who, base), 0);
+	const int32_t v = obj_hits(g, u) * ((d0 << 8) / std::max(1, h0));
+	u.damage = (v + ((v >> 31) & 0xff)) >> 8;
+	if (form >= 0) u.form = int8_t(form);
 }
 
 // SpellType::cast_civilian @6704a0: a militia turns back into the citizen it was armed from (rare: its former type,

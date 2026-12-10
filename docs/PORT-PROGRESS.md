@@ -285,8 +285,10 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
    restent le repli (autre build : empreinte de disposition `snapshot_layout` différente, fichiers v1 / v2) et
    l'historique des sauvegardes suivantes. Reste hors périmètre : le format natif `.rsv` de l'original (non lu).
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
-7. **Simulation** : routes des caravanes (packers), CTW, terraformation, bonus de leader (techs, raretés, merveilles),
-   règles CBP.
+7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
+   attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
+   Raser, Immortels…). Restent : routes des caravanes (PathFinder::find_road), terraformation au placement, troupeaux
+   gaïa (`Objects::add_flock`), victoire course aux techs, CTW, règles CBP.
 8. **Simplifications à reprendre** : garnisons (sortie et retour au travail faits le 2026-12-03, bâtiments détruits /
    capturés, ville et autre bâtiment de la ville le 2026-12-04 ; restent les avions et les détails de la liste) ; alarme faite le 2026-12-04 ; voir « Simplifications connues ».
 
@@ -973,3 +975,33 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - Vérifié (europe, onglet 6) : « 1er/re Renfort (1) » + marteau (citoyens, catégorie Soutien), « London (3) »
   (métropole seule), « 1er/re Flotte (1) » + navire. Aucun fichier de simulation touché.
 
+### 2026-12-10 — Simulation : bonus de leader
+
+- Nouveau `engine/sim/unit_stats.cpp`, porté des décompilés (`re/decomp/leader`) : `Object::update_hits` @647010 (PV
+  de la lignée milice des citoyens) + `Unit::update_hits` @60e930 (marines américains, Cuivre, Bananes, Iroquois,
+  Hollandais, espions `spy_upgrade_hp`, héros, Nubiens, chariots) ; `Unit::update_armor` @6054c0 (Bétail) ;
+  `ObjectData::attack` @6469f0 (tech CARAVAN_ATTACK_BONUS, Hollandais) et `ObjectData::armor` @647db0 ;
+  `WallData::armor` @63fa60 (Sénateur, armure divisée par 2 tant que le bâtiment n'est pas actif) ;
+  `UnitData::max_range` @60fe90 (Turcs, Liberté, Eiffel, PDG, Ptolémée, Napoléon, Rhum, Obsidienne) ;
+  `BuildTypeData::get_building_range` @639990, `BuildData::max_range` @62e470, `get_temple_range` @6db4a0
+  (Colisée, Britanniques, Romains, FORTRANGE2..4, lignée milice pour les tours, temple, Tikal, général dedans).
+- `Unit::update_speed` complété (niveau militaire × transports / barges de marines, Baleines, Bantous, Français,
+  Versailles, Aluminium, espions, héros, chariots, Aztèques). Toutes les remises à zéro de `myhits` / `myarmor`
+  (init, set_type, calc_unit_stats, leurres, barge) passent par les vraies fonctions.
+- `get_damage` : situation remplie pour Wellington, Japonais, cosaques russes, cibles du mode assassin
+  (team_style 2) ; attrition `assassin_attrition` portée (message 0x12188).
+- `Build::activate` (`re/decomp/wonders`) : techs gratuites des Jardins suspendus (avec retrait de la file),
+  Colisée, Liberté, Fort rouge, Tikal ; pause de l'horloge de capitale par la Cité interdite (0x834) ; espion du
+  Kremlin seulement sans espion marqué. `construct_time` : Jardins suspendus dans la même ville, LE PRÉSIDENT proche.
+- Flèches de garnison mayas (`get_base_garrison_arrows` @62e340). `Unit::init` : postures par type de posture
+  (options du leader), bits iroquois (0x80, MOVE_IN_FOREST des éclaireurs), MARINES, unité 0x143 (ATTACK_CIVIES,
+  RAID pour l'IA), drapeau RECOMPUTE des Lakotas / Américains ; couverture iroquoise sur case d'arbre
+  (`set_new_location` @5f8d20). `current_upgrade` et `is_caravan` réels dans les formations / groupes.
+- Sorts : substitution tribale / greffe des lanceurs, test de territoire du ravitaillement, « Aux armes » (0x294),
+  Immortels, crevaison, parachutage, projet de recherche ; sorts lancés par un bâtiment (`build_spell_cast` :
+  Raser = DEPOPULATE d'une petite ville, déplacer la capitale, radar, dissolution). Dans les règles livrées, seuls
+  « Aux armes » et Raser ont un lanceur.
+- `ron-sim --stats` : PV / armure / attaque / portée / vitesse / LOS par joueur et type en fin de partie ; `--list`
+  affiche aussi PV, armure, attaque et portée.
+- Vérifié : citoyens à 65 PV (Minuteman), espion 15, « Aux armes » sur europe → 2 Minutemen ; europe, cegeneral3,
+  tut1 3000 images avec IA : auto-contrôle OK, arm64 = x86_64 ; instantané à f1000 re-sauvegardé identique.

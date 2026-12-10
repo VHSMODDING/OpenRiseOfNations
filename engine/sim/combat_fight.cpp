@@ -590,11 +590,24 @@ int32_t get_shot(const Game& g, const Object& b) {
 	return a <= 2 ? 0 : a <= 4 ? 1 : 2;
 }
 
+// BuildData::get_base_garrison_arrows @62e340: the type's base arrows, + maya_garrison_arrows for the Maya (tribe
+// bonus 1) unless the building is an active city centre not yet assimilated (race != owner).
+int32_t get_base_garrison_arrows(const Game& g, const Build& b) {
+	const int32_t v = b.ptype->base_arrows;
+	if (b.who < 0 || b.who >= 8 || !has_tribe_bonus(g, b.who, 1)) return v;
+	if ((b.flags & objflag::kCity) && (b.flags & objflag::kActive) && b.city >= 0 &&
+	    size_t(b.city) < g.cities[size_t(b.who)].size()) {
+		const City& c = g.cities[size_t(b.who)][size_t(b.city)];
+		if (c.race != c.who) return v;
+	}
+	return v + RON_K(g, "maya_garrison_arrows");
+}
+
 int32_t get_garrison_arrows(const Game& g, const Build& b) {
 	// @62e3d0
 	const int32_t div = (obj_attack(g, b) + 5) / 10;
 	if (div == 0) return 0;
-	const int32_t base = b.ptype->base_arrows;  // TODO: Maya garrison arrows (tribe bonus 1)
+	const int32_t base = get_base_garrison_arrows(g, b);
 	int32_t S = count_garrison_arrows(g, b);
 	if (base == 0) S += div / 2;
 	return base + std::min(S / div, b.ptype->most_shots);

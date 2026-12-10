@@ -34,6 +34,7 @@ int32_t unit_packer_stance(const Unit& u);
 int32_t unit_mana(const Game& g, const Unit& u);       // UnitData::mana @609a50
 int32_t unit_mana_left(const Game& g, const Unit& u);  // UnitData::mana_left @609a30
 bool unit_is_casting(const Unit& u, int32_t t);        // UnitData::is_casting @60a530
+int32_t spy_upgrade(const Game& g, int32_t who);  // LeaderData::get_spy_upgrade @6e1090 (0..3)
 bool leader_has_spell(const Game& g, int32_t who, int32_t t);  // LeaderData::has_spell @6e0bc0
 // SpellTypeData::is_castable @675bc0: 0 no, 2 not here, 3 yes (only the cases of the ported casts are decoded).
 int32_t spell_is_castable(const Game& g, int32_t t, int32_t o, int32_t who, bool queued);
@@ -60,5 +61,7 @@ void unit_process_caster(Game& g, Unit& u);
 
 // SpellType::cast_civilian @6704a0 (militia back to citizen).
 void cast_civilian(Game& g, int32_t o, int32_t who);
+void cast_retype(Game& g, Unit& u, int32_t base, int32_t form);  // to arms / immortals
+void build_spell_cast(Game& g, Build& b, int32_t t);  // SpellType::cast for a building caster (Build::finished)
 
 }  // namespace ron::sim

@@ -7,6 +7,7 @@
 #include "sim/air.hpp"
 #include "sim/ai.hpp"
 #include "sim/combat.hpp"
+#include "sim/spells.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/groups.hpp"
@@ -243,9 +244,9 @@ void unit_set_type(Game& g, Unit& u, int32_t t, int32_t mode) {
 		if (unit_is(g, u, 0x165, true)) u.unit_masks2 |= umask2::kTheCeo;
 		else u.unit_masks2 &= ~umask2::kTheCeo;
 		if (unit_is(g, u, 0x77)) u.unit_masks2 |= umask2::kMarines;
-		u.myhits = T.hits;  // update_hits(0) (leader bonuses TODO)
+		unit_update_hits(g, u);  // update_hits(0)
 		unit_update_los(g, u);
-		u.myarmor = int16_t(T.armor);
+		unit_update_armor(g, u);
 		update_speed(g, u);
 	}
 	if (mode == 0) unit_update_gpiece(g, u);
@@ -1083,12 +1084,8 @@ int32_t build_finished(Game& g, Build& b, int32_t t) {
 		build_train(g, b, t);
 		return 1;
 	}
-	if (is_spell_type(t) && l.has_tech_bit(t)) {
-		// SpellType::cast(o, who): TODO(spells). DISBAND demolishes the building.
-		if (t == ptype::kDisband) {  // SpellType::cast_disband @671ed0: the owner's plunder, then Object::disband(0)
-			if (b.alive() && (b.flags & objflag::kActive)) build_plunder(g, b, who);
-			build_disband(g, b, false);
-		}
+	if (is_spell_type(t) && leader_has_spell(g, who, t)) {
+		build_spell_cast(g, b, t);  // SpellType::cast(o, who, 0, 0)
 		return 1;
 	}
 	if (is_build_type(t) && !(g.type(t).build_flags & 4)) {
