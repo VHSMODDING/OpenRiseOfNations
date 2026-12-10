@@ -225,6 +225,9 @@ public:
 	void transportHint(int32_t x, int32_t y);  // execute_at_cursor: a ground unit sent across water
 	void orderFeedback(uint32_t off, const char* sound = "INVALID_ORDER");
 	bool merchantHintAt(Pt p);
+	bool panelTip(int option, int index, hud::Tip& tip);  // Options::describe + set_help_type for a HUD panel spot
+	bool borderTip(simd_float2 g, hud::Tip& tip);         // MouseOver::describe_border_info
+	bool landTip(simd_float2 g, hud::Tip& tip);           // OPTION_LAND
 	bool merchantHintAtGround(simd_float2 g);
 	bool rallyOnObjectAt(Pt p, uint32_t m);  // buildings selected: the rally point on the object under the cursor  // execute_at_cursor: merchants / fishermen on a good (true: refused, no order)
 	bool validateQueueUp(const std::vector<int32_t>& builds, int32_t t);  // GroupOut::issue_queue_up @708c90

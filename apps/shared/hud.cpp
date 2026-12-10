@@ -316,6 +316,7 @@ void Hud::draw_health(UiRenderer& ui, const IfaceRect& r, int hp, int max_hp, bo
 // ---------------------------------------------------------------- panels
 
 void Hud::draw(UiRenderer& ui, const State& s) {
+	tip_spots_.clear();
 	layout(ui.width(), ui.height());
 	slots_shown_ = opened_ || !s.selection.empty();  // GroupData::show_interface (own selection; build mode implies one)
 	ui.depth = 0;
@@ -337,6 +338,20 @@ void Hud::draw(UiRenderer& ui, const State& s) {
 	draw_mini_library(ui, s);
 	ui.next_window();
 	draw_tooltip(ui, s);
+}
+
+bool Hud::help_key(const std::string& key, Tip& tip, const int* numbers) const {
+	const size_t slash = key.rfind('/');
+	const size_t n0 = tip.lines.size();
+	const bool any = help_key(slash == std::string::npos ? key : key.substr(slash + 1), tip);
+	for (size_t i = n0; numbers && i < tip.lines.size(); i++) {
+		std::string& l = tip.lines[i];
+		for (int k = 0; k < 2; k++) {
+			const std::string tag = "$NUMBER" + std::to_string(k);
+			for (size_t p; (p = l.find(tag)) != std::string::npos;) l.replace(p, tag.size(), std::to_string(numbers[k]));
+		}
+	}
+	return any;
 }
 
 bool Hud::help_key(const std::string& key, Tip& tip) const {
@@ -365,8 +380,6 @@ std::string Hud::help_key_at(int x, int y) const {
 	if (map_.contains(x, y)) return "IFACEMINIMAP_MOUSEOVER";
 	if (display_btn_.contains(x, y)) return "MAIN";
 	const int bw = base_.w(), bh = base_.h();
-	if (rect_in(*base_el_, "IFACERECT", "pop_cap", bw, bh).contains(x, y)) return "POPCAP";
-	if (rect_in(*base_el_, "IFACERECT", "city_cap", bw, bh).contains(x, y)) return "CITYCAP";
 	static const char* bar[8] = {"PAUSE", "TOGGLEADVANCED", "PING", "DIPLO", "CHAT", "STATS", "TOGGLEHELP", "MENU"};
 	for (size_t i = 0; i < bar_buttons_.size() && i < 8; i++) {
 		if ((opened_ || i >= 6) && bar_buttons_[i].contains(x, y)) return bar[i];
@@ -421,7 +434,25 @@ void Hud::draw_tooltip(UiRenderer& ui, const State& s) {
 			slot = 100 + id;
 		}
 	}
+	Tip ptip;
+	bool panel = false;
 	if (!op) {
+		// Panel spots: QUEUE goes through the option path (title = the item, line = the option's DESC); the others
+		// are filled by panel_tip (Options::describe's title + Scene::set_help_type's help key).
+		for (const TipSpot& t : tip_spots_) {
+			if (!t.r.contains(hover_x_, hover_y_)) continue;
+			if (t.option == 166) {
+				res_op.option = 166, res_op.object = t.object;
+				op = &res_op;
+				slot = 800 + t.index;
+			} else if (s.panel_tip && s.panel_tip(t.option, t.index, ptip)) {
+				panel = true;
+				slot = 900 + t.option * 64 + t.index;
+			}
+			break;
+		}
+	}
+	if (!op && !panel) {
 		// StatWin::on_spot_move @7f0b60: a leader line is OPTION_TRIBE (180) with the viewer's tribe for the viewer,
 		// else OPTION_DIPLO (163) with that leader.
 		const int sp = stat_spot_at(hover_x_, hover_y_);
@@ -436,7 +467,8 @@ void Hud::draw_tooltip(UiRenderer& ui, const State& s) {
 	// Help keys (MouseOver type 0x4000) over HUD elements, then the map object under the mouse.
 	Tip tip;
 	int wait = 2;  // MouseOver::describe: objects wait 3 ticks after the hover starts
-	if (!op) {
+	if (panel) tip = std::move(ptip);
+	if (!op && !panel) {
 		const std::string key = help_key_at(hover_x_, hover_y_);
 		if (!key.empty() && help_key(key, tip)) {
 			slot = 500 + int(std::hash<std::string>()(key) % 1000);
@@ -616,8 +648,9 @@ void Hud::draw_top_strip(UiRenderer& ui, const State& s) {
 		ui.expander(ron::iface_find_piece(*res_el_, "resource_item_tex0"), ron::iface_find_piece(*res_el_, "resource_item_tex1"),
 		            ron::iface_find_piece(*res_el_, "resource_item_tex2"), r, c, UiType::Highlight);
 	};
-	auto capbox = [&](const char* name, const std::string& text, bool red) {
+	auto capbox = [&](const char* name, const std::string& text, bool red, int statx) {
 		const IfaceRect r = rect_in(b, "IFACERECT", name, bw, bh);
+		tip_spots_.push_back({r, 176, statx});  // Spot OPTION_STATX (0 pop cap, 2 city cap)
 		plate(r, red ? kRed : kPlate);
 		ui.next_layer();
 		const IfacePiece icon = ron::iface_find_piece(b, name);
@@ -628,8 +661,8 @@ void Hud::draw_top_strip(UiRenderer& ui, const State& s) {
 		ui.next_layer();
 	};
 	const bool pop_limit = s.res.live && s.res.pop_cap > 0 && s.res.pop >= s.res.pop_cap;
-	capbox("pop_cap", std::to_string(s.res.pop) + "/" + std::to_string(s.res.pop_cap), pop_limit && (s.graphic_tick & 8));
-	capbox("city_cap", std::to_string(s.res.cities) + "/" + std::to_string(s.res.city_limit), false);
+	capbox("pop_cap", std::to_string(s.res.pop) + "/" + std::to_string(s.res.pop_cap), pop_limit && (s.graphic_tick & 8), 0);
+	capbox("city_cap", std::to_string(s.res.cities) + "/" + std::to_string(s.res.city_limit), false, 2);
 }
 
 // IFaceResources::on_redraw @0081b3b0: market | resources | infrastructure.
@@ -715,6 +748,7 @@ void Hud::draw_resources(UiRenderer& ui, const State& s) {
 	ui.next_layer();
 	{
 		// draw_cap @00819370: plate, cap icon at height - 2, "+N" in green (N = min resource_cap / 16).
+		tip_spots_.push_back({caprc, 176, 1});  // OPTION_STATX 1 (commerce cap)
 		plate(caprc, kPlate);
 		ui.next_layer();
 		const IfacePiece icon = ron::iface_find_piece(r, "cap_tex");
@@ -746,6 +780,7 @@ void Hud::draw_resources(UiRenderer& ui, const State& s) {
 			const bool red = (s.res.flash >> good) & 1;
 			const bool yellow = !red && ((s.res.over_cap >> good) & 1) && !(s.graphic_tick & 8);
 			const bool hi = red || yellow;
+			tip_spots_.push_back({row, 165, good});  // on_spot_move: MouseOver type 0x200, OPTION_GOOD with the good
 			ui.next_layer();
 			plate(row, red ? kRed : yellow ? kYellow : kPlate);
 			ui.next_layer();
@@ -774,8 +809,10 @@ void Hud::draw_resources(UiRenderer& ui, const State& s) {
 		IfaceRect row = rect_in(r, "IFACERECT", "infra_item_rect", w, h).offset(in.l, in.t);
 		static const int order[6] = {0, 1, 4, 5, 2, 3};  // good_order
 		const IfacePiece first = ron::iface_find_piece(r, "first_good_cap_tex");
+		static const int statx[6] = {4, 5, 3, 7, 6, 8};  // spot ids by good: farmers, woodcutters, caravans, scholars, miners, oil
 		for (int i = 0; i < 6; i++) {
 			const int good = order[i];
+			tip_spots_.push_back({row, 176, statx[good]});
 			ui.next_layer();
 			plate(row, kPlate);
 			ui.next_layer();
@@ -1335,6 +1372,7 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 		if (!o.queue.empty()) {
 			const IfaceRect big = rect_in(e, "BUTTON", nm("queue"), pw, ph, 0).offset(ox, oy);
 			const QueueItem& q0 = o.queue.front();
+			tip_spots_.push_back({big, 166, 0, q0.type});
 			draw_icon_button(ui, q0.tex_id, q0.tex_col, q0.tex_row, q0.tex_x, q0.tex_y, big, big.contains(hover_x_, hover_y_) ? 0xa4 : 0x80, false);
 			ui.next_layer();
 			ui.fill(float(big.l), float(big.t), float(big.w() * q0.percent / 100), float(big.h()), argb(0x80, 0, 255, 0), UiType::ColorBlend);
@@ -1342,6 +1380,7 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 				const IfaceRect qb = rect_in(e, "BUTTON", nm("queue"), pw, ph, int(i)).offset(ox, oy);
 				if (!fits(qb)) break;
 				const QueueItem& q = o.queue[i];
+				tip_spots_.push_back({qb, 166, int(i), q.type});
 				draw_icon_button(ui, q.tex_id, q.tex_col, q.tex_row, q.tex_x, q.tex_y, qb, qb.contains(hover_x_, hover_y_) ? 0xa4 : 0x80, false);
 			}
 			ui.next_layer();
@@ -1359,15 +1398,17 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 	struct Stat {
 		const char* icon;
 		int value;
+		int id;  // OPTION_UNIT_INFO index (0 armor, 1 attack, 3 range)
 	};
 	std::vector<Stat> stats;
 	if (!opened_) return;
-	if (o.attack >= 0) stats.push_back({"stat_attack", o.attack});
-	if (o.armor >= 0) stats.push_back({"stat_armor", o.armor});
-	if (o.range >= 0) stats.push_back({"stat_range", o.range});
+	if (o.attack >= 0) stats.push_back({"stat_attack", o.attack, 1});
+	if (o.armor >= 0) stats.push_back({"stat_armor", o.armor, 0});
+	if (o.range >= 0) stats.push_back({"stat_range", o.range, 3});
 	for (size_t i = 0; i < stats.size() && i < 8; i++) {
 		const int col = int(i % 2), row = int(i / 2);
 		const IfaceRect cell = rect_in(e, "IFACERECT", "stat_short", pw, ph, col * 4 + row).offset(ox, oy);
+		tip_spots_.push_back({cell, 192, stats[i].id});
 		const IfacePiece bg = ron::iface_find_piece(e, col == 0 ? "stat_left" : "stat_right");
 		const IfacePiece icon = ron::iface_find_piece(e, stats[i].icon);
 		const int bx = col == 0 ? cell.r - bg.width : cell.l;

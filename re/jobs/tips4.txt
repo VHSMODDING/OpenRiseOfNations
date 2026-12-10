@@ -1,0 +1,4 @@
+re/decomp/tips2
+BordersOut::no_border.*
+Console::update_mouseover.*
+Console::set_mouseover.*
