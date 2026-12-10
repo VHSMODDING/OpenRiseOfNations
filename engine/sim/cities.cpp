@@ -9,6 +9,7 @@
 #include "sim/capture.hpp"
 #include "sim/combat.hpp"
 #include "sim/heroes.hpp"
+#include "sim/orders.hpp"
 #include "sim/fog.hpp"
 #include "sim/production_internal.hpp"
 #include "sim/territory.hpp"
@@ -633,7 +634,17 @@ void city_close(Game& g, int32_t who, int32_t c, int32_t attacker) {
 	}
 	calc_pop_cap(g, who);
 	g.cities[size_t(who)][size_t(c)].o = -1;
-	// TODO(caravans): every caravan in `vans` with a live unit gets Unit::repath; the list is freed.
+	// Every linked caravan in use (flags 1) whose unit is alive repaths; the list is freed (@69c3c9..).
+	City& closed = g.cities[size_t(who)][size_t(c)];
+	const auto links = closed.vans;  // (a copy: repath may reach end_trade_route, which edits van lists)
+	for (const auto& v : links) {
+		const int32_t vc = v[0], vw = v[1];
+		if (vw < 0 || vw >= 8 || vc < 0 || size_t(vc) >= g.caravans[size_t(vw)].size()) continue;
+		const CaravanRec& r = g.caravans[size_t(vw)][size_t(vc)];
+		if (!(r.caravan_flags & 1)) continue;
+		if (Unit* vu = g.unit(vw, r.o); vu && vu->alive()) repath(g, *vu);
+	}
+	closed.vans.clear();
 }
 
 // ---------------------------------------------------------------- territory

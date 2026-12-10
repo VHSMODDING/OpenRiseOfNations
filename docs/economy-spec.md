@@ -828,8 +828,11 @@ Evidence `re/decomp/econ_trade/` (jobs `re/jobs/dc_econ_trade_*.txt`). ✅ = che
   index `mark`, else appends; `mark = max(mark, idx + 1)`; `close_*` clears the in-use bit, `who = o = −1` and shrinks
   the mark over trailing unused records. Caravans are created in `Unit::init` @612100 for non-hero `is_caravan`
   (`unit_flags2 & 8`) units with `domain == 0`, closed in `Unit::close`.
-- **Merchant fleets** (318/319) are `is_caravan` but sea units: no Caravan record exists, `do_trade` asserts and
-  `Unit::work` reads `caravans[who][−1]`. They are not buildable in the shipped rules; guard or drop sea trade.
+- **Merchant fleets** (318/319, `WHERE None`) are the boat form of a caravan on water: `SpellType::cast_transport`
+  @670db0 hands the caravan's `cara` to the fleet (and back on landing), so the fleet runs `do_trade` and the
+  `Unit::work` hook on the same Caravan record; sea trade is a land route crossing water (the road keeps water points,
+  flag 4 when in another region). The dock branch of `Group::action_trade` (`is_sea_trade` DOCK 0x1b0, fleet type,
+  `Region::is_coast`) is unreachable: the target must first pass `is_trade` (VILLAGE line 0x19e, the only override).
 
 ### 6.2 Assigning a route
 
@@ -888,6 +891,16 @@ per expansion, ≤ 3200 expansions per call), then post-processing: land tiles o
 road tile gets a building; `Caravans::new_danger(x, y, pl)` @73e0c0 (from a caravan's death in `Object::take_damage`
 when killed outside friendly territory or by a building) restarts every allied caravan whose road passes within 0x600
 (`restart_trade_route`: clear road, flags &= ~4, repath, `build_road` — `trade_val` is not recomputed).
+
+Hooks ✅ (2026-12-10): `Unit::work` @60d293 — a caravan (`caravan_flags & 6`, order not CAST_SPELL) whose action is not
+TRADE_ROUTE ends its route; otherwise a `making_road` search resumes (`build_road`) and the route ends when neither the
+front nor the second order is TRADE_ROUTE. `Unit::do_move` @5f855f — latching a road point (flag 0x20) under a TRADE
+action, a tile that is no longer a road and is built on (or TData 0x4000) → `verify_road`, then flag 0x20 cleared on
+the whole path (`TerrainOut::caravan_step` off water: presentation). `Object::take_damage` @652464 — a land caravan
+captain killed outside allied WData territory, or by a building, with `caravan_flags & 3 == 3` → `new_danger`.
+`City::close` @69c3c9 — every linked caravan in use with a live unit repaths; `vans` freed. `do_trade` walks the road:
+nearer end on top, lane offsets (`x += dy/3, y += dx/−3` within 0xc0), pop the top, pathed move to the far end, flag 4
+on a top in another region, stored road inverted.
 
 ### 6.5 Trade value and income ✅
 

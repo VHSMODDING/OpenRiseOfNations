@@ -1,0 +1,4 @@
+re/decomp/seatrade
+.*::is_trade
+.*::is_sea_trade
+Unit::do_trade

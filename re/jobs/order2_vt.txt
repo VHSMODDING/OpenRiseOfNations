@@ -1,0 +1,9 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/order2_vt.txt
+AirAttackGroundOrder
+AttackGroundOrder
+GroupPatrolOrder
+AirOrder
+AirPatrolOrder
+MoveOrder
+CastOrder
+UnitOrder

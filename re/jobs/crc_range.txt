@@ -1,0 +1,2 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/crc.asm
+00686300-00686690

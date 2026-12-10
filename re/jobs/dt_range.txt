@@ -1,0 +1,2 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/dt.asm
+005ee01a-005ee0d0

@@ -1,0 +1,4 @@
+re/decomp/roads
+PathFinderData::valid_roadcoord
+WallData::covers_tile
+WallData::tile_corner

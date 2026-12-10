@@ -297,7 +297,22 @@ void work(Game& g, Unit& u) {
 			if (!cur || !(cur->flags & orderflag::kExplicit)) return;
 		}
 	}
-	// TODO(orders-spec 5): caravans (is_caravan, trade routes).
+	// A caravan on a trade route (@60d293): a sliced road search resumes; a route whose action, front order and
+	// second order are no longer TRADE_ROUTE ends.
+	if ((u.ptype->unit_flags2 & 8) && u.cara >= 0 && u.who >= 0 && u.who < 8 &&
+	    size_t(u.cara) < g.caravans[size_t(u.who)].size() && type != kCastSpell) {
+		CaravanRec& cr = g.caravans[size_t(u.who)][size_t(u.cara)];
+		if (cr.caravan_flags & 6) {
+			if (action_type(u) != kTradeRoute) {
+				end_trade_route(g, u);
+			} else {
+				if (cr.making_road) caravan_build_road(g, cr);
+				const OrderType second =
+				    u.orders.size() > 1 ? u.orders[1].type : (u.orders.empty() ? kOrderNone : u.orders.front().type);
+				if (type != kTradeRoute && second != kTradeRoute) end_trade_route(g, u);
+			}
+		}
+	}
 	if (order_is_move(type)) {
 		if (type == kMoveTo && (u.unit_masks & umask::kMultimove)) {
 			// Re-issue the front move as EXPLORE_TO in front.

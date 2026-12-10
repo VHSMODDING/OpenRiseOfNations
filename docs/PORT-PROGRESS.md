@@ -224,10 +224,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 - Alertes d'attaque : branche héros de la Conquête du monde (2683), hors périmètre tant que CtW n'est pas porté.
 - Groupes : BOARD_SHIP n'est jamais créé par le port (l'embarquement passe par TRANSPORT), donc
-  `Group::finish_insert` ne le réémet pas ; commerce maritime de `Group::action_trade` laissé de côté (l'original
-  plante dans do_trade pour une flotte, non constructible avec les règles livrées).
-- `Caravans::new_danger` (relance des routes commerciales menacées, @73e0c0) attend les routes des caravanes
-  (PathFinder::find_road, point 7).
+  `Group::finish_insert` ne le réémet pas.
 
 ## Reste à faire (par priorité)
 
@@ -284,7 +281,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
-   Raser, Immortels…) ; animaux gaïa le 2026-12-10. Restent : routes des caravanes (PathFinder::find_road),
+   Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Restent :
    terraformation au placement, victoire course aux techs, CTW, règles CBP.
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1076,3 +1073,22 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - Vérifié : skirmish, cegeneral3, tut1 inchangés ; europe change à partir de f1000 à cause de la seule condition de
     `frame_attacked` (isolée) : f3000 `b1febb37a6b06901` rng `8c82ce62` ; arm64 = x86_64 (europe, skirmish) ;
     instantané europe f700 identique, auto-contrôle OK.
+- 2026-12-10 (suite) : commit `e4a0549`, puis routes des caravanes et routes commerciales menacées (economy-spec 6.4,
+  movement-spec 12) :
+  - `PathFinder::find_road` / `astar_caravan_road` / `calc_road_cost` / `valid_roadcoord` (`engine/sim/pathfinder.cpp`) :
+    recherche découpée par tranches de 3200 expansions, arbres conservés dans le `CaravanRec` (sauvegardés) ;
+    heuristique des routes de bâtiments ·60/384 dans la boucle (spec corrigée).
+  - `Caravan::build_road` (routes posées, eau éclaircie), `verify_road`, `clear_temp_road`, `restart_trade_route`,
+    `Caravans::reset_paths` / `new_danger` ; `end_trade_route` complet ; `do_trade` suit la route (bout le plus proche,
+    voies décalées, route inversée à chaque passage).
+  - Crochets : `Unit::work` @60d293, `do_move` @5f855f (verify_road), `take_damage` @652464 (new_danger : caravane
+    terrestre tuée hors territoire allié ou par un bâtiment), `City::close` (repath des caravanes liées).
+  - Commerce maritime : la flotte marchande (318/319, WHERE None) est la forme navale de la caravane, elle hérite de
+    son `cara` (cast_transport) ; la branche dock de `Group::action_trade` est inatteignable dans l'original
+    (is_trade = lignée VILLAGE seulement). Rien d'autre à porter.
+  - Bug trouvé : `resolve_unit_collision` prenait la branche « ennemi heurté » pour toute action ciblée ; l'original
+    teste la vslot +0x18 = `is_attack` (Attack / Strafe / GroupAttack / attaque au sol), un `return 0` replié pour
+    TradeOrder. Une caravane heurtant un ennemi perdait son ordre et relançait sa route toutes les 3 images.
+  - Vérifié : skirmish, cegeneral3, tut1 inchangés ; europe change dès f500 (collision + caravanes) : f3000
+    `a41d2f0273a90cfa` rng `0e32099d` ; arm64 = x86_64 ; instantané europe f700 identique, auto-contrôle OK.
+    9000 images europe : routes reconstruites seulement quand une case est bloquée.

@@ -1,0 +1,4 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/order_vt.txt
+TradeOrder
+TargetOrder
+AttackOrder

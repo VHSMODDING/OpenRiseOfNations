@@ -803,8 +803,16 @@ int32_t do_move(Game& g, Unit& u, Order& m) {
 		u.tolerance = top.tol;
 		uint32_t flags = top.flags;
 		if (act_t == kTradeRoute && (flags & pathflag::kRoad)) {
-			// TODO(trade): caravan road bookkeeping (TerrainOut::caravan_step off water; on a broken road
-			// Caravan::verify_road and clear 0x20 on every path entry).
+			// (TerrainOut::caravan_step off water @5f8597: the worn-track overlay, presentation.)
+			// A road point that is no longer a road tile and is built on (or blocked, TData 0x4000) makes the
+			// caravan check its road (Caravan::verify_road @5f8622); every path entry loses its road flag.
+			const int32_t tx = tcoord_of(top.x), ty = tcoord_of(top.y);
+			const uint16_t td = g.world.t(tx, ty);
+			if ((td & 0x30) != 0x10 && (g.world.is_built_at(tx, ty) || (td & 0x4000)) && u.cara >= 0 && u.who >= 0 &&
+			    u.who < 8 && size_t(u.cara) < g.caravans[size_t(u.who)].size()) {
+				caravan_verify_road(g, g.caravans[size_t(u.who)][size_t(u.cara)]);
+				for (PathData& p : u.path) p.flags &= ~pathflag::kRoad;
+			}
 		}
 		if ((flags & pathflag::kFinal) || act_t == kTradeRoute) {
 			// A target in another region: walk it with tolerance 0 and flag 4 (u.tolerance keeps the old value).
