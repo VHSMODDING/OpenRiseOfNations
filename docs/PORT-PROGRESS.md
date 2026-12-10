@@ -251,7 +251,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
      réparation en territoire ennemi, ressources rares, transport maritime), abandon d'un pair (0xf0f0), protection
      contre le flood (0xb298). Faits le 2026-12-10 (suite) : 0x35d4 (portée des avions), 0x35e8 / 0x35fc (point de
      ralliement des bâtiments sur un objet : université avec une cité, bâtiment de la sélection), 0x36c4..0x36ec
-     (marchands / pêcheurs sur une ressource). Reste : migration d'hôte (0xd0ac, l'hôte relaie tout).
+     (marchands / pêcheurs sur une ressource). 0xd0ac n'est pas une migration d'hôte : c'est la ligne de journal du bouton Quitter d'EndGameWin (faite le 2026-12-10).
    - Mode HUD réduit : fait (2026-12-02) ; panneau de sélection réduit fait (2026-12-05 : barre de progression et file
      seules, rectangles `*_streamlined`, rognés par la fenêtre droite).
    - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; panneau de statistiques : onglets 0 (scores),
@@ -270,8 +270,8 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
      échangeables (draw_current_resources) faits le 2026-12-02 ; chat fait (2026-12-03 : journal STRINGBOX, EDITBOX,
      Dialoguer / ac allié / ac tous, colonne chat_state 0/1/2 = normal / destinataire de « Dialoguer » / ignoré),
      titres (Diplomatie / Négocier), boutons exiger / tribut affichant les montants (on_button_redraw), titres de
-     draw_titles, verrou des équipes 0xe740, war_blocked, say_no_war (0x5f00 / 0x5f14 / 0x5f28, corrigé le 2026-12-05). Restent : écran de statistiques
-     de fin, nubs (misc_point).
+     draw_titles, verrou des équipes 0xe740, war_blocked, say_no_war (0x5f00 / 0x5f14 / 0x5f28, corrigé le 2026-12-05). Fenêtre de fin de partie (EndGameWin) faite le 2026-12-10. Restent :
+     écran de statistiques de fin (AchieveWin), nubs (misc_point).
 2. **Carte de commandes** : terminée le 2026-12-03 (patrouille QUEUE_LAST, tir au sol des avions, emballage /
    déballage de l'artillerie, messages « hors de portée » / « territoire allié »). Historique : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
    simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
@@ -1245,3 +1245,15 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - Vérifié : europe, survols plafond pop / cité, « Nourriture: » + « Collecte en cours : +280 toutes les 32
     secondes. », forêt (« Forêt » + aide), Force / Blindage sur une caravane armée. europe f3000 `a41d2f0273a90cfa`
     rng `0e32099d` inchangé.
+- 2026-12-10 (suite) : fenêtre de fin de partie (EndGameWin, `apps/shared/endgame.cpp`, re/decomp/endgame).
+  - exec @83bcc0 : mode 0 victoire (victory_type, instant = flags2 0x100, défaite des perdants : 6 / 7 seulement à
+    défaut d'autre), 1 défaite (defeat_type, flags2 0x200, type des vainqueurs), 2 Armageddon (armageddon >=
+    get_armageddon) ; partie en équipe = num_team_members > 1 (le bit 0x80 du sémaphore n'est pas modélisé).
+  - on_redraw @83b160 : parchemin, bannière / trophée / titre (« VICTOIRE ! » 0x5cbc, « DÉFAITE ! » 0x5cd0,
+    « ARMAGEDDON ! » 0x5ce4, police 18), message get_type_string @83a420 (tables solo / équipe 0x5730..0x5ca8,
+    messages de scénario si scripté), cadres « Durée du jeu : » / « Votre score : » (small_border). Boutons : Étudier
+    la carte (Échap) ferme, Statistiques de jeu (provisoirement le panneau de statistiques), Voir la rediffusion
+    désactivé, Quitter (Entrée) écrit 0xd0ac « EndGameWin ended via quit button. » puis quitte. ENDGAMEWINRANKED
+    (ELO) non utilisé (pas de parties classées).
+  - Vérifié : RON_GAME_MENU=2 sur europe -> « Vous avez gagné ! », 0:00:04, score 25333, quatre boutons. europe f3000
+    `a41d2f0273a90cfa` rng `0e32099d` inchangé.
