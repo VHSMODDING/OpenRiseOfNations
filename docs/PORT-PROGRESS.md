@@ -270,8 +270,10 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
      échangeables (draw_current_resources) faits le 2026-12-02 ; chat fait (2026-12-03 : journal STRINGBOX, EDITBOX,
      Dialoguer / ac allié / ac tous, colonne chat_state 0/1/2 = normal / destinataire de « Dialoguer » / ignoré),
      titres (Diplomatie / Négocier), boutons exiger / tribut affichant les montants (on_button_redraw), titres de
-     draw_titles, verrou des équipes 0xe740, war_blocked, say_no_war (0x5f00 / 0x5f14 / 0x5f28, corrigé le 2026-12-05). Fenêtre de fin de partie (EndGameWin) faite le 2026-12-10. Restent :
-     écran de statistiques de fin (AchieveWin), nubs (misc_point).
+     draw_titles, verrou des équipes 0xe740, war_blocked, say_no_war (0x5f00 / 0x5f14 / 0x5f28, corrigé le 2026-12-05). Fenêtre de fin de partie (EndGameWin), écran de statistiques
+     (AchieveWin : onglet Partie, 6 tableaux, 6 graphiques) et nubs (misc_point) faits le 2026-12-10. Restent (approximations
+     notées) : événements de bataille et de nuke de la chronologie (Leader::process_event_frame, Ammo::do_damage non
+     journalisés), seuil exact du zoom des stats de vitesse, compteurs de vitesse synchronisés (locaux ici).
 2. **Carte de commandes** : terminée le 2026-12-03 (patrouille QUEUE_LAST, tir au sol des avions, emballage /
    déballage de l'artillerie, messages « hors de portée » / « territoire allié »). Historique : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
    simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
@@ -1257,3 +1259,27 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     (ELO) non utilisé (pas de parties classées).
   - Vérifié : RON_GAME_MENU=2 sur europe -> « Vous avez gagné ! », 0:00:04, score 25333, quatre boutons. europe f3000
     `a41d2f0273a90cfa` rng `0e32099d` inchangé.
+
+### 2026-12-10 — Écran de statistiques (AchieveWin) et nubs
+
+- `apps/shared/achieve.cpp` (nouveau) : AchieveWin en `_gameMenu` 5 (re/decomp/achieve). Cadre (back, bordure main,
+  data_rect tiny + fond sombre, misc_tile, STRETCHSPRITE, blue_bar, ruban du titre 0x578 + 0x14 × onglet en police 20,
+  button_border, blue_background_bar), 13 onglets sur deux rangées (la rangée de l'onglet courant devant, _base 22 px
+  plus haut), Fermer (small_button). Onglet Partie (draw_game_info : gagnants, MVP, type de victoire, meilleur score,
+  carte, durée) ; onglets 1-6 (set_chart_data : score, militaire, économie, recherche, gloire, vitesse) avec
+  sort_players, meilleur de colonne en best_in_show néon, récompenses #ICON48 / #ICON47.
+- Graphiques (AchieveGraphPane::on_redraw @7f86f0) : historique côté UI (`recordAchieve` après chaque do_frame :
+  Achieve::record_data, un échantillon toutes les 15 images, condensé à 1000), lignes verticales / étiquettes de
+  temps au pas du tableau d'origine, grille et valeurs (pourcentage pour le territoire ; aucune pour technologie et
+  chronologie), lignes en couleur d'équipe (line_thickness), icônes d'âge (age<n>_tex), événements de la chronologie
+  depuis `g.events` (1 cité capturée / perdue, 2 défaite → resigned / disconnected / eliminated, 3 victoire, 22 cité
+  fondée / merveille), légende check / uncheck cliquable (display_who).
+- Stats de vitesse (`_playerSpeed`) : clics (minicarte / carte principale), raccourcis, groupes formés / activés,
+  images zoomées (seuil approché : niveau ≥ 5).
+- Menu : Statistiques de jeu (menu et fin de partie) ouvre AchieveWin ; Fermer / Entrée / Échap reviennent à la
+  fenêtre d'origine. Crochet de test `RON_GAME_MENU=5 [RON_ACHIEVE_TAB=n]`.
+- Nubs : `drawMiscPoints` (GraphicWinXML::draw_points @519550, re/jobs/points.txt) — n-ième IFACETEX misc_point (ref
+  résolu) à la n-ième IFACEPOINT misc_point ; les coordonnées *_inverse ignorent le décalage des POSITIONING.
+  Utilisé par AchieveWin et la diplomatie (fenêtre principale et négociation).
+- Vérifié : instantanés europe (onglets Partie, Militaire, Tableau de score, Chronologie ; diplomatie avec nubs).
+  europe f3000 `a41d2f0273a90cfa` rng `0e32099d` inchangé.

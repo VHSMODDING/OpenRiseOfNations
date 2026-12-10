@@ -1,0 +1,4 @@
+re/decomp/points
+GraphicWinXML::draw_points.*
+GraphicWinXML::load_point.*
+GraphicWinXML::.*point.*

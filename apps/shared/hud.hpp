@@ -349,6 +349,10 @@ private:
 	int res_button_at(int x, int y) const;
 	ron::IfaceRect res_button_rect(int id) const;
 	const ron::XmlElement* stat_el_ = nullptr;  // STATWIN
+public:
+	const std::vector<ron::IfacePiece>& icons() const { return icons_; }
+
+private:
 	std::vector<ron::IfacePiece> icons_;  // icon_texs.xml (#ICONn = icons_[n - 1])
 	int tip_slot_ = -1, tip_since_ = 0;   // MouseOver: the hovered card slot and the graphic tick it started
 };

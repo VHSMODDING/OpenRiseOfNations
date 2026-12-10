@@ -924,6 +924,10 @@ void MapRenderer::stepSimulation(int frames) {
 		}
 		fillScriptInput();
 		_game->do_frame();
+		recordAchieve();
+		// Player speed: frames spent zoomed in (the default level and closer) or out. Approximation: the original
+		// syncs Player::synced_frames_zoomed_in / _out; the threshold is not read yet.
+		(_zoom >= 5 ? _playerSpeed.frames_zoomed_in : _playerSpeed.frames_zoomed_out)++;
 		consumeScript();
 		_prevView = std::move(_curView);
 		indexPrevView();
@@ -2817,6 +2821,7 @@ void MapRenderer::handleKey(const KeyEvent& event) {
 		return;
 	}
 	if (handleGroupKey(event)) {
+		_playerSpeed.hotkeys++;
 		updateTitle();
 		return;
 	}
@@ -2835,6 +2840,7 @@ void MapRenderer::handleKey(const KeyEvent& event) {
 		return;
 	}
 	if (handleHotkey(event)) {
+		_playerSpeed.hotkeys++;
 		updateTitle();
 		return;
 	}
@@ -4292,6 +4298,7 @@ std::vector<MapRenderer::GmItem> MapRenderer::gameMenuItems() {
 		const std::string s = L.translated_at_offset(off);
 		return s.empty() ? std::string(en) : s;
 	};
+	if (_gameMenu == 5) return achieveItems();
 	if (_gameMenu == 4) return {{30, L.lookup_any("Previous Tip")}, {31, L.lookup_any("Next Tip")}, {32, L.lookup_any("Close")}};
 	if (_gameMenu == 2) {
 		// ENDGAMEWIN BUTTON titles (examine_map, achievements, view_playback, quit).
@@ -4413,6 +4420,11 @@ void MapRenderer::openGameMenu(int kind) {
 	if (kind == 3) return openOptions();
 	if (kind == 4) return showTip(0);
 	if (kind == 2) return openEndGame();
+	if (kind == 5) {  // test hook: RON_GAME_MENU=5 [RON_ACHIEVE_TAB=n]
+		openAchieve(0);
+		if (const char* t = std::getenv("RON_ACHIEVE_TAB")) _achTab = std::clamp(std::atoi(t), 0, 12);
+		return;
+	}
 	_gameMenu = kind;
 	_gmHover = 0, _gmPress = -1;
 	_pressing = _boxing = _hudPress = _rightPress = false;
@@ -4428,6 +4440,7 @@ void MapRenderer::drawGameMenu() {
 	}
 	if (!_gameMenu || !_layout) return;
 	if (_gameMenu == 2) return drawEndGame();
+	if (_gameMenu == 5) return drawAchieve();
 	const ron::XmlElement* mm = nullptr;
 	for (const ron::XmlElement& c : _layout->root().children) {
 		if (ron::iface_tag_is(c, "MAINMENU")) mm = &c;
@@ -4518,6 +4531,16 @@ void MapRenderer::gameMenuChoose(int i) {
 	const std::vector<GmItem> items = gameMenuItems();
 	if (i < 0 || size_t(i) >= items.size()) return;
 	const int id = items[size_t(i)].id;
+	const int from = _gameMenu;
+	if (id >= 100 && id <= 112) {  // AchieveWin::on_button_clicked: a tab
+		if (_achTab != id - 100 && _sviewOn) _sview.play_global("ACHIEVEMENTS_BUTTON", scriptCallbacks());
+		_achTab = id - 100;
+		return;
+	}
+	if (id >= 114 && id < 114 + 8) {  // AchieveGraphPane::on_spot_left_click: show / hide a player's line
+		_achHidden ^= 1u << (id - 114);
+		return;
+	}
 	_gameMenu = 0;
 	_lastFrame = 0;  // no catch-up after the pause
 	switch (id) {
@@ -4544,7 +4567,8 @@ void MapRenderer::gameMenuChoose(int i) {
 		case 4:  // Resign: CommandManager::issue_resign (local seat only)
 			issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_resign(); });
 			break;
-		case 5: case 24: runGlobalOption_param(123, -1); break;  // Game Stats: the statistics panel
+		case 5: case 24: openAchieve(from == 2 ? 2 : 0); break;  // Game Stats: AchieveWin
+		case 113: _gameMenu = _achBack; break;                  // AchieveWin Close: back to the game-over window
 		case 25: _gameMenu = 2; break;  // View Playback: disabled (no playback recording)
 		case 6: _tip = -1, showTip(0); break;
 		case 20:
@@ -4570,6 +4594,10 @@ void MapRenderer::gameMenuKey(const KeyEvent& e) {
 		return;
 	}
 	const uint32_t c = e.ch;
+	if (_gameMenu == 5) {  // AchieveWin::on_key_click: Enter / Esc close
+		if (c == '\r' || c == 3 || e.keyCode == 53) _gameMenu = _achBack, _lastFrame = 0;
+		return;
+	}
 	if (_gameMenu == 2) {  // EndGameWin::on_key_click: Enter quits, Esc examines the map
 		if (c == '\r' || c == 3) gameMenuChoose(3);
 		else if (e.keyCode == 53) gameMenuChoose(0);
@@ -5457,11 +5485,15 @@ void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t 
 		return;
 	}
 	if (_sviewOn && modalMouse_up(p, false)) return;
+	_playerSpeed.clicks++;  // Achieve player speed: every click in the game, the minimap ones and the main map ones apart
 	if (hudVisible() && _hud.captures(int(p.x), int(p.y))) {
 		_hudPress = true;
-		handleHudAction_modifiers(_hud.mouse_down(int(p.x), int(p.y), right, _hudState), m);
+		const hud::Action a = _hud.mouse_down(int(p.x), int(p.y), right, _hudState);
+		if (a.kind == hud::ActionKind::MinimapLook || a.kind == hud::ActionKind::MinimapOrder) _playerSpeed.minimap_clicks++;
+		handleHudAction_modifiers(a, m);
 		return;
 	}
+	_playerSpeed.mainmap_clicks++;
 	if (_pingPick) {  // Options::picked_spot: PING at the released point, or a ping path when dragged (right cancels)
 		if (right) {
 			_pingPick = false, _pingPath.clear();
@@ -5704,6 +5736,7 @@ bool MapRenderer::handleGroupKey(const KeyEvent& e) {
 		g = ControlGroup{};
 	} else if (ctrl) {
 		g = ControlGroup{};
+		_playerSpeed.groups_formed++;
 		if (_selected.empty() && _selectedBuilds.empty()) g.bookmark = true, g.at = _lookAt, g.zoom = _zoom;
 		else g.units = _selected, g.builds = _selectedBuilds;
 	} else if (pres() && pres()->hotkey_selection_disabled) {
@@ -5711,6 +5744,7 @@ bool MapRenderer::handleGroupKey(const KeyEvent& e) {
 	} else if (g.bookmark) {
 		_lookAt = g.at, _zoom = g.zoom;
 	} else if (!g.units.empty() || !g.builds.empty()) {
+		_playerSpeed.groups_activated++;
 		auto alive_units = [&] {
 			std::vector<std::pair<int32_t, int32_t>> v;
 			for (const auto& k : g.units) {
