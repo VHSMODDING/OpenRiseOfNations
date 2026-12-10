@@ -262,9 +262,26 @@ void Lan::flush(Conn& c) {
 			if (k < 0 && would_block()) return;
 			CLOSESOCK(c.fd);
 			c.fd = -1;
-			fail(host_ ? "a player left the game" : "connection to the host lost");
+			lost(c, host_ ? "a player left the game" : "connection to the host lost");
 		}
 	}
+}
+
+void Lan::lost(Conn& c, const char* why) {
+	if (c.fd >= 0) {
+		CLOSESOCK(c.fd);
+		c.fd = -1;
+	}
+	if (!host_ || !started_) {
+		fail(why);
+		return;
+	}
+	if (dropped_.insert(c.index).second) {
+		drop_pending_.push_back(c.index);
+		// Its packets for frames no TURN has carried yet are discarded: no peer executed them.
+		for (auto& [f, pd] : pending_) pd.by_peer.erase(c.index);
+	}
+	host_complete();
 }
 
 void Lan::read(Conn& c) {
@@ -276,9 +293,7 @@ void Lan::read(Conn& c) {
 			continue;
 		}
 		if (k < 0 && would_block()) break;
-		CLOSESOCK(c.fd);
-		c.fd = -1;
-		fail(host_ ? "a player left the game" : "connection to the host lost");
+		lost(c, host_ ? "a player left the game" : "connection to the host lost");
 	}
 	size_t at = 0;
 	while (c.in.size() - at >= 4) {
@@ -341,6 +356,7 @@ void encode_setup(const Setup& s, std::vector<uint8_t>& b) {
 	}
 	w.u32(uint32_t(s.resume.size()));
 	b.insert(b.end(), s.resume.begin(), s.resume.end());
+	w.i32(s.options.cannon_times);  // protocol 7 (after the resume blob: older save files end before it)
 }
 
 size_t decode_setup(const uint8_t* p, size_t n, Setup& out) {
@@ -371,6 +387,7 @@ size_t decode_setup(const uint8_t* p, size_t n, Setup& out) {
 		s.resume.assign(p + r.i, p + r.i + len);
 		r.i += len;
 	}
+	if (r.i + 4 <= n) s.options.cannon_times = r.i32();
 	out = std::move(s);
 	return r.i;
 }
@@ -445,7 +462,7 @@ void Lan::handle(Conn& c, uint8_t type, const uint8_t* p, size_t n) {
 			if (desync_frame_ < 0) desync_frame_ = r.i32();
 			break;
 		case kBye:
-			fail(host_ ? "a player left the game" : "the host left the game");
+			lost(c, host_ ? "a player left the game" : "the host left the game");
 			break;
 		default: break;
 	}
@@ -453,44 +470,67 @@ void Lan::handle(Conn& c, uint8_t type, const uint8_t* p, size_t n) {
 
 void Lan::begin(int32_t base_frame) {
 	base_ = base_frame;
+	started_ = true;
 	pending_.clear();
 	turns_.clear();
 }
 
 void Lan::host_packet(int index, int32_t frame, uint32_t checksum, std::vector<uint8_t> blob) {
-	Pending& pd = pending_[frame];
-	pd.by_peer[index] = {checksum, std::move(blob)};
-	if (int(pd.by_peer.size()) < peers()) return;
-	// Compare the checksums (all were taken at frame - delay).
-	const uint32_t ref = pd.by_peer.begin()->second.first;
-	for (const auto& [i, v] : pd.by_peer) {
-		if (v.first != ref && desync_frame_ < 0) {
-			desync_frame_ = frame - setup_.delay;
-			std::vector<uint8_t> b;
-			W w{b};
-			w.i32(desync_frame_);
-			for (Conn& c : conns_) send_msg(c, kDesync, b);
+	if (dropped_.count(index)) return;
+	pending_[frame].by_peer[index] = {checksum, std::move(blob)};
+	host_complete();
+}
+
+void Lan::host_complete() {
+	if (completing_) return;  // a flush below lost a connection: the outer loop goes on
+	completing_ = true;
+	while (!pending_.empty()) {
+		const int32_t frame = pending_.begin()->first;
+		Pending& pd = pending_.begin()->second;
+		if (int(pd.by_peer.size()) < peers() - int(dropped_.size())) break;
+		// Compare the checksums (all were taken at frame - delay).
+		const uint32_t ref = pd.by_peer.begin()->second.first;
+		for (const auto& [i, v] : pd.by_peer) {
+			if (v.first != ref && desync_frame_ < 0) {
+				desync_frame_ = frame - setup_.delay;
+				std::vector<uint8_t> b;
+				W w{b};
+				w.i32(desync_frame_);
+				for (Conn& c : conns_) send_msg(c, kDesync, b);
+			}
+		}
+		// A dropped peer: a Drop command as its seat in this TURN (Player::drop on every remaining peer, same frame).
+		std::vector<std::pair<int32_t, std::vector<uint8_t>>> entries;
+		for (const auto& [i, v] : pd.by_peer) entries.emplace_back(setup_.seats[size_t(i)], v.second);
+		for (int i : drop_pending_) {
+			sim::Command c;
+			c.verb = sim::Verb::Drop;
+			c.who = setup_.seats[size_t(i)];
+			std::vector<uint8_t> blob;
+			encode_commands({c}, blob);
+			entries.emplace_back(c.who, std::move(blob));
+		}
+		drop_pending_.clear();
+		std::vector<uint8_t> msg;
+		W w{msg};
+		w.i32(frame);
+		w.u32(uint32_t(entries.size()));
+		Turn t;
+		for (const auto& [seat, blob] : entries) {
+			w.i32(seat);
+			w.blob(blob);
+			std::vector<sim::Command> cmds;
+			decode_commands(blob.data(), blob.size(), cmds);
+			t.emplace_back(seat, std::move(cmds));
+		}
+		pending_.erase(pending_.begin());
+		turns_[frame] = std::move(t);
+		for (Conn& c : conns_) {
+			send_msg(c, kTurn, msg);
+			flush(c);
 		}
 	}
-	std::vector<uint8_t> msg;
-	W w{msg};
-	w.i32(frame);
-	w.u32(uint32_t(pd.by_peer.size()));
-	Turn t;
-	for (const auto& [i, v] : pd.by_peer) {
-		const int32_t seat = setup_.seats[size_t(i)];
-		w.i32(seat);
-		w.blob(v.second);
-		std::vector<sim::Command> cmds;
-		decode_commands(v.second.data(), v.second.size(), cmds);
-		t.emplace_back(seat, std::move(cmds));
-	}
-	for (Conn& c : conns_) {
-		send_msg(c, kTurn, msg);
-		flush(c);
-	}
-	turns_[frame] = std::move(t);
-	pending_.erase(frame);
+	completing_ = false;
 }
 
 void Lan::submit(int32_t frame, const std::vector<sim::Command>& cmds, uint32_t checksum) {

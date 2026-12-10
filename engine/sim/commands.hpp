@@ -49,7 +49,12 @@ enum class Verb : uint8_t {
 	Chat = 75,
 	// PingSplineGenerator::issue_spline @9104f0 (the original sends a SplineDataPacket): the dragged ping path, `text`
 	// = the world points packed as little-endian i32 pairs (at most 64), `who` = the pinger. Presentation only.
-	Spline = 76
+	Spline = 76,
+	// CANNON_TIME (CommandManager::issue_cannon_time @941260, 2 bytes: u8 state 1) -> TurnControl::start_cannon_time.
+	CannonTime = 77,
+	// The port's drop (Player::drop @6ede80, a network event in the original): the LAN host puts it in the first turn
+	// after a client's connection is lost, as that client's seat (`who`), so every remaining peer sees it on one frame.
+	Drop = 78
 };
 
 // One decoded command (the package payload of one verb).
@@ -189,6 +194,7 @@ public:
 	bool issue_ping(int32_t x, int32_t y);
 	bool issue_chat(const std::string& text, int32_t audience);
 	bool issue_spline(const std::vector<std::array<int32_t, 2>>& points);
+	bool issue_cannon_time();
 	void set_last_chat_mask(int32_t mask) {  // audience 4: the recipients' bit mask
 		if (!local_.empty() && local_.back().verb == Verb::Chat) local_.back().mask = mask;
 	}

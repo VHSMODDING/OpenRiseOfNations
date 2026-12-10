@@ -94,9 +94,12 @@ public:
 	bool dialogOpen() const { return _popup.open; }
 	void closeDialog() { _popup = Popup{}; }
 	void textInput(const char* utf8);
-	// The skirmish setup screen: rows of cyclable cells (left click: next choice, right click: previous); Start / Back.
-	void openSetup(const std::string& title, const std::vector<std::string>& headers, std::vector<SetupRow> rows,
+	// The game setup screen (setupwin.xml; `multi`: the LAN players window): a click opens a combo's list, a right
+	// click steps it back; Start / Back.
+	void openSetup(bool multi, const std::vector<std::string>& headers, std::vector<SetupRow> rows,
 	               std::function<void(bool start)> done);
+	// A translated_strings.xml entry by byte offset (loc_str_array), or `fallback`.
+	std::string locString(uint32_t offset, const std::string& fallback) const;
 	const std::vector<SetupRow>& setupRows() const { return _setupRows; }
 	void mouseDownRight(Pt p);
 	void showMods();
@@ -104,8 +107,11 @@ public:
 	void modsToEntries();
 	void toggleMod(int i);
 	void leaveMods();
-	IfaceRect setupCellRect(int row, int cell);
+	void layoutSetup();
 	void drawSetup(const Layout& L);
+	void stepSetupCell(int row, int cell, int d);
+	int setupDropItem(size_t i) const;
+	std::vector<IfaceRect> setupDropItems() const;
 
 	rg::TexRef textureFromFile(const std::string& rel);
 	void loadLogo(const ron::XmlElement* logo);
@@ -175,7 +181,7 @@ public:
 private:
 	std::string _dir;
 	std::unique_ptr<ron::GameFiles> _files;
-	std::unique_ptr<ron::IfaceLayout> _iface, _top;
+	std::unique_ptr<ron::IfaceLayout> _iface, _top, _setupXml;
 	rg::UiRenderer _ui;
 	// topmenu.xml / interface.xml pieces
 	std::vector<Anim> _anims;
@@ -216,9 +222,17 @@ private:
 		std::string value;
 	} _popup;
 	std::unique_ptr<OptionsWin> _opts;  // Options & Profiles
-	// The skirmish setup screen (kSetupScreen).
-	std::string _setupTitle;
-	std::vector<SetupRow> _setupRows;
+	// The game setup screen (kSetupScreen).
+	struct SetupGeo {
+		const ron::XmlElement *pw = nullptr, *rw = nullptr;  // PLAYERSWINSOLO / MP, RULESWIN
+		IfaceRect players, rules, custom;                    // canvas rects of the windows
+		std::vector<ron::IfaceLaidOut> pk, rk;               // their children, window-relative
+		IfaceRect start, cancel, reset, ip, heads[5];
+		std::vector<std::vector<IfaceRect>> cells;           // per row, per cell (canvas; none when hidden)
+	} _setupGeo;
+	bool _setupMulti = false;
+	std::pair<int, int> _setupDrop{-1, -1};  // the open list: row, cell
+	std::vector<SetupRow> _setupRows, _setupInitial;
 	std::function<void(bool start)> _setupDone;
 	// The Mods screen.
 	std::string _modsDir;

@@ -1,0 +1,2 @@
+re/decomp/setupwin2
+GameInfo::default_setting

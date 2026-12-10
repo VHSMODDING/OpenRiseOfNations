@@ -398,7 +398,8 @@ int App::snapshot(const AppOptions& o) {
 		                                                                      : o.menu_screen);
 		if (o.menu_screen == "mods") menu_->showMods();
 		if (o.menu_screen == "setup")
-			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx", 2, 2,
+			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx",
+			          std::getenv("RON_SETUP_PEERS") ? std::atoi(std::getenv("RON_SETUP_PEERS")) : 2, 2,
 			          [](const auto&, const auto&, const auto&) {});  // look check
 		return menu_->snapshotTo(o.snapshot, o.w, o.h, o.ui_scale) ? 0 : 1;
 	}
@@ -418,7 +419,8 @@ int App::start(const AppOptions& o) {
 		if (!showMenu(s)) return 1;
 		if (o.menu_screen == "mods") menu_->showMods();
 		if (o.menu_screen == "setup")
-			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx", 2, 2,
+			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx",
+			          std::getenv("RON_SETUP_PEERS") ? std::atoi(std::getenv("RON_SETUP_PEERS")) : 2, 2,
 			          [](const auto&, const auto&, const auto&) {});
 		return -1;
 	}
@@ -763,17 +765,33 @@ void App::openSetup(const std::string& scenario, int peers, int difficulty,
 	ron::Scenario sc;
 	std::vector<std::string> tribes;
 	auto files = std::make_shared<ron::GameFiles>(dir_);
+	auto rules = std::make_shared<ron::sim::Rules>();
 	try {
 		if (!random) sc = ron::mapgen::load_scenario(*files, scenario);
-		tribes = setup_screen::nation_names(ron::sim::load_rules(*files));
+		ron::sim::LoadOptions lo;
+		lo.lang_suffix = ron::language_suffix(ron::current_language());  // the categories and nations as displayed
+		lo.masks = false;
+		*rules = ron::sim::load_rules(*files, lo);
+		tribes = setup_screen::nation_names(*rules);
 	} catch (const std::exception& e) {
 		menu_->showError(std::string("Could not read the map: ") + e.what());
 		return;
 	}
+	setup_screen::Texts tx;
+	tx.you = prefs::get("PlayerName", "Player");
+	tx.computer = menu_->locString(0x10298, tx.computer);
+	tx.closed = menu_->locString(0x10234, tx.closed);
+	tx.human = menu_->locString(0x1020c, tx.human);
+	tx.random = setup_screen::trim(menu_->locString(0x102d4, tx.random));
+	tx.scenario = menu_->locString(0x10338, tx.scenario);
+	const uint32_t heads[5] = {0x108c4, 0x108d8, 0x108ec, 0x10914, 0x10928};  // SetupWinPlayers::on_redraw
+	for (int k = 0; k < 5; k++) tx.headers[size_t(k)] = menu_->locString(heads[k], tx.headers[size_t(k)]);
 	auto whos = std::make_shared<std::vector<int32_t>>();
-	std::vector<SetupRow> rows = random ? setup_screen::build_random(*files, tribes, peers, difficulty, *whos)
-	                                    : setup_screen::build(sc, setup_screen::map_title(scenario), tribes, peers, difficulty, *whos);
-	menu_->openSetup(peers > 1 ? "LAN Game" : "Options", setup_screen::headers(), rows,
+	std::vector<SetupRow> rows =
+	    random ? setup_screen::build_random(*files, tribes, rules.get(), tx, peers, difficulty, *whos)
+	           : setup_screen::build(sc, setup_screen::map_title(scenario), tribes, rules.get(), tx, peers, difficulty, *whos);
+	if (setup_screen::find_rule(rows, 5)) setup_screen::set_value(rows, 5, std::clamp(opt::get("game_speed"), 0, 3));
+	menu_->openSetup(peers > 1, tx.headers, rows,
 	                 [this, whos, peers, done, random, scenario, files](bool start) {
 		                 if (!start) {
 			                 g_lan.reset();
@@ -782,13 +800,17 @@ void App::openSetup(const std::string& scenario, int peers, int difficulty,
 		                 std::vector<ron::net::Setup::Player> players;
 		                 ron::net::Setup::Options o;
 		                 std::string path = scenario;
+		                 const std::vector<SetupRow>& rows = menu_->setupRows();
 		                 const std::string err =
-		                     random ? setup_screen::read_random(*files, menu_->setupRows(), peers, std::random_device{}(), path, players, o)
-		                            : setup_screen::read(menu_->setupRows(), *whos, peers, players, o);
+		                     random ? setup_screen::read_random(rows, peers, std::random_device{}(), *files, path, players, o)
+		                            : setup_screen::read(rows, *whos, peers, players, o);
 		                 if (!err.empty()) {
 			                 menu_->showError(err);
 			                 return;
 		                 }
+		                 // Game Speed (rules5, solo): the speed the game starts at (Game::_speed reads the option).
+		                 const int speed = setup_screen::value_of(rows, 5, -1);
+		                 if (speed >= 0) prefs::set_int("opt.game_speed", speed);
 		                 done(path, players, o);
 	                 });
 }

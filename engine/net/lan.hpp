@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,7 +24,7 @@
 namespace ron::net {
 
 constexpr uint16_t kPort = 47624;
-constexpr uint32_t kProtocol = 6;  // 6: Setup.resume
+constexpr uint32_t kProtocol = 8;  // 6: Setup.resume, 7: Options.cannon_times, 8: verb Drop
 
 struct Setup {
 	std::string scenario;            // path relative to the install
@@ -54,6 +55,7 @@ struct Setup {
 		int32_t victory = -1;      // victories
 		int32_t wonderwin = -1;    // wonderwins
 		int32_t popwin = -1;       // popwins (territory goal)
+		int32_t cannon_times = -1; // cannontimes (0 None)
 	} options;
 	std::string mods;  // the host's mod fingerprint (assets/mods.hpp); peers must match it
 	// A LAN game resumed from a save: the whole .ronsave file (empty for a new game). Not kept in save files.
@@ -121,6 +123,8 @@ private:
 	void handle(Conn& c, uint8_t type, const uint8_t* p, size_t n);
 	void host_packet(int index, int32_t frame, uint32_t checksum, std::vector<uint8_t> blob);
 	void fail(const std::string& e);
+	void lost(Conn& c, const char* why);  // a connection closed: in game, a host drops that client; else fail(why)
+	void host_complete();                 // host: emits the TURNs every remaining peer has sent
 
 	bool host_ = false;
 	int listen_fd_ = -1;
@@ -131,6 +135,10 @@ private:
 	int32_t base_ = 0;
 	std::string error_;
 	int32_t desync_frame_ = -1;
+	bool started_ = false;            // begin() was called: the game runs
+	bool completing_ = false;
+	std::set<int> dropped_;           // host: peers whose connection was lost in game
+	std::vector<int> drop_pending_;   // host: dropped peers whose Drop command is not in a TURN yet
 	struct Pending {
 		std::map<int, std::pair<uint32_t, std::vector<uint8_t>>> by_peer;
 	};

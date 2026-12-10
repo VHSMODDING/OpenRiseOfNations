@@ -204,8 +204,13 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 	// and the starting techs of production-spec 7.9.7), its record applied, and its child chunks read in file order:
 	// 38 techs and 76 types (Leader::gain_tech(t, 0, 0, _, 1), stopping at the first unknown name), 41 diplomacy,
 	// 44 stockpile (overwrites).
+	info.cannon_times = uint8_t(std::max(0, s.cannon_times));
+	cannon_time_who = -1, cannon_time_stamp = 0;
+	const CategoryList* ct = rules ? rules->category_list("cannon_times") : nullptr;
+	const int32_t cannons = ct && info.cannon_times < ct->items.size() ? ct->items[info.cannon_times].data[0] : 0;
 	for (int32_t who = 0; who < kNumLeaders; who++) {
 		leaders[size_t(who)] = Leader();
+		leaders[size_t(who)].cannon_times = cannons;  // Leader::init
 		leader_init_diplomacy(*this, who, -1);
 		leader_init_economy(*this, who, false);
 	}
@@ -605,7 +610,15 @@ void Game::do_frame() {
 	frame++;  // 19
 	// 20 OrdersMemManager::cycle: nothing to do (orders are values here).
 	// 21 TODO: Roads::scan_and_kill_stray_roads.
-	if (frame % 15 == 0) tick++;  // 22 (check_cannon_time: TODO)
+	if (frame % 15 == 0) {  // 22
+		tick++;
+		// TurnControl::check_cannon_time: a cannon time ends 75 frames after it started (0x11a58 "Cannon Time is over"
+		// RED for everyone, S_CANNON_TIME_DEACTIVATED, the notice, the saved game speed back: event 44).
+		if (cannon_time_who >= 0 && frame - cannon_time_stamp > 0x4a) {
+			game_notice(*this, 44, cannon_time_who, 0);
+			cannon_time_who = -1;
+		}
+	}
 }
 
 }  // namespace ron::sim

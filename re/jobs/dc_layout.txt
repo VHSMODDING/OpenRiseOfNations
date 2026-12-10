@@ -1,0 +1,4 @@
+re/decomp/layout
+GraphicWinXML::add_elements
+GraphicWinXML::resize_elements
+GraphicWinXML::get_ref_rect

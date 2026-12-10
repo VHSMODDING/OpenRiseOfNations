@@ -1,0 +1,2 @@
+re/decomp/setupwin2/default_setting.asm
+005d7200-005d72c0

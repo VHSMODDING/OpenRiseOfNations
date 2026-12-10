@@ -160,6 +160,9 @@ public:
 	bool _bloom = true;
 	bool _paused = false;
 	int _speed = 2;  // timings[] index (frame-spec 1): 0 very slow .. 3 very fast; OPTION_SLOWER / FASTER
+	int _cannonSavedSpeed = 0;  // TurnControl.cannon_saved_speed (the speed before the running cannon time)
+	// TurnControl::speed_set's line: 3619 "Game Speed: " + game_speeds[speed] (RED, S_GAME_SPEED_CHANGE).
+	void speedChanged();
 	int _cycleIdx = 0;
 	// player_profile.prefs: 0x100 relation colours (OPTION_TOGGLE_FF_COLORS), 4 the stats panel shown with tab
 	// stat_mode (0 normal, 1 military, 2 economy, 3 market, 4 library ... 8 wonders): the minimap filters by tab.
@@ -217,6 +220,9 @@ public:
 	bool commandGarrisonAt(Pt p, bool option = false);
 	bool commandGatherAt(Pt p, uint32_t m);
 	bool commandTradeAt(Pt p, uint32_t m);
+	bool commandResourceHintAt(Pt p, uint32_t m);  // execute_at_cursor: citizens on trees / mountain / oil / goods
+	bool resourceHintAtGround(simd_float2 g, const std::vector<int32_t>& objs, uint32_t m);
+	void transportHint(int32_t x, int32_t y);  // execute_at_cursor: a ground unit sent across water
 	void orderFeedback(uint32_t off);
 	bool validateQueueUp(const std::vector<int32_t>& builds, int32_t t);  // GroupOut::issue_queue_up @708c90
 	std::string sayNoWar();  // Game::say_no_war @592b00
@@ -616,6 +622,8 @@ private:
 	// Set by techMessage / eventMessage: the SoundGlobal key to play ("" none) and the message's world location
 	// (MessageWin::add_message with a location also calls add_event: minimap ping + ANNOUNCE_CIRCLE), -1 none.
 	std::string _msgSound;
+	std::string _notice;  // the AnimNotice image of the line being built (IFaceMainBase::do_notice), empty for none
+	void showNotice(const std::string& text, const scriptview::Env& env);
 	void messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb);
 	int _msgX = -1, _msgY = -1;
 	std::string eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink, const scriptview::Env& env);
@@ -649,6 +657,11 @@ private:
 	};
 	std::vector<ChatLine> _chatLog;
 	void sendChat(int audience);
+	// Console::chat_flood_protection @7cb920 (multiplayer only): chats, pings and ping paths share one budget.
+	bool chatFlooded();
+	bool chatFloodedMessage();  // LeaderOut::issue_chat: the RED "FLOOD PROTECTION" line (0xb298) + S_INVALID_ORDER
+	uint32_t _floodProtection = 0, _chatCount = 0, _lastChat = 0, _flooded = 0;
+	bool _floodTest = false;  // RON_FLOOD_TEST: as in a LAN game (headless check)
 	void drawDiploChat(const ron::XmlElement& w, int x0, int y0, uint32_t caption);
 	std::vector<ron::IfaceRect> _gmRects;
 	int _gmHover, _gmPress;

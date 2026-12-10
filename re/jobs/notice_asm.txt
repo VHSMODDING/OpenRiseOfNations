@@ -1,0 +1,3 @@
+re/decomp/notice/asm.txt
+0080d8c0-0080d9a0
+008107d0-00810890

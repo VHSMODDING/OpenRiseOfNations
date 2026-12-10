@@ -226,6 +226,9 @@ int32_t trade_value(const Game& g, int32_t ca, int32_t pa, int32_t cb, int32_t p
 void city_compute_trade(Game& g, int32_t who, int32_t c);   // City::compute_trade @739640
 void city_new_caravan(Game& g, int32_t who, int32_t c, int32_t pl, int32_t pc);  // City::new_caravan @739750
 int32_t city_get_empty_trade_routes(const Game& g, int32_t who, int32_t c, int32_t p, int32_t pc);  // @7395c0
+// Search::valid_filter, filter 0x11 (jump-table entry @67e204, indexed by the filter value): city building (cw, co)
+// has a partner with a free route both ways (Console::verify_trade's "routes full" test). Query only.
+bool city_has_trade_partner(const Game& g, int32_t cw, int32_t co);
 void add_trade_order(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t oxx, int32_t whose, QueuePos q, bool expl);
 int32_t do_trade(Game& g, Unit& u, Order& o);     // Unit::do_trade @5ed270
 int32_t think_caravan(Game& g, Unit& u, bool force);  // Unit::think_caravan @5f5650

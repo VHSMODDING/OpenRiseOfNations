@@ -170,8 +170,13 @@ int main(int argc, char** argv) {
 			}
 			sleep_ms(1);
 		}
+		const size_t ev0 = g->events.size();
 		for (const auto& [seat, cmds] : lan.take(f)) cm.execute(*g, seat, cmds);
 		g->do_frame();
+		for (size_t i = ev0; i < g->events.size(); i++) {  // Player::drop (a lost peer): "$PLAYERNAME0 dropped."
+			const sim::GameEvent& e = g->events[i];
+			if (e.kind == 29 && e.value == 0xf0f0) std::printf("frame %d: leader %d dropped\n", e.frame, e.other);
+		}
 		view = sim::make_view(*g);
 		if (lan.desync()) break;
 	}

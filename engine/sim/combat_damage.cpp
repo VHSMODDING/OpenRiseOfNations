@@ -513,9 +513,14 @@ bool attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, in
 	const int32_t a = att.who;
 	Leader& V = g.leaders[size_t(whom)];
 	const int32_t f = g.frame;
-	auto warn = [&](int32_t msg, int32_t city) {
+	// `notice`: the do_notice throttle of the line (o = 1), read before the stamps move: city / capital / allied city
+	// notices only when their stamp is 0 or more than 400 frames old (the raid line: city attack stamp set and raid
+	// stamp older than 400); the allied capital's 300-frame test always passes.
+	auto stale = [&](int32_t stamp) { return stamp == 0 || f - stamp > 400; };
+	auto warn = [&](int32_t msg, int32_t city, bool notice = false) {
 		GameEvent e;
 		e.frame = f, e.kind = 9, e.who = whom, e.other = a, e.value = msg, e.x = t.x, e.y = t.y, e.city = city;
+		e.o = notice ? 1 : 0;
 		g.events.push_back(e);
 	};
 	const bool siege_vs_build = att.ptype && type_is_siege(*att.ptype) && !t.is_unit;  // local_14
@@ -546,30 +551,30 @@ bool attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, in
 		if (!(C.city_flags & cityflag::kCapital)) {
 			if (!capital) goto raid;
 			if (f - C.attack_stamp > 300) {
-				warn(2686, ci);
+				warn(2686, ci, stale(C.attack_stamp));
 				emergency = true;
 				V.raid_stamp[size_t(a)] = V.attack_stamp[size_t(a)] = f;
 			}
 			C.attack_stamp = C.raid_stamp = f;
 			if (f - V.ally_stamp[size_t(a)] > 300) {
-				warn(2687, ci);
+				warn(2687, ci, stale(V.ally_stamp[size_t(a)]));
 				V.ally_stamp[size_t(a)] = f;
 			}
 		} else if (!capital) {
 		raid:
 			if (f - C.raid_stamp > 300) {
-				warn(2688, ci);
+				warn(2688, ci, C.attack_stamp != 0 && f - C.raid_stamp > 400);
 				V.raid_stamp[size_t(a)] = V.attack_stamp[size_t(a)] = f;
 			}
 			C.raid_stamp = f;
 		} else {
 			if (f - V.capital_stamp[size_t(a)] > 300) {
-				warn(2684, ci);
+				warn(2684, ci, stale(V.capital_stamp[size_t(a)]));
 				emergency = true;
 				V.attack_stamp[size_t(a)] = V.raid_stamp[size_t(a)] = V.capital_stamp[size_t(a)] = f;
 			}
 			if (f - V.ally_stamp[size_t(a)] > 300) {
-				warn(2685, ci);
+				warn(2685, ci, true);
 				V.ally_stamp[size_t(a)] = f;
 			}
 		}

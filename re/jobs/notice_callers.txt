@@ -1,0 +1,4 @@
+re/decomp/notice/callers.txt
+2
+IFaceMainBase::do_notice.*
+AnimNotice::new_notice.*

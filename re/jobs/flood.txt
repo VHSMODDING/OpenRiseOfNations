@@ -1,0 +1,2 @@
+re/decomp/flood
+Console::chat_flood_protection.*

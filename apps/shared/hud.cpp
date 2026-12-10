@@ -149,6 +149,7 @@ void Hud::layout(int w, int h) {
 		bar_buttons_.push_back(rect_in(*base_el_, "BUTTON", n, bw, bh).offset(base_.l, base_.t));
 	}
 	display_btn_ = rect_in(*base_el_, "BUTTON", "display", bw, bh).offset(base_.l, base_.t);
+	cannon_btn_ = rect_in(*base_el_, "BUTTON", "cannon", bw, bh).offset(base_.l, base_.t);
 	// Help and menu buttons sit on the top strip (screen coordinates, resolved against the HUD width).
 	bar_buttons_.push_back(rect_in(*base_el_, "IFACERECT", "help_button", bw, bh));
 	bar_buttons_.push_back(rect_in(*base_el_, "IFACERECT", "menu_button", bw, bh));
@@ -520,7 +521,9 @@ void Hud::draw_bar(UiRenderer& ui, const State& s) {
 		static const char* const speeds[4] = {"Very Slow", "Slow", "Normal", "Fast"};
 		const int f = ui.font_tag("clock_size");
 		if (!(s.paused && (s.graphic_tick & 8)))
-			ui.text_centered(f, std::string(s.paused ? "Paused" : speeds[std::clamp(s.speed, 0, 3)]) + ": " + clock_text(s.frame), timer, kWhite, kBlack);
+			ui.text_centered(f, std::string(s.paused ? "Paused" : speeds[std::clamp(s.speed, 0, 3)]) + ": " + clock_text(s.frame) +
+			                        (s.cannon_left >= 0 ? "  (CT: " + std::to_string(s.cannon_left) + ")" : std::string()),
+			                    timer, kWhite, kBlack);
 	}
 	// Frame edges (tile_random): the left edge with the left slot; streamlined, the bottom edge under the left slot
 	// and the end cap at its right edge; opened, the bottom and right edges.
@@ -542,6 +545,12 @@ void Hud::draw_bar(UiRenderer& ui, const State& s) {
 			if (!e) continue;
 			const ron::XmlElement* t = ron::iface_child(*e, "IFACETEX", "tex");
 			if (t) ui.add(ron::iface_piece(*t), float(bar_buttons_[size_t(i)].l), float(bar_buttons_[size_t(i)].t));
+		}
+		// The cannon button (attached: opened only), greyed when disabled.
+		if (s.cannon > 0) {
+			if (const ron::XmlElement* e = ron::iface_child(b, "BUTTON", "cannon"))
+				if (const ron::XmlElement* t = ron::iface_child(*e, "IFACETEX", "tex"))
+					ui.add(ron::iface_piece(*t), float(cannon_btn_.l), float(cannon_btn_.t), 0, 0, s.cannon == 2 ? kWhite : 0xFF707070u);
 		}
 	}
 	ui.next_layer();
@@ -1632,6 +1641,11 @@ Action Hud::mouse_up(int x, int y, bool right, const State& s) {
 				return a;
 			}
 		}
+	}
+	if (!right && opened_ && s.cannon > 0 && cannon_btn_.contains(x, y)) {
+		if (s.cannon == 2) a.kind = ActionKind::Option, a.option = kOptCannonTime;
+		pressed_slot_ = -1;
+		return a;
 	}
 	if (!right && display_btn_.contains(x, y)) {
 		a.kind = ActionKind::Option;  // the display button: OPTION_TOGGLE_IFACE_MAIN

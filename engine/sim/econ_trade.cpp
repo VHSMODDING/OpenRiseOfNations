@@ -443,6 +443,28 @@ int32_t city_get_empty_trade_routes(const Game& g, int32_t who, int32_t c, int32
 	return n;
 }
 
+bool city_has_trade_partner(const Game& g, int32_t cw, int32_t co) {
+	// @67e204: a city (flags & 0x20) with a city index; every valid leader b (self, or an ally when cw has FOREIGN_TRADE
+	// 0x2ac): each valid city i of b but the city itself, seen by cw (CityData::is_seen = the city building's
+	// is_seen(cw, 0)), with an empty route from (cw, c) to (b, i) and from (b, i) to (cw, c).
+	const Build* bp = g.build(cw, co);
+	if (!bp || !(bp->flags & objflag::kCity) || bp->city < 0) return false;
+	const int32_t c = bp->city;
+	for (int32_t b = 0; b < kNumLeaders; b++) {
+		if (!(g.leaders[size_t(b)].flags & leaderflag::kValid)) continue;
+		if (b != cw && (!is_ally(g, cw, b) || !has_preq(g, cw, 0x2ac))) continue;
+		for (int32_t i = 0; i < int32_t(g.cities[size_t(b)].size()); i++) {
+			if (i == c && b == cw) continue;
+			const City& ci = g.cities[size_t(b)][size_t(i)];
+			if (!(ci.city_flags & cityflag::kValid) || ci.o < 0 || ci.who < 0) continue;
+			const Object* cb = g.object(ci.who, ci.o);
+			if (!cb || !obj_is_seen(g, *cb, cw, 0)) continue;
+			if (city_get_empty_trade_routes(g, cw, c, b, i) && city_get_empty_trade_routes(g, b, i, cw, c)) return true;
+		}
+	}
+	return false;
+}
+
 void add_trade_order(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t oxx, int32_t whose, QueuePos q, bool expl) {
 	// Unit::add_trade_order @5e4dc0
 	if (q == kQueueNew) clear_orders(g, u);
