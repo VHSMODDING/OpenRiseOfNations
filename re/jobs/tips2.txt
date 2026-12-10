@@ -1,0 +1,6 @@
+re/decomp/tips2
+MouseOver::describe.*
+MouseOver::describe_border_info.*
+MouseOver::set_option.*
+Options::describe_.*
+MouseOver::.*

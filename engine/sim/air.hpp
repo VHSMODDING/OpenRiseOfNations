@@ -58,5 +58,9 @@ void group_action_air_attack_ground(Game& g, int32_t who, const std::vector<Unit
 std::vector<Unit*> planes_in_bases(Game& g, int32_t who, const std::vector<int32_t>& objs);
 // ox/whom: an enemy target (airstrike), one of our bases (rebase), or ox < 0 (recall).
 void group_action_flight(Game& g, Group& gr, int32_t ox, int32_t whom);
+// GroupData::is_in_air_range @70b6b0 (the console's airstrike check): a unit group needs one plane (domain AIR, not a
+// helicopter) parked in a base whose fuel x speed reaches the target from there; a building group needs one carried
+// plane in one of its air bases (can_carry AIR) that reaches it. Airborne planes do not count.
+bool group_in_air_range(const Game& g, int32_t who, const std::vector<int32_t>& objs, bool buildings, const Object& target);
 
 }  // namespace ron::sim

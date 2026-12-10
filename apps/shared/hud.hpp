@@ -180,6 +180,7 @@ struct State {
 	std::string disabled_msg;
 	std::string caption;  // nation name and age
 	int frame = 0;        // simulation frame (the clock: 900 frames per minute... 15 per second)
+	int viewer = -1, viewer_tribe = -1;  // console->who and its leader's tribe (StatWin::on_spot_move)
 	bool paused = false;
 	int speed = 2;  // 0 very slow .. 3 very fast
 	// The cannon button (IFaceMainBase::update_visibility): 0 hidden (single player or no cannon times), 1 disabled
@@ -206,7 +207,9 @@ struct State {
 	int stat_mode = 0;
 };
 
-enum class ActionKind { None, Option, MinimapLook, MinimapOrder, SelectIndex, QueueItem, MiniLibToggle, MiniLibResearch, Consumed };
+// StatSpot: a stats panel line (StatWin::on_spot_*_click): option = spot kind (0 leader, 1 control group, 2 building
+// type), index = its id, object = 1 for a right click.
+enum class ActionKind { None, Option, MinimapLook, MinimapOrder, SelectIndex, QueueItem, MiniLibToggle, MiniLibResearch, StatSpot, Consumed };
 struct Action {
 	ActionKind kind = ActionKind::None;
 	int option = -1, object = -1, index = -1;
@@ -316,6 +319,14 @@ private:
 	int hover_x_ = -1, hover_y_ = -1;
 	bool minimap_drag_ = false;
 	int pressed_slot_ = -1;
+	// StatWin's Spot list, rebuilt each draw: tab 0 / 7 leader lines (kind 0, id = leader), tab 6 groups (1, group),
+	// tab 5 upgrade lines (2, the current upgrade type). check_mouse_accept: the panel takes the mouse only there.
+	struct StatSpot {
+		ron::IfaceRect r;
+		int kind = 0, id = -1;
+	};
+	std::vector<StatSpot> stat_spots_;
+	int stat_spot_at(int x, int y) const;
 	int pressed_res_ = -1;
 	bool minilib_open_ = true;
 	ron::IfaceRect minilib_win_;  // IFACEMINILIBRARY (screen)

@@ -1,0 +1,2 @@
+re/decomp/tips2
+Scene::set_help_type.*

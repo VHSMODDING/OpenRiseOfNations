@@ -249,13 +249,15 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
      console (garnison, collecte, file, refus de guerre, corruption / informateur). Faits le
      2026-12-10 : do_notice, Cannon Time, verify_trade, do_spell, conseils d'`execute_at_cursor` (collecte, université,
      réparation en territoire ennemi, ressources rares, transport maritime), abandon d'un pair (0xf0f0), protection
-     contre le flood (0xb298). Restent : migration d'hôte (0xd0ac, l'hôte relaie tout), 0x35d4 (portée), 0x35e8 /
-     0x35fc (point de ralliement), 0x36c4..0x36ec (marchands / pêcheurs sur une ressource : l'ordre lui-même manque).
+     contre le flood (0xb298). Faits le 2026-12-10 (suite) : 0x35d4 (portée des avions), 0x35e8 / 0x35fc (point de
+     ralliement des bâtiments sur un objet : université avec une cité, bâtiment de la sélection), 0x36c4..0x36ec
+     (marchands / pêcheurs sur une ressource). Reste : migration d'hôte (0xd0ac, l'hôte relaie tout).
    - Mode HUD réduit : fait (2026-12-02) ; panneau de sélection réduit fait (2026-12-05 : barre de progression et file
      seules, rectangles `*_streamlined`, rognés par la fenêtre droite).
    - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; panneau de statistiques : onglets 0 (scores),
      7 (statut diplomatique) et 8 (merveilles) faits (2026-12-06), onglets 1-6 faits (2026-12-10) ;
-     noms et icônes de groupes (update_name) faits le même jour ; restent les clics.
+     noms et icônes de groupes (update_name) faits le même jour ; clics (Spot : diplomatie directe, groupes,
+     CYCLE_BUILDING) et infobulles des lignes de chefs faits le 2026-12-10.
    - Infobulles : objets de la carte (nom, propriétaire, PV), minicarte, plafonds et boutons de barre (help.xml)
      faites (2026-12-02) ; restent OPTION_STATX / GOOD / QUEUE / UNIT_INFO, terrain (OPTION_LAND), frontières,
      (niveaux de verbosité faits le 2026-12-03 : Scene::load_help_key, LV/MV/NV/V, $HOTKEYSTRING). Raccourcis : table par
@@ -1196,3 +1198,34 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     à l'image 304 chez l'hôte et l'autre client, f600 `d942543c` en sync ; flood ; empreintes europe
     `a41d2f0273a90cfa` rng `0e32099d`, skirmish `a66b79b9aef9c5f9`, tut1 `68a1942849a45d5f`, cegeneral3
     `7ec7410a2afabfb9` inchangées.
+- 2026-12-10 (suite) : interface, messages et panneau de statistiques.
+  - Commit `Add setup screen layout, game notices, Cannon Time and peer drop handling` (travail du 10 non commité).
+  - 0x35d4 « portée » : `sim::group_in_air_range` (GroupData::is_in_air_range @70b6b0, décompilé dans
+    `re/decomp/airrange`) : un avion (domaine AIR, pas hélicoptère) garé dans une base dont carburant × vitesse
+    (unit_mana × get_speed) atteint la cible depuis la base ; un groupe de bâtiments : un avion transporté par une de
+    ses bases air. Les avions en vol ne comptent pas. Refus : ping rouge, 0x35d4, S_INVALID_ORDER, pas d'ordre
+    (`commandAirstrikeAt`).
+  - Les libellés 0x35e8 / 0x35fc du suivi étaient faux (pas « point de ralliement ») : 0x35e8 = « savants à
+    l'université », 0x35fc = « garnison dans le même bâtiment ». `MapRenderer::rallyOnObjectAt` (bâtiments
+    sélectionnés, clic droit sur un objet, execute_at_cursor) : université active du joueur alors que la sélection
+    contient une cité (COUNT_TYPE 414 ; `is(0x1a4)` relu au désassembleur @7c726e) -> 0x35e8 ; objet de la sélection
+    sans Menu avancé ni « garnison en un clic » (prefs 2 / 0x200) -> 0x35fc ; sinon point de ralliement sur l'objet
+    (action 2 ennemi, 1 sinon ; Maj / Ctrl ajoutent) et ping vert. Avant, le clic posait le point au sol.
+  - Marchands (61) / pêcheurs (317) sur une ressource vue hors pétrole (`merchantHintAt`) : unité amie du même genre
+    (océan : pêcheurs) autre que la première sélectionnée à 0x300 -> S_INVALID_MERCHANT, 0x36c4 / 0x36d8, pas
+    d'ordre ; sur terre, 121 décalages `move_x/move_y` autour de la case cliquée (good_merchant_spot, invalid_loc) :
+    aucun -> 0x36ec rouge, sinon ping vert et S_MERCHANT_ACK ; le déplacement part ensuite (le déballage était déjà
+    simulé). `good_merchant_spot` écrit `rare`, `good_obj` et BAD_FISH : sauvegardés puis restaurés (code local au
+    poste). `orderFeedback` prend le son en paramètre.
+  - Panneau de statistiques, clics (StatWin::on_spot_*_click @7f0cb0 / @7f0db0) : `Hud` garde les Spots du dernier
+    dessin (onglets 0 / 7 lignes de chefs, 5 lignes d'amélioration avec current_upgrade, 6 groupes) ; check_mouse_accept
+    : le panneau ne prend la souris que là. Chef rencontré (treaties[who] & 1) -> diplomatie directe (négociation) ;
+    groupe : touche du groupe (gauche n ou Maj+n, droit Ctrl+n ou Maj+n) ; amélioration -> OPTION_CYCLE_BUILDING.
+    Survol (on_spot_move @7f0b60) : OPTION_DIPLO avec le chef, OPTION_TRIBE pour soi (pas de nom de type dans
+    describe).
+  - Outils de test : `--spawn-unit WHO@TYPE@X,Y`, `RON_MCLICK_TEST=frame,x,y` (marchands / pêcheurs),
+    `RON_STATSPOT_TEST=frame,kind,id,right`.
+  - Vérifié : europe, marchand sur le marbre (74784, 23328) : libre -> le déplacement continue ; second marchand dessus
+    -> « Un de vos marchands amasse déjà cette ressource. ». Survols : « Diplomatie » / « Nation actuelle ». Spots :
+    chef 1 -> négociation ouverte, soi -> rien, 2:435 -> un bâtiment sélectionné. europe f3000 `a41d2f0273a90cfa`
+    rng `0e32099d` inchangé. Préférences de test (StatMode / StatShown) retirées après chaque lancement.

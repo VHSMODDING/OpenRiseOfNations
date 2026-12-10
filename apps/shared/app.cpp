@@ -162,6 +162,10 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			AppOptions::Spawn t;
 			std::sscanf(argv[++i], "%d@%d@%d,%d", &t.who, &t.type, &t.x, &t.y);
 			o.spawn_builds.push_back(t);
+		} else if (a == "--spawn-unit" && more) {
+			AppOptions::Spawn t;
+			std::sscanf(argv[++i], "%d@%d@%d,%d", &t.who, &t.type, &t.x, &t.y);
+			o.spawn_units.push_back(t);
 		} else if (a == "--tech" && more) {
 			o.techs.push_back(std::atoi(argv[++i]));
 		} else if (a == "--click" && more) {
@@ -323,6 +327,7 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 	if (o.end_tech >= 0) r->testSetEndTech(o.end_tech);
 	for (int32_t t : o.techs) r->testGrantTech(t);
 	for (const AppOptions::Spawn& b : o.spawn_builds) std::printf("spawn-build %d@%d -> o %d\n", b.who, b.type, r->testSpawnBuild(b.who, b.type, b.x, b.y));
+	for (const AppOptions::Spawn& b : o.spawn_units) std::printf("spawn-unit %d@%d -> o %d\n", b.who, b.type, r->testSpawnUnit(b.who, b.type, b.x, b.y));
 	if (o.diplo) r->testOpenDiplo();
 	if (o.stock >= 0) r->testSetStock(o.stock);
 	for (const AppOptions::Queue& q : o.queues) r->queueWho_building_type_count(q.who, q.o, q.type, q.n);

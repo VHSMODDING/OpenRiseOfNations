@@ -223,7 +223,14 @@ int Hud::option_index(const std::string& english_name) const {
 
 ron::IfacePiece Hud::base_piece(const std::string& name) const { return ron::iface_find_piece(*base_el_, name); }
 
+int Hud::stat_spot_at(int x, int y) const {
+	for (size_t i = 0; i < stat_spots_.size(); i++)
+		if (stat_spots_[i].r.contains(x, y)) return int(i);
+	return -1;
+}
+
 bool Hud::captures(int x, int y) const {
+	if (stat_spot_at(x, y) >= 0) return true;
 	for (const IfaceRect* r : {&mid_, &display_btn_, &res_win_}) {
 		if (r->contains(x, y)) return true;
 	}
@@ -412,6 +419,18 @@ void Hud::draw_tooltip(UiRenderer& ui, const State& s) {
 			}
 			op = &res_op;
 			slot = 100 + id;
+		}
+	}
+	if (!op) {
+		// StatWin::on_spot_move @7f0b60: a leader line is OPTION_TRIBE (180) with the viewer's tribe for the viewer,
+		// else OPTION_DIPLO (163) with that leader.
+		const int sp = stat_spot_at(hover_x_, hover_y_);
+		if (sp >= 0 && stat_spots_[size_t(sp)].kind == 0) {
+			const int who = stat_spots_[size_t(sp)].id;
+			res_op.option = who == s.viewer ? 180 : kOptDiplo;
+			res_op.object = who == s.viewer ? s.viewer_tribe : who;
+			op = &res_op;
+			slot = 600 + who;
 		}
 	}
 	// Help keys (MouseOver type 0x4000) over HUD elements, then the map object under the mouse.
@@ -1008,6 +1027,7 @@ void Hud::draw_mini_library(UiRenderer& ui, const State& s) {
 // the right edge. A defeated leader's name takes data_defeat_size and a red strike line. Line pitch: max(font
 // height, pointer height).
 void Hud::draw_stats(UiRenderer& ui, const State& s) {
+	stat_spots_.clear();
 	if (!stat_el_) return;
 	if (s.stats.empty()) {
 		draw_stat_entries(ui, s);
@@ -1076,6 +1096,8 @@ void Hud::draw_stats(UiRenderer& ui, const State& s) {
 		nx -= ui.markup_width(m, nt);
 		ui.markup(m, nt, float(nx), float(y));
 		if (defeated) ui.fill(float(nx), float(y + fh / 2), float(right - 3 - nx), 1, rgb(255, 0, 0), UiType::Normal);
+		// Spot::add(who, 0, ...): from the name to the right edge, one line high.
+		if (l.who >= 0) stat_spots_.push_back({{nx, right, y, y + pitch}, 0, l.who});
 	}
 }
 
@@ -1119,7 +1141,11 @@ void Hud::draw_stat_entries(UiRenderer& ui, const State& s) {
 			const int px = x - 1 - ptr0.width, py = y + (fh - ptr0.height) / 2;
 			ui.add(ptr0, float(px), float(py));
 			ui.add(ptr1, float(px), float(py), 0, 0, rgb(e.unit[0], e.unit[1], e.unit[2]));
+			stat_spots_.push_back({{px, right, y, y + fh}, 0, e.who});
 		}
+		// on_redraw's spots: tab 5 a building line (CYCLE_BUILDING), tab 6 a group line (its key), text to the edge.
+		if (s.stat_mode == 5 && e.who >= 0) stat_spots_.push_back({{x, right, y, y + fh}, 2, e.who});
+		if (s.stat_mode == 6 && e.who >= 0) stat_spots_.push_back({{x, right, y, y + fh}, 1, e.who});
 	}
 }
 
@@ -1597,6 +1623,12 @@ Action Hud::mouse_up(int x, int y, bool right, const State& s) {
 	if (right && map_.contains(x, y) && minimap_to_world(x, y, s, wx, wy)) {
 		a.kind = ActionKind::MinimapOrder;
 		a.wx = wx, a.wy = wy;
+		return a;
+	}
+	if (const int sp = stat_spot_at(x, y); sp >= 0) {
+		a.kind = ActionKind::StatSpot;
+		a.option = stat_spots_[size_t(sp)].kind, a.index = stat_spots_[size_t(sp)].id, a.object = right ? 1 : 0;
+		pressed_slot_ = -1;
 		return a;
 	}
 	{

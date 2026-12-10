@@ -13,6 +13,7 @@
 #include "sim/combat.hpp"
 #include "sim/compass.hpp"
 #include "sim/fog.hpp"
+#include "sim/garrison.hpp"
 #include "sim/guard.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
@@ -1218,6 +1219,32 @@ void group_action_flight(Game& g, Group& gr, int32_t ox, int32_t whom) {
 	// 1721 "Hostile actions not allowed yet!" (RED feedback) for an attack on a non-ally before war is allowed.
 	if (t && !rebase && !war_allowed(g) && whom != who && !is_ally(g, who, whom))
 		game_message(g, who, 0x8674, kMsgFeedback, "INVALID_ORDER");
+}
+
+bool group_in_air_range(const Game& g, int32_t who, const std::vector<int32_t>& objs, bool buildings, const Object& target) {
+	auto reaches = [&](const Unit& p, const Object& base) {
+		const int32_t reach = unit_mana(g, p) * get_speed(g, p, p.x, p.y, true);
+		return vector_dist(target.x - base.x, target.y - base.y) <= reach;
+	};
+	for (int32_t o : objs) {
+		const Object* ob = g.object(who, o);
+		if (!ob || !ob->alive()) continue;
+		if (!buildings) {
+			const Unit* u = g.unit(who, o);
+			if (!u || u->on_map() || !unit_is_plane(*u)) continue;
+			const Object* base = g.object(u->inside_up_who, u->inside_up);
+			if (base && reaches(*u, *base)) return true;
+		} else {
+			if (ob->is_unit || !carries_air(g, *ob)) continue;
+			for (int32_t cw = ob->inside_down_who, co = ob->inside_down; co >= 0;) {
+				const Unit* c = g.unit(cw, co);
+				if (!c) break;
+				if (reaches(*c, *ob)) return true;
+				cw = c->inside_down_who, co = c->inside_down;
+			}
+		}
+	}
+	return false;
 }
 
 }  // namespace ron::sim
