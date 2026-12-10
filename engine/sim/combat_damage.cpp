@@ -159,12 +159,21 @@ int32_t obj_armor(const Game& g, const Object& ob) {
 }
 
 int32_t obj_hits(const Game& g, const Object& ob) {
-	(void)g;
 	// UnitData::hits @610890 = myhits (Unit::update_hits). BuildData::hits(0) @62e740 = construct_hits (Wall::update_hits:
-	// growing with construction progress, = myhits once active; production-spec 4.5). TODO(spec 4.5): the
-	// DEPOPULATE / RAZE queue scaling.
-	if (!ob.is_unit) return static_cast<const Build&>(ob).construct_hits;
-	return ob.myhits;
+	// growing with construction progress, = myhits once active; production-spec 4.5); an active building whose
+	// queue starts with DISBAND (666) or DEPOPULATE (646) shrinks with that job's progress:
+	// (train_time - job_counter) x hits / train_time in float, at least 1.
+	if (ob.is_unit) return ob.myhits;
+	const Build& b = static_cast<const Build&>(ob);
+	int32_t h = b.construct_hits;
+	if (!(b.flags & objflag::kActive) || b.queued == 0 || b.build_queue.queue_size < 1) return h;
+	const int32_t t = b.build_queue.queue[0].type;
+	if (t != ptype::kDisband && t != ptype::kDepopulate) return h;
+	const int32_t jc = b.build_queue.queue[0].job_counter;
+	const int32_t tt = train_time(g, b.o, b.who, t);
+	if (tt == 0) return h;
+	h = int32_t((float(tt - jc) * float(h)) / float(tt));
+	return h < 1 ? 1 : h;
 }
 
 int32_t obj_max_range(const Game& g, const Object& ob) {
@@ -270,11 +279,12 @@ int32_t get_score_value(const Game& g, int32_t type) {
 
 int32_t get_kill_value(const Game& g, int32_t type, int32_t who) {
 	// UnitTypeData::get_kill_value @61d3d0: + (support costs) x (num_units + num_queued) of the victim's owner.
-	// TODO(economy): num_queued (production queues) is not tracked yet (0).
 	const int32_t sv = get_score_value(g, type);
 	if (who < 0 || who >= kNumLeaders || type < kUnits || type >= kEndUnits) return sv;
 	const Type& t = g.type(type);
-	return (t.support_cost[0] + t.support_cost[1]) * int32_t(g.leaders[size_t(who)].num_units[size_t(type - kUnits)]) + sv;
+	const Leader& L = g.leaders[size_t(who)];
+	return (t.support_cost[0] + t.support_cost[1]) *
+	           (int32_t(L.num_queued[size_t(type)]) + int32_t(L.num_units[size_t(type - kUnits)])) + sv;
 }
 
 int32_t sum_rules_cost(const Game& g, int32_t type) {
@@ -616,7 +626,9 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 			tu->damage_who = att.who;
 		}
 	}
-	// TODO(combat-spec 5.3): Object::attempt_launch (carriers / airbases scramble fighters).
+	// Object::do_damage @64a6b6: a hit base scrambles a fighter over a (non-missile) attacker, before the damage
+	// (so also when the hit kills it).
+	if (!has_objmask(att, objmask::kMissile) && att.alive()) attempt_launch(g, t, att.x, att.y);
 	int32_t v;
 	if (au) {
 		v = hp * mult;
@@ -670,13 +682,67 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 		}
 		return;
 	}
-	// Object::do_damage @64a6b6: a hit base scrambles a fighter over a (non-missile) attacker.
-	if (!has_objmask(att, objmask::kMissile) && att.alive()) attempt_launch(g, t, att.x, att.y);
 	// A computer owner warned of an attack on a city calls its armies home (Armies::emergency, after the kill test).
 	if (emergency && whom >= 0 && whom < 8 && !(g.leaders[size_t(whom)].flags & leaderflag::kHuman)) armies_emergency(g, whom);
-	// TODO(combat-spec 5.3): flamethrower ejection / entrenchment removal, Sunka Wakan, garrison ejection by fire
-	// rafts and aircraft.
+	if (type_is(*att.ptype, 131, false)) {  // FLAMETHROWER (combat-spec 5.3)
+		if (!t.is_unit) {
+			if (!carries_air(g, t)) {
+				// The garrison is thrown out (killed); a garrisoned building also lets up to x_size / 2 burning
+				// citizens run out and die (close 4), unless as many corpses already lie on pieces past the units'.
+				const int32_t n = object_num_inside(g, t, true);
+				object_eject_contents(g, t, 1, -1, 1);
+				if (n != 0) {
+					const int32_t want = t.ptype->x_size >> 1;
+					int32_t lying = 0;
+					for (const DeathObj& d : g.deaths)
+						if (d.valid != 0 && d.gpiece > gpiece::kFirstBuild) lying++;
+					if (lying < want) {
+						std::vector<int32_t> burned(size_t(want), -1);
+						const int32_t ct = tribe_can_type(g, whom, 50) ? 50 : get_graft(g, whom, 50);
+						for (int32_t i = 0; i < want; i++) {
+							const int32_t o = init_unit(g, whom, ct, t.x, t.y, -1, -1, -1);
+							if (o < 0) continue;
+							burned[size_t(i)] = o;
+							Unit& c = *g.unit(whom, o);
+							unit_go_inside(g, c, ox, whom);
+							unit_come_out(g, c, 0);
+						}
+						for (int32_t o : burned)
+							if (o >= 0)
+								if (Unit* c = g.unit(whom, o)) object_close(g, *c, 4);
+					}
+				}
+			}
+		} else if (Unit* tu = as_unit(&t); tu && (tu->unit_masks & umask::kEntrenched)) {
+			tu->unit_masks &= ~umask::kEntrenched;
+			tu->unit_masks2 &= ~(umask2::kAntipaterEntr | umask2::kMarineEntrench);  // (remove_entrench: render)
+		}
+	}
 	if (t.is_unit) return;
+	if (type_is(*att.ptype, 205, false)) {
+		// SUNKAWAKAN: a hit on a food / timber / metal gatherer or enhancer pays its owner lakota_cav_dmg_bonus of
+		// the damage in that good (leftover x gather_rate*16, whole units into the stockpile).
+		int32_t good = -1;
+		if (is_gather_type(*t.ptype)) good = building_good(t.type);
+		else if (type_is(*t.ptype, ptype::kGranary)) good = 0;
+		else if (type_is(*t.ptype, ptype::kLumberMill)) good = 1;
+		else if (type_is(*t.ptype, ptype::kSmelter)) good = 4;
+		else if (type_is(*t.ptype, ptype::kRefinery)) good = 5;
+		if ((good == 0 || good == 1 || good == 4) && att.who >= 0 && att.who < 8) {
+			Leader& L = g.leaders[size_t(att.who)];
+			const int32_t D = RON_K(g, "gather_rate") * 16;
+			const int32_t v2 = RON_K(g, "lakota_cav_dmg_bonus") * D * hp_int;
+			L.leftover[size_t(good)] += v2 / 256;
+			int32_t whole = 0;
+			while (L.leftover[size_t(good)] >= D) L.leftover[size_t(good)] -= D, whole++;
+			L.bucket[size_t(good)] += whole;
+			// (GraphicPieces::emit_gold_coin_particles: render)
+		}
+	}
+	// A dock hit by a fire raft (334 / 335) or an aircraft throws its ships out.
+	if (type_is(*t.ptype, ptype::kDock, false) &&
+	    (att.type == 0x14e || att.type == 0x14f || att.ptype->domain == kDomainAir))
+		object_eject_contents(g, t, 1, -1, 1);
 	// ---- building collateral (combat-spec 5.5): units next to a damaged building.
 	if (au && au->ptype->domain != kDomainAir && !(type_is_siege(*att.ptype) && att.ptype->domain == kDomainSea)) {
 		const Circles& C = circles();
@@ -692,7 +758,9 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 				if (!ob) break;
 				const int32_t no = ob->down, nw = ob->down_who;
 				// valid_search(ENEMY of the attacker), alive, on the map, not the target itself.
+				// The Korean "build under fire" bonus (tribe bonus 16) spares the owner's objects.
 				if (is_enemy(g, ob->who, att.who) && ob->alive() && on_map(*ob) && !(ob->o == ox && ob->who == whom) &&
+				    !(has_tribe_bonus(g, ob->who, 16) && RON_K(g, "korean_build_under_fire") != 0) &&
 				    vector_dist(ob->x - t.x, ob->y - t.y) <= reach) {
 					int32_t m = -1;
 					if (!ground_siege) {
@@ -701,7 +769,6 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 					} else {
 						m = mult / 4;
 					}
-					// TODO(combat-spec 5.5): the Korean "build under fire" suppression.
 					if (m >= 0) do_damage(g, att, ob->o, ob->who, angle, guys, ammo, m, false, true);
 				}
 				o = no;
@@ -738,8 +805,7 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 	if (hp < 1 && frac < 1) frac = 1;
 	const Object* att = obj_at(g, att_o, att_who);
 	if (!quiet) {
-		// TODO(combat-spec 5.4): only when not multiplayer and difficulty < 2.
-		if (tgt.who < 8) g.leaders[size_t(tgt.who)].frame_attacked = g.frame;
+		if (!g.multiplayer && g.info.difficulty < 2 && tgt.who < 8) g.leaders[size_t(tgt.who)].frame_attacked = g.frame;
 		if (tgt.damage == 0 && is_wall(tgt) && g.rnd_draw(100) < 5) {  // @6520ef
 			const bool fortlike = type_is(*tgt.ptype, 0x1bb) || type_is(*tgt.ptype, 437) || type_is(*tgt.ptype, 415);
 			if (fortlike && att && att->ptype && type_is_siege(*att->ptype)) {
@@ -747,7 +813,15 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 				add_flock(g, tcoord_of(tgt.x), tcoord_of(tgt.y), -1, n);  // Objects::add_flock
 			}
 		}
-		// TODO(combat-spec 5.4): AI war declaration on missile hits.
+		// A missile (not a nuke) landing on a computer leader's own territory from a non-enemy declares war on its
+		// owner (Leader::action_declare(att_who, war, free)).
+		if (att && has_objmask(*att, objmask::kMissile) && !type_is(*att->ptype, ptype::kNuke, false) && war_allowed(g) &&
+		    tgt.who != att_who && tgt.who >= 0 && tgt.who < 8 && att_who >= 0 && att_who < 8 &&
+		    !(g.leaders[size_t(tgt.who)].flags & leaderflag::kHuman)) {
+			const int32_t wx = wcoord_of(tgt.x), wy = wcoord_of(tgt.y);
+			if (g.world.in_w(wx, wy) && g.world.w(wx, wy).who == tgt.who && !is_enemy(g, tgt.who, att_who))
+				leader_action_declare(g, tgt.who, att_who, 0, 1, 0);
+		}
 	}
 	const int32_t t = int8_t(tgt.damage_frac + frac);
 	const int32_t before = tgt.damage;
@@ -798,7 +872,27 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 			return 0;
 		}
 	}
-	// TODO(combat-spec 5.4): the AI peasant alarm (cities).
+	if (tgt.is_unit && tgt.who >= 0 && tgt.who < 8) {
+		// The AI peasant alarm (@6523..; also for quiet damage): a citizen of a computer owner above the easiest
+		// levels hit inside one of its cities sounds that city's alarm, if the city object is active and not already
+		// sounding.
+		const Leader& L = g.leaders[size_t(tgt.who)];
+		if (!(L.flags & leaderflag::kHuman) && !(L.flags2 & 8) && get_diff(g, tgt.who) > 1 &&
+		    (tgt.type == ptype::kPeasants || tgt.type == ptype::kPeasantsKorean)) {
+			const int32_t ci = find_city_at(g, tgt.x, tgt.y, tgt.who, -1, 0);
+			if (ci >= 0 && size_t(ci) < g.cities[size_t(tgt.who)].size()) {
+				const City& c = g.cities[size_t(tgt.who)][size_t(ci)];
+				const Object* co = g.object(c.who, c.o);
+				if (co && (co->flags & objflag::kActive) && !(c.city_flags & cityflag::kAlarm)) {
+					Group tmp;
+					group_clear(tmp, -1);
+					group_add(g, tmp, c.o, c.who, 0, 0);
+					const int32_t gi = groups_push_group(g, tgt.who, tmp, 1);
+					if (gi >= 0) group_action_alarm(g, g.groups.g[size_t(gi)]);
+				}
+			}
+		}
+	}
 	int32_t thr = obj_hits(g, tgt);
 	Unit* tu = as_unit(&tgt);
 	if (tu) {
@@ -815,18 +909,28 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 	}
 	if (tgt.damage < thr) {
 		if (Object* cap = g.object(tgt.who, obj_captain(g, tgt))) cap->flags |= objflag::kNewThink;
-		// TODO(combat-spec 5.4): an AI-owned damaged unfinished site with build_masks 0x2000 is disbanded (RNG).
+		// A computer leader's unfinished site (build_masks 0x2000) damaged to half its hits is given up
+		// (Object::disband(0)).
+		if (!tgt.is_unit && is_wall(tgt) && !is_build_active(tgt) && tgt.who >= 0 && tgt.who < 8 &&
+		    !(g.leaders[size_t(tgt.who)].flags & leaderflag::kHuman) && tgt.damage * 2 >= obj_hits(g, tgt) &&
+		    (static_cast<Build&>(tgt).build_masks & 0x2000)) {
+			build_disband(g, static_cast<Build&>(tgt), false);
+			return 1;
+		}
 		return 0;
 	}
 	// ---- death
 	const Ammo* am = ammo >= 0 && size_t(ammo) < g.ammo.size() ? &g.ammo[size_t(ammo)] : nullptr;
 	if (tu && !(tu->unit_masks & umask::kDecoy) && death == kDeathSploded &&
 	    (has_objmask(tgt, objmask::kFoot) || has_objmask(tgt, objmask::kMounted))) {
-		// Exploded figures face away from the blast. TODO(@6524c8): the ammo case's find_angle arguments are not
-		// recovered; the shot direction is used.
-		const uint32_t a = am ? find_angle(am->ex - am->sx, am->ey - am->sy) : angle + 0x80000000u;
-		for (int32_t i = 0; i < tu->guy_mark && size_t(i) < tu->guys.size(); i++) guy_set_angle(g, *tu, tu->guys[size_t(i)], a, true);
-		for (size_t i = size_t(tu->ptype->squad_size); i < tu->guys.size(); i++) guy_set_angle(g, *tu, tu->guys[i], a, true);
+		// Exploded figures turn (@652b16): with a shell, each towards its impact point (find_angle(ammo end - guy),
+		// @652b89); otherwise away from the hit (angle + 180 degrees).
+		auto face = [&](Guy& gy) {
+			const uint32_t a = am ? find_angle(am->ex - gy.x, am->ey - gy.y) : angle + 0x80000000u;
+			guy_set_angle(g, *tu, gy, a, true);
+		};
+		for (int32_t i = 0; i < tu->guy_mark && size_t(i) < tu->guys.size(); i++) face(tu->guys[size_t(i)]);
+		for (size_t i = size_t(tu->ptype->squad_size); i < tu->guys.size(); i++) face(tu->guys[i]);
 	}
 	int32_t gpiece = -1;
 	float deg = 0.0f;

@@ -24,15 +24,19 @@ public class DumpVtables extends GhidraScript {
 
 	private void dump(PrintWriter out, String cls) throws Exception {
 		boolean any = false;
-		SymbolIterator it = currentProgram.getSymbolTable().getSymbols("vftable");
+		// "vftable" and the "vftable{for `Base'}" variants of multiply-inherited classes.
+		SymbolIterator it = currentProgram.getSymbolTable().getAllSymbols(false);
 		while (it.hasNext()) {
 			Symbol s = it.next();
+			if (!s.getName().contains("vftable")) {
+				continue;
+			}
 			String ns = s.getParentNamespace().getName(true);
 			if (!ns.equals(cls)) {
 				continue;
 			}
 			any = true;
-			out.println("== " + cls + " vftable @" + s.getAddress());
+			out.println("== " + cls + " " + s.getName() + " @" + s.getAddress());
 			Address p = s.getAddress();
 			for (int slot = 0; slot < 1024; slot++) {
 				Address target = toAddr(getInt(p) & 0xffffffffL);

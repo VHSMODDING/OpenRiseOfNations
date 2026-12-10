@@ -1,0 +1,3 @@
+re/decomp/killvalue
+UnitTypeData::get_kill_value$
+BuildData::hits$

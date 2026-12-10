@@ -1,0 +1,2 @@
+re/decomp/dock
+BuildTypeData::is_dock$
