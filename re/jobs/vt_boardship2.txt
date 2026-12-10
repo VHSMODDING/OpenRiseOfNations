@@ -1,0 +1,4 @@
+re/decomp/boardship/vtables2.txt
+Build
+Unit
+Wall

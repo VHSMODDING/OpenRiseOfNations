@@ -217,14 +217,12 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   exception dans is_castable) : non portés, comme inutilisables dans l'original.
 - BuildData::attack @62e610 : tours, forts et villes + general_building_attack avec un général dedans, Obsidienne,
   + antipater_garrison_attack_bonus avec Antipater en garnison.
-- Reste : héros CtW (avec le mode Conquête du monde, non porté) ; type exact des cibles d'agent double pour l'IA
-  (slots +0x4c / +0x178, sans effet : aucune branche IA ne le lance).
+- Reste : héros CtW (avec le mode Conquête du monde, non porté). Cibles d'agent double de FILTER_SPELL_TARGET
+  résolues le 2026-12-10 (bâtiment actif à garnison > 0).
 
 ## Simplifications connues (TODO)
 Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 - Alertes d'attaque : branche héros de la Conquête du monde (2683), hors périmètre tant que CtW n'est pas porté.
-- Groupes : BOARD_SHIP n'est jamais créé par le port (l'embarquement passe par TRANSPORT), donc
-  `Group::finish_insert` ne le réémet pas.
 
 ## Reste à faire (par priorité)
 
@@ -270,7 +268,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 2. **Carte de commandes** : terminée le 2026-12-03 (patrouille QUEUE_LAST, tir au sol des avions, emballage /
    déballage de l'artillerie, messages « hors de portée » / « territoire allié »). Historique : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
    simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
-   (2026-12-02 ; reste son bonus de vitesse, lié au terme de niveau de leader encore en TODO dans `update_speed`). Chaînes uber vérifiées.
+   (2026-12-02 ; bonus de vitesse fait le 2026-12-10 dans `update_speed`, vérifié contre @6055c0 le même jour). Chaînes uber vérifiées.
 3. **Héros** : terminés hors CtW (pillage, THECITIZEN, attaque des bâtiments avec général faits le 2026-12-04).
 4. **Aviation** : terminée le 2026-12-03 (voir la section Aviation).
 5. **Sauvegardes / chargement** : terminées le 2026-12-04. Format v3 (`apps/shared/savegame.*`) : instantané de tout
@@ -1092,3 +1090,22 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - Vérifié : skirmish, cegeneral3, tut1 inchangés ; europe change dès f500 (collision + caravanes) : f3000
     `a41d2f0273a90cfa` rng `0e32099d` ; arm64 = x86_64 ; instantané europe f700 identique, auto-contrôle OK.
     9000 images europe : routes reconstruites seulement quand une case est bloquée.
+- 2026-12-10 (suite) : derniers petits restes soldés.
+  - Barge de marines : le bonus de vitesse était déjà porté (`update_speed`, journal du même jour) ; vérifié contre
+    @6055c0 : `military_transport_bonus` (0x3c) et `americans_marine_speed_bonus` (0x86c) × niveau militaire
+    (LeaderDataEncrypt +0xe8). Entrée périmée de la carte de commandes corrigée.
+  - BOARD_SHIP : mort aussi dans l'original. `BoardOrder` n'est créé que par `Unit::add_board_order`, appelé
+    seulement par `Group::action_board_ship`, atteint seulement par `finish_insert` (qui suppose un ordre déjà là) et
+    la commande 15 `process_board_ship`, qu'aucun `CommandManager::issue_*` n'émet (Ghidra `Callers` sur
+    `get_new_order` / `OrdersMemManager::get_obj`, `re/decomp/boardship/`). Rien à porter ; commentaire de
+    `groups.cpp` mis à jour.
+  - Agent double (FILTER_SPELL_TARGET, @67e3c4) : vslot 0x1c de l'objet = `return 1` replié (Build / Wall), vslot
+    0x3c = `return this` replié, puis sur l'objet lui-même vslot 0x4c `WallData::is_active` (flags & 4) et vslot
+    0x178 `WallData::get_garrison_limit` = `BuildTypeData::get_garrison_limit(type, propriétaire)` > 0 (vtables
+    `Build` par `DumpVtables`). Porté dans `valid_filter` (ai_setup.cpp). Sans effet sur les empreintes (aucune
+    branche IA ne le lance).
+  - Bibliothèque désactivée vérifiée à l'écran : `ronmap random:continent:small:7:2:1:0 --spawn-build 0@435@3000,3000
+    --select-build 0:2001` (bibliothèque hors cité, code 5) : pièces misc décalées, boutons vierges, « Cité proche
+    requise » centré, aucun bouton d'option.
+  - Vérifié : europe f3000 `a41d2f0273a90cfa` rng `0e32099d` (inchangé), skirmish, tut1, cegeneral3 inchangés,
+    auto-contrôle OK.
