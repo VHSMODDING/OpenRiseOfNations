@@ -223,7 +223,8 @@ void transport_unload(Game& g, Unit& boat) {
 }
 
 void group_action_set_transport(Game& g, Group& gr, int32_t flag) {
-	// (ScenarioData::ignore_orders and the group's vfunc +0x14 refresh as in the other group actions.)
+	group_drop_ignoring(g, gr);
+	gr.disband = 0;  // action_begin
 	if (gr.buildings) return;
 	const bool on = flag != 0 && leader_transport_level(g.leaders[size_t(gr.who)]) != 0;
 	for (int32_t i = 0; i < gr.num; i++) {

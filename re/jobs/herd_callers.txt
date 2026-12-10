@@ -1,0 +1,9 @@
+re/decomp/herd/callers.txt
+2
+Herds::init_herd$
+Herds::start_herds$
+Herds::find_herd$
+Herds::close_herd$
+Animal::think_bird$
+Animal::think_farm_animal$
+Animal::do_idle$

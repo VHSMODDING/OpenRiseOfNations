@@ -1,0 +1,3 @@
+re/decomp/ignore
+Buffer::is_pending_load$
+SubObjectData::is_active$

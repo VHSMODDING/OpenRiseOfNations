@@ -1,0 +1,5 @@
+re/decomp/garrison/callers.txt
+1
+Unit::add_garrison_order$
+Group::action_garrison$
+Unit::action_come_out$

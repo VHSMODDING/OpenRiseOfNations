@@ -12,8 +12,9 @@ struct Group;
 bool type_can_garrison(const Game& g, const Type& unit_type, int32_t build_type);  // UnitTypeData::can_garrison
 int32_t object_num_inside(const Game& g, const Object& ob, bool count_all);       // ObjectData::num_inside
 bool garrison_has_room(const Game& g, const Build& b, const Unit& u);
-void add_garrison_order(Game& g, Unit& u, int32_t ox, int32_t whom, bool find, QueuePos q);  // @5e4080
-void group_action_garrison(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q);         // @700490
+void add_garrison_order(Game& g, Unit& u, int32_t ox, int32_t whom, bool find, QueuePos q, bool expl);  // @5e4080
+// Group::action_garrison @700490 (find: each member goes to the nearest building of the target's city with room).
+void group_action_garrison(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q, int32_t find);
 int32_t find_garrison_build(const Game& g, const Unit& u, int32_t city, int32_t whom);  // @605040
 int32_t do_garrison(Game& g, Unit& u, Order& ord);                                            // @5e6b80
 void unit_action_come_out(Game& g, Unit& u);                                                  // @5e20b0

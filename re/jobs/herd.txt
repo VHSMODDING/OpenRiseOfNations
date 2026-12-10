@@ -1,0 +1,6 @@
+re/decomp/herd
+Herd::.*
+Herds::.*
+HerdData::.*
+Animal::.*
+AnimalData::.*

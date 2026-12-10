@@ -86,7 +86,8 @@ Order* find_guard_order(Unit& u, int32_t ox, int32_t whom) {
 }
 
 void group_action_guard(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q, int32_t siege_off) {
-	gr.disband = 0;  // vfunc +0x14 action_begin. TODO(scenarios): the ScenarioData::ignore_orders prelude.
+	group_drop_ignoring(g, gr);
+	gr.disband = 0;  // vfunc +0x14 action_begin
 	if (gr.buildings || ox < 0 || whom < 0 || gr.num <= 0) return;
 	Object* T0 = g.object(whom, ox);
 	if (!T0 || !T0->alive()) return;
@@ -303,6 +304,7 @@ void add_follow_order(Game& g, Unit& u, int32_t ox, int32_t whom, QueuePos q) {
 }
 
 void group_action_follow(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q) {
+	group_drop_ignoring(g, gr);
 	gr.disband = 0;
 	if (gr.buildings || ox < 0 || whom < 0) return;
 	if (q == kQueueFirst) {
@@ -418,7 +420,8 @@ void add_attack_ground_order(Game& g, Unit& u, int32_t x, int32_t y, QueuePos q,
 }
 
 void group_action_attack_ground(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q) {
-	gr.disband = 0;  // TODO(scenarios): the ScenarioData::ignore_orders prelude.
+	group_drop_ignoring(g, gr);
+	gr.disband = 0;  // action_begin
 	if (gr.num == 0) return;
 	const World& w = g.world;
 	if (x < 0) x = 0;

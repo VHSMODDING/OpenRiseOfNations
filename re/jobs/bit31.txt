@@ -1,0 +1,3 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/bit31.txt
+OR .*,0x80000000
+BTS .*,0x1f

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <vector>
 
+#include "sim/animals.hpp"
 #include "sim/combat.hpp"
 #include "sim/compass.hpp"
 #include "sim/fog.hpp"
@@ -543,6 +544,7 @@ void patrol_point(Game& g, const Order& o, size_t i, int32_t* x, int32_t* y) {
 // gets a STRAFE in front of the patrol; every 32: an enemy building seen at the current waypoint is strafed.
 int32_t do_air_patrol(Game& g, Unit& u, Order& o) {
 	if (o.wp_x.empty()) o.wp_x.assign(1, o.x), o.wp_y.assign(1, o.y);
+	if (is_animal(u)) animal_think_bird(g, u, o, 0);  // vtable +0x180 (a no-op for other units)
 	const int32_t n = int32_t(o.wp_x.size());
 	if (o.wp_index >= n) o.wp_index = 0;
 	int32_t tx = -1, ty = -1;
@@ -1080,6 +1082,7 @@ void air_unit_process(Game& g, Unit& u) {
 // Group::action_scramble @7111c0 (a patrolling carrier, Unit::do_patrol): every plane inside that is idle, not a
 // missile and on a full tank patrols over the carrier (helicopters move there).
 void action_scramble(Game& g, Object& carrier) {
+	if (object_ignores_orders(g, carrier.o, carrier.who)) return;  // the prelude empties the one-carrier group
 	for (Unit* p : planes_inside(g, carrier)) {
 		if (unit_is_busy(*p) || is_missile(*p) || p->mana_burn != 0) continue;
 		add_air_patrol_order(g, *p, carrier.x, carrier.y, kQueueNew, carrier.o, carrier.who, true);
@@ -1155,6 +1158,7 @@ void air_idle(Game& g, Unit& u) {
 }
 
 void group_action_launch_patrol(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q) {
+	group_drop_ignoring(g, gr);
 	const int32_t who = gr.who;
 	std::vector<Unit*> planes;
 	for (int32_t i = 0; i < gr.num; i++) {
@@ -1172,6 +1176,8 @@ void group_action_launch_patrol(Game& g, Group& gr, int32_t x, int32_t y, QueueP
 }
 
 void group_action_flight(Game& g, Group& gr, int32_t ox, int32_t whom) {
+	group_drop_ignoring(g, gr);
+	gr.disband = 0;  // action_begin
 	const int32_t who = gr.who;
 	Object* t = object_at(g, ox, whom);
 	const bool rebase = t && whom == who && (base_is(*t, ptype::kAirbase) || base_is(*t, ptype::kCarrier));

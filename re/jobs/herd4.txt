@@ -1,0 +1,2 @@
+re/decomp/herd
+GoodTypeData::is_herd_type$

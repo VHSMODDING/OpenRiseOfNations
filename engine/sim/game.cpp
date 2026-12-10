@@ -1,6 +1,8 @@
 // Game: loading a scenario into the simulation and Game::do_frame (docs/frame-spec.md sections 1-5).
 #include "sim/game.hpp"
 
+#include "sim/animals.hpp"
+
 #include <algorithm>
 #include <map>
 #include <stdexcept>
@@ -171,6 +173,8 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 		if (s.pop_limit >= 0) info.pop_limit = uint8_t(s.pop_limit);
 		if (s.scenario_flags & 4) info.flags |= 8;
 		if (s.scenario_flags & 8) info.flags |= 4;
+		if (s.early_info) info.flags |= 0x80000000u;
+		else info.flags &= ~0x80000000u;
 		info.map_style = uint8_t(s.map_style);
 		scripted_rules = info.game_rules == 10;  // Game::run: semaphore byte1 |= 0x10 for scripted rules
 	}
@@ -213,7 +217,13 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 	everyone_mask = 0;
 	// Game::init_rules_and_teams set every seat's flags (VALID | ACTIVE, HUMAN) and tribe from the GameInfo player
 	// slots before the leaders chunk, so each Leader::init (personality draws, ai-spec 2.3) already sees the later
-	// seats.
+	// seats. Slots 8 (herd animals) and 9 (gaia) become VALID | ACTIVE | HUMAN with tribe 0 there too
+	// (their colour is their slot, Leader::init(who, -1, who)).
+	for (int32_t who = 8; who < kNumLeaders; who++) {
+		leaders[size_t(who)].flags |= leaderflag::kValid | leaderflag::kActive | leaderflag::kHuman;
+		leaders[size_t(who)].tribe = 0;
+		leaders[size_t(who)].color = who;
+	}
 	for (const ScenarioPlayer& p : s.players) {
 		if (p.who < 0 || p.who >= 8) continue;
 		Leader& l = leaders[size_t(p.who)];
@@ -283,8 +293,6 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 			have_local = true;
 		}
 	}
-	leaders[kGaiaWho].flags = leaderflag::kValid;
-	leaders[kGaiaWho].color = kGaiaWho;
 	// The terrain chunk (after the leaders in every stock file): ScenarioEditor::init_terrain reseeds game_random.
 	rng.reseed(seed);
 	armies_init(*this);
@@ -299,6 +307,7 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 	// object linked later. Goods with unknown names are skipped (no slot); oil marks no wcoord.
 	goods.clear();
 	items.clear();
+	herds.clear();
 	scen_ally_mask.fill(0);
 	for (auto& rp : reveal_points) rp.clear();
 	good_mark = 0;
@@ -331,7 +340,7 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 		}
 		goods.push_back(gd);
 		good_mark = int32_t(goods.size());
-		// TODO(herds): herd goods create their Herd (Herds::init_herd).
+		herd_init_good(*this, int32_t(goods.size()) - 1);  // Herds::init_herd
 	}
 
 	// Cities (chunk 7) and objects (chunk 5) in file order (Scenario seq): units, buildings and cities interleave, so
@@ -447,6 +456,7 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 	world_total_land = 0;
 	for (int32_t r = 1; r < 64; r++) world_total_land += regions.r[size_t(r)].size;
 	compute_all_territory(*this);
+	herds_start(*this);      // Setup::build_game: Herd::create_units
 	calc_danger(*this);      // Game::run, before the first frame
 	update_all_seen(*this);  // Game::run, before the first frame (frame 0: includes the allies' explored share)
 }

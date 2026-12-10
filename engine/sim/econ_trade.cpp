@@ -665,14 +665,27 @@ int32_t do_trade(Game& g, Unit& u, Order& ord) {
 }
 
 void group_action_trade(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t oxx, int32_t whose, QueuePos q) {
-	// Group::action_trade @701cc0 🟡: every caravan member of a group gets the route (QUEUE_FIRST through the insert
-	// pattern is TODO; it is treated as QUEUE_NEW).
+	// Group::action_trade @701cc0: the target must be an active VILLAGE-line building (is_trade) and the group hold a
+	// caravan (COUNT_TYPE 0x3b) or a merchant fleet (0x13e); QUEUE_FIRST goes through the insert pattern. Each live
+	// on-map caravan gets the route (QUEUE_LAST stays, else QUEUE_NEW), explicit. The sea-trade branch (a coastal
+	// DOCK, is_sea_trade, for merchant fleets) is dropped: fleets have no Caravan record (do_trade asserts in the
+	// original) and are not buildable in the shipped rules (economy-spec 6.1).
+	group_drop_ignoring(g, gr);
+	gr.disband = 0;  // action_begin
 	const Object* T = g.object(whom, ox);
-	if (!T || T->is_unit || !(T->flags & objflag::kActive) || !type_is(*T->ptype, ptype::kVillage)) return;
-	gr.disband = 0;
+	if (!T || !T->alive() || !(T->flags & objflag::kActive) || T->is_unit || !type_is(*T->ptype, ptype::kVillage)) return;
+	if (group_count(g, gr, 17, 0x3b) == 0 && group_count(g, gr, 17, 0x13e) == 0) return;
+	if (q == kQueueFirst) {
+		std::vector<Order> saved = group_set_up_insert(g, gr);
+		group_action_halt(g, gr, 0);
+		group_action_trade(g, gr, ox, whom, oxx, whose, kQueueNew);
+		group_finish_insert(g, gr, saved);
+		return;
+	}
+	gr.form = -1;
 	for (int32_t i = 0; i < gr.num; i++) {
 		Unit* u = g.unit(gr.who, gr.list[size_t(i)]);
-		if (!u || !u->alive() || !(u->ptype->unit_flags2 & 8) || u->ptype->domain != 0) continue;
+		if (!u || !u->alive() || !u->on_map() || !(u->ptype->unit_flags2 & 8) || u->ptype->domain != 0) continue;
 		add_trade_order(g, *u, ox, whom, oxx, whose, q == kQueueLast ? kQueueLast : kQueueNew, true);
 	}
 }

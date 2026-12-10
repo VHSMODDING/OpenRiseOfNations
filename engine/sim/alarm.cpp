@@ -110,14 +110,7 @@ void city_alarm(Game& g, int32_t who, int32_t ci) {
 		}
 	}
 	if (tmp.num == 0) return;
-	// action_garrison(city, who, QUEUE_NEW, find another building = 1)
-	for (int32_t i = 0; i < tmp.num; i++) {
-		Unit* u = g.unit(who, tmp.list[size_t(i)]);
-		if (!u || !u->alive() || !u->on_map()) continue;
-		drop_garrison_actions(g, *u);
-		if (!type_can_garrison(g, *u->ptype, center->type)) continue;
-		add_garrison_order(g, *u, C.o, who, true, kQueueNew);
-	}
+	group_action_garrison(g, tmp, C.o, who, kQueueNew, 1);  // find another building of the city = 1
 	C.city_flags |= cityflag::kAlarm;
 }
 
@@ -158,7 +151,7 @@ void city_all_clear(Game& g, int32_t who, int32_t ci) {
 }  // namespace
 
 void group_action_alarm_peasant(Game& g, Group& gr) {
-	// TODO(scenarios): the ScenarioData::ignore_orders prelude.
+	group_drop_ignoring(g, gr);
 	const int32_t who = gr.who;
 	for (int32_t i = 0; i < gr.num; i++) {
 		Unit* u = g.unit(who, gr.list[size_t(i)]);
@@ -167,13 +160,13 @@ void group_action_alarm_peasant(Game& g, Group& gr) {
 		                                        u->o, who);
 		if (b < 0) continue;
 		drop_garrison_actions(g, *u);
-		add_garrison_order(g, *u, b, who, true, kQueueFirst);  // GARRISON {b, who, uid, find = 1}, explicit, in front
+		add_garrison_order(g, *u, b, who, true, kQueueFirst, true);  // GARRISON {b, who, uid, find = 1}, explicit, in front
 		g.leaders[size_t(who)].flags |= leaderflag::kRecompute;
 	}
 }
 
 void group_action_alarm(Game& g, Group& gr) {
-	// TODO(scenarios): the ScenarioData::ignore_orders prelude.
+	group_drop_ignoring(g, gr);
 	if (!gr.buildings) {
 		group_action_alarm_peasant(g, gr);
 		return;

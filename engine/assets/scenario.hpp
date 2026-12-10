@@ -146,6 +146,9 @@ struct Scenario {
 	int32_t map_style = 0;   // 0xd8 (GameInfo.map_style)
 	int32_t ai_sea_map = 0;  // 0x178 (v0x6c) / 0x124 (v0x67): World.sea_map; 0 in older headers
 	uint32_t scenario_flags = 0;  // 0xe4: 4 DISABLE_UNIQUE_UNITS (GameInfo.flags 8), 8 DISABLE_NATION_POWERS (flags 4)
+	// Not in the file: the lobby's End Age "Early Info Age" (SetupWin::setup_game: ending 7 becomes 6 with GameInfo.flags
+	// bit 31, the epoch lines then stop before the final techs).
+	bool early_info = false;
 	Terrain terrain;
 	std::vector<ScenarioPlayer> players;
 	std::vector<ScenarioUnit> units;

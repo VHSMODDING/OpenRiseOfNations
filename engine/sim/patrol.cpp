@@ -36,7 +36,7 @@ static Order* find_patrol_order(Unit& u) {
 }
 
 void group_action_patrol(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q) {
-	// TODO(scenarios): the ScenarioData::ignore_orders prelude.
+	group_drop_ignoring(g, gr);
 	gr.disband = 0;  // vfunc +0x14 action_begin
 	const World& w = g.world;
 	if (x < 0) x = 0;

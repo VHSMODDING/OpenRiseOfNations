@@ -6,6 +6,10 @@
 // Unit::kill_group_move with the original's iterator behaviour) are ports. Formation layout (compute_form), the full
 // action_move_near (split, insert pattern, group path), STANCE, FORM and do_group_move are reduced stubs for now.
 #include "sim/groups.hpp"
+#include "sim/spells.hpp"
+#include "sim/garrison.hpp"
+#include "sim/economy.hpp"
+#include "sim/animals.hpp"
 #include "sim/production.hpp"
 #include "sim/guard.hpp"
 
@@ -178,12 +182,6 @@ int32_t get_form_mod_option(Game& g, const Group& gr) {
 
 // ---- systems the group code calls that are not simulated yet
 
-// Objects::add_flock @65c0e0 (a flock of animals near a forest wcoord). TODO(gaia, movement-spec 15.8): it is rate
-// limited per leader (frame >= leader+0x7b8 + 225), then draws game_random (2 + per animal) and creates gaia units;
-// not ported, so a group move that ends on a forest edge consumes only do_group_move's own draw.
-void add_flock(Game& g, int32_t tx, int32_t ty, int32_t who, int32_t n) {
-	(void)g, (void)tx, (void)ty, (void)who, (void)n;
-}
 // LeaderData::current_upgrade @6e3140 (production.cpp).
 int32_t current_upgrade_type(const Game& g, int32_t who, int32_t t) { return current_upgrade(g, who, t); }
 
@@ -337,6 +335,20 @@ bool group_add(Game& g, Group& gr, int32_t o, int32_t who, int32_t down, int32_t
 	}
 	if (gr.id >= 0) group_compute_speed(g, gr);
 	return true;
+}
+
+void group_drop_ignoring(Game& g, Group& gr) {
+	if (!g.scen.ignore_orders || gr.who < 0 || gr.who >= 8) return;
+	const std::vector<int32_t>& v = g.scen.objects_ignoring_orders[size_t(gr.who)];
+	for (size_t i = 0; i < v.size(); i++)
+		if (v[i] >= 0) group_kill(g, gr, v[i], gr.who, 0, 0);
+}
+
+bool object_ignores_orders(const Game& g, int32_t o, int32_t who) {
+	if (!g.scen.ignore_orders || who < 0 || who >= 8) return false;
+	for (int32_t x : g.scen.objects_ignoring_orders[size_t(who)])
+		if (x == o) return true;
+	return false;
 }
 
 void group_kill(Game& g, Group& gr, int32_t o, int32_t who, int32_t down, int32_t konst) {
@@ -539,7 +551,8 @@ void groups_process(Game& g) {
 // ---------------------------------------------------------------- actions
 
 void group_action_halt(Game& g, Group& gr, int32_t p) {
-	// Group::action_halt @70d0c0. TODO: ScenarioData::ignore_orders prelude.
+	// Group::action_halt @70d0c0
+	group_drop_ignoring(g, gr);
 	gr.disband = 0;
 	if (gr.buildings) return;
 	gr.form = -1;
@@ -837,10 +850,25 @@ void group_finish_insert(Game& g, Group& gr, std::vector<Order>& saved) {
 		case kAttackGround:
 			group_action_attack_ground(g, gr, o.x, o.y, kQueueLast);
 			break;
+		case kBuildAt:
+		case kRepair:
+			group_action_swarm_around(g, gr, o.ox, o.whom, kQueueLast, o.type, (o.flags & orderflag::kExplicit) != 0);
+			break;
+		case kGather:
+			group_action_gather(g, gr, o.ox, kQueueLast);
+			break;
+		case kCastSpell:
+			group_action_spell(g, gr, o.spell, o.ox, o.whom, o.x, o.y);
+			break;
+		case kTradeRoute:
+			group_action_trade(g, gr, o.ox, o.whom, o.oxx, o.whose, kQueueLast);
+			break;
+		case kGarrison:
+			group_action_garrison(g, gr, o.ox, o.whom, kQueueLast, 0);
+			break;
 		default:
-			// TODO(orders-spec 2.1): BUILD_AT/REPAIR (action_swarm_around), GATHER, BOARD_SHIP,
-			// CAST_SPELL, TRADE_ROUTE, GARRISON: those group actions
-			// are not ported (and their orders are not created yet).
+			// BOARD_SHIP (Group::action_board_ship): the port creates no such order (transports board through
+			// TRANSPORT); the other types are not re-issued by the original either.
 			break;
 		}
 	}
@@ -907,7 +935,7 @@ void group_action_move_near(Game& g, Group& gr, int32_t x, int32_t y, int32_t to
                             uint32_t angle, int32_t orders, int32_t p8, int32_t form, int32_t width, int32_t disembark) {
 	// Group::action_move_near @704990
 	if (!group_is_on_map(g, gr)) return;
-	// TODO(orders-spec 2.1): ScenarioData::ignore_orders prelude (scenario scripts).
+	group_drop_ignoring(g, gr);
 	if (gr.num <= 0) return;
 	g.grouppath.clear();
 	gr.disband = 0;  // action_begin

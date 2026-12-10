@@ -2,6 +2,7 @@
 // The original's OrderList is a circular list whose execution order is head_node->prev first; here it is a deque in
 // execution order (front() = current order). QUEUE_FIRST is push_front, every other add is push_back.
 #include "sim/orders.hpp"
+#include "sim/animals.hpp"
 #include "sim/guard.hpp"
 #include "sim/patrol.hpp"
 #include "sim/spells.hpp"
@@ -459,6 +460,10 @@ int32_t do_job(Game& g, Unit& u, OrderType t, Order* o) {
 
 void do_idle(Game& g, Unit& u) {
 	// @60dcd0
+	if (is_animal(u)) {
+		animal_do_idle(g, u);  // vtable +0x184: Animal::do_idle
+		return;
+	}
 	if (unit_is_plane(u) && u.ptype->mana > 0 && u.who != kGaiaWho) {
 		air_idle(g, u);  // airborne planes without orders head home (sim/air.cpp)
 		return;

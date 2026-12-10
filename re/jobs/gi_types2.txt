@@ -1,0 +1,2 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/gi2.txt
+.*GameInfo_u_24.*

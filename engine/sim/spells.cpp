@@ -910,6 +910,8 @@ void cast_civilian(Game& g, int32_t o, int32_t who) {
 
 // Group::action_spell @6fe1a0, the self-targeted path: pick the casters, check mana and costs, add CAST_SPELL.
 void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom, int32_t x, int32_t y) {
+	group_drop_ignoring(g, gr);
+	gr.disband = 0;  // action_begin
 	if (t < 0 || !in_spells(t)) return;  // (unit-type "spells" (aircraft, transport): TODO)
 	const int32_t who = gr.who;
 	// GroupOut::validate_spell @7095e0, its BRIBE / DOUBLE_AGENT prelude: the order is refused with a RED feedback +
@@ -1012,8 +1014,8 @@ void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom,
 
 // Group::action_stop_spell @6fd7a0: every live, on-map unit whose action is CAST_SPELL drops all its orders and its
 // cast progress (the original then rebuilds wall / gate pieces for types 0x3d / 0x3e / 400: presentation).
-// TODO(scenarios): the ScenarioData::ignore_orders prelude.
 void group_action_stop_spell(Game& g, Group& gr) {
+	group_drop_ignoring(g, gr);
 	gr.disband = 0;  // action_begin (vslot 0x14)
 	if (gr.buildings) return;
 	const int32_t who = gr.who;

@@ -87,6 +87,7 @@ struct Leader {
 	int32_t bribes = 0;  // +0x8f4: units bribed (cast_bribe)
 	int32_t score_combat = 0, units_killed = 0, units_lost = 0, buildings_razed = 0, buildings_lost = 0;
 	int32_t frame_attacked = 0, retarget_budget = 0;
+	int32_t flock_frame = 0;  // +0x7b8: frame of the last flock this leader scared up (Objects::add_flock)
 	int16_t deaths_current_frame = 0, kills_current_frame = 0, hits_current_frame = 0;
 	// Per attacking player (combat-spec 5.3, Object::do_damage @64a480): attack_stamp +0xf4, raid_stamp +0x114,
 	// capital_stamp +0x134, ally_stamp +0x154, each set with a 300-frame throttle.
@@ -521,6 +522,7 @@ public:
 	// ---- goods, items and fog state outside the grids (sim/fog.hpp; docs/fog-spec.md)
 	std::vector<GoodObj> goods, items;  // global arrays in creation order (Objects::init_good / init_item)
 	int32_t good_mark = 0;              // Objects +0x154: highest good index + 1
+	std::vector<HerdRec> herds;         // Herds (Herds::init_herd slots; sim/animals.cpp)
 	uint32_t everyone_mask = 0;         // Game.everyone_mask: bit of every scenario leader
 	struct RevealPoint {
 		int32_t tx = 0, ty = 0, radius = 0;  // tcoords

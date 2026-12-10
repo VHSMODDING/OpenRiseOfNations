@@ -1,0 +1,5 @@
+re/decomp/gaia
+Leaders::init.*
+Game::init_rules_and_teams.*
+Leader::init
+ScenarioRead::load_leader_chunk.*

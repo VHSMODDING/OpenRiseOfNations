@@ -1,0 +1,3 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/gi.txt
+.*/GameInfo$
+.*ending_technology.*

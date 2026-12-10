@@ -1,0 +1,4 @@
+re/decomp/packers/unpack_callers.txt
+1
+.*::.*unpack.*
+.*::.*_siege_spot.*

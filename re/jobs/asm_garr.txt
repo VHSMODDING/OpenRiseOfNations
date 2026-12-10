@@ -1,0 +1,4 @@
+re/decomp/garrison/asm
+Unit::do_garrison
+Group::action_garrison
+Unit::action_come_out

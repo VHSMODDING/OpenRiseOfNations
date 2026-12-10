@@ -162,6 +162,14 @@ std::vector<Entry> entries_for(Mode m, const std::string& dir) {
 		add("Capture", "Take the enemy's cities.", "scenario/Custom/capture/capture.scx");
 		add("Missile", "Modern-age warfare.", "scenario/Custom/missile/missile.scx");
 	} else {
+		// Load a Scenario: the install's custom maps (the Quick Battle setup itself starts on a random map), then the
+		// chess exercises and the campaign battles.
+		add("Skirmish", "Ready-made map with computer opponents.", "scenario/Custom/skirmish/skirmish.scx");
+		add("Caribbean", "Islands and coasts.", "scenario/Custom/caribbean/caribbean.scx");
+		add("Europe", "Eight nations across Europe.", "scenario/Custom/europe/europe.scx");
+		add("Italy", "A crowded peninsula.", "scenario/Custom/italy_mp/italy_mp.scx");
+		add("Capture", "Take the enemy's cities.", "scenario/Custom/capture/capture.scx");
+		add("Missile", "Modern-age warfare.", "scenario/Custom/missile/missile.scx");
 		const std::pair<const char*, const char*> chess[] = {
 		    {"ceaging1", "Chess Exercise: Ages 1"}, {"ceaging2", "Chess Exercise: Ages 2"},
 		    {"ceaging3", "Chess Exercise: Ages 3"}, {"cegeneral3", "Chess Exercise: General"},

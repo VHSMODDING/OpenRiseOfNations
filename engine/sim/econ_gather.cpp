@@ -864,7 +864,7 @@ void group_action_gather(Game& g, Group& gr, int32_t ox, QueuePos q) {
 	// Group::action_gather @700b90
 	Group tmp;
 	group_clear(tmp, -1);
-	// TODO(scenarios): the ScenarioData::ignore_orders prelude.
+	group_drop_ignoring(g, gr);
 	gr.disband = 0;  // action_begin (vslot +0x14)
 	gr.form = -1;
 	const QueuePos q2 = q == kQueueFirst ? kQueueNew : q;
@@ -975,6 +975,7 @@ done:
 void group_action_city_gather(Game& g, Group& gr, int32_t t, QueuePos q) {
 	// Group::action_city_gather @701780 (the queue position is not used).
 	(void)q;
+	group_drop_ignoring(g, gr);
 	gr.disband = 0;
 	const int32_t who = gr.who;
 	bool any = false;
@@ -1253,22 +1254,36 @@ void oil_wells_close(Game& g, int32_t who, int32_t slot) {
 // inside a building as oil. TODO(spec): the inside test is the building type's vslot 0x60 (taken as UNIVERSITY for
 // scholars, OILWELL / OILPLATFORM for citizens), and the caravan branch's ptype +0x218 test is not modelled.
 std::array<int32_t, 6> infra_workers(const Game& g, int32_t who) {
+	// IFaceResources::draw_infra_area @818270: per live unit of the leader, land caravans (is_caravan, domain 0) count as
+	// caravans; citizens and scholars (types 0x32..0x35) inside count when their outermost container is a university
+	// (scholars, is(0x1a4)) or an oil platform line (citizens 0x32 / 0x33, is(0x1a6)); on the map, a GATHER action
+	// counts by the exact type of its building (farm, woodcutter, mine, university, oil well / platform).
 	std::array<int32_t, 6> n{};
 	if (who < 0 || who >= 8) return n;
 	for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
 		const Unit* u = g.unit(who, o);
 		if (!u || !u->alive() || !u->ptype) continue;
-		if (u->ptype->unit_flags2 & 8) {
+		if ((u->ptype->unit_flags2 & 8) && u->ptype->domain == 0) {
 			n[2]++;
 			continue;
 		}
-		const bool scholar = is_scholar_t(u->type), peasant = is_peasant_t(u->type);
-		if (!scholar && !peasant) continue;
+		const int32_t t = u->ptype->type;
+		if (t < 0x32 || t > 0x35) continue;
 		if (!u->on_map()) {
-			const Object* in = g.object(u->inside_up_who, u->inside_up);
-			if (!in) continue;
-			if (scholar && in->type == ptype::kUniversity) n[3]++;
-			else if (peasant && (in->type == ptype::kOilWell || in->type == ptype::kOilPlatform)) n[5]++;
+			int32_t w = u->inside_up_who, c = u->inside_up;
+			for (const Object* in = g.object(w, c); in && in->is_unit;) {  // ObjectData::get_inside: the outermost
+				const Unit& cu = static_cast<const Unit&>(*in);
+				if (cu.inside_up < 0) break;
+				w = cu.inside_up_who, c = cu.inside_up;
+				in = g.object(w, c);
+			}
+			const Object* in = c >= 0 ? g.object(w, c) : nullptr;
+			if (!in || !in->ptype) continue;
+			if (t == 0x34 || t == 0x35) {
+				if (type_is(*in->ptype, ptype::kUniversity, false)) n[3]++;
+			} else if (type_is(*in->ptype, ptype::kOilPlatform, false)) {
+				n[5]++;
+			}
 			continue;
 		}
 		const Order* a = get_action(*u);

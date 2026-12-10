@@ -253,9 +253,10 @@ void FrontEnd::loadLogo(const ron::XmlElement* logo) {
 	}
 }
 
-// The main-menu logo the project ships (menu-logo.png): next to the executable (resources/), or in the source tree.
+// The project's own logo (menu-logo.png), only with RON_PROJECT_LOGO=1: the menu shows the install's EE logo like the
+// original. Looked for next to the executable (resources/), or in the source tree.
 void FrontEnd::loadMenuLogo() {
-	if (getenv("RON_INSTALL_LOGO")) return;
+	if (!getenv("RON_PROJECT_LOGO")) return;
 	const std::string exe = exe_dir();
 	const std::vector<std::string> paths = {exe + "resources/menu-logo.png", exe + "menu-logo.png",
 	                                        exe + "../Resources/menu-logo.png", exe + "../apps/map-mac/resources/menu-logo.png",
@@ -389,9 +390,9 @@ std::string FrontEnd::helpFor(const std::string& key) const {
 	return it == _helpText.end() ? std::string() : it->second;
 }
 
-// TopMenuSelection pages: the EE block of topmenu.xml (the first of each tag). What the port cannot offer stays on the
-// page, greyed (its help says why): the Steam services, the editors, the skill test, Conquer the World and recorded
-// game playback. The LAN button comes from the file's older MULTI page (the EE page lists only Steam services).
+// TopMenuSelection pages: the EE block of topmenu.xml (the first of each tag), buttons and titles as the file has them.
+// A button whose feature the port lacks (Conquer the World, the editors, the skill test, recorded games, QuickMatch,
+// leaderboards) answers with a message (menuAction); the Game Browser opens the LAN / direct-connection lobby.
 void FrontEnd::loadPage(const std::string& tag, const std::string& focus) {
 	const ron::XmlElement* page = _top->find(tag);
 	if (!page) return;
@@ -406,31 +407,12 @@ void FrontEnd::loadPage(const std::string& tag, const std::string& focus) {
 		}
 	};
 	walk(*page);
-	const std::string unavailable = " (Not available in OpenRiseOfNations.)";
 	for (const ron::XmlElement* b : buttons) {
 		MenuBtn m;
 		m.name = ron::iface_attr(*b, "name");
 		m.title = tr(ron::iface_attr(*b, "title"));
 		m.help = helpFor(m.name);
 		m.enabled = ron::iface_attr(*b, "disabled") != "1";
-		static const char* const kOff[] = {"ctw", "editor", "skilltest", "script_ide", "solo_recorded", "mp_recorded",
-		                                   "steamqm", "steamlobby", "steamleaderboards", "gamespy", "map_balance"};
-		for (const char* o : kOff) {
-			if (m.name == o) m.enabled = false;
-		}
-		if (m.name == "steamqm") {  // the LAN page of the older MULTI layout, before the Steam services
-			MenuBtn lan;
-			lan.name = "lan";
-			lan.title = tr("Local Area Network or Direct Internet");
-			lan.help = helpFor("lan");
-			if (lan.help.empty()) lan.help = "Host a game on your local network, or join one.";
-			_menu.push_back(lan);
-		}
-		if (m.name == "workshop") {
-			m.title = tr("Mods") == "Mods" ? m.title : tr("Mods");
-			if (m.help.empty()) m.help = "Turn mods on or off. Every LAN player needs the same mods.";
-		}
-		if (!m.enabled) m.help += unavailable;
 		_menu.push_back(m);
 	}
 	_focus = 0;
@@ -449,16 +431,25 @@ void FrontEnd::menuAction(const std::string& name) {
 	else if (name == "options_menu") loadPage("OPTIONS");
 	else if (name == "options") showOptions();
 	else if (name == "quit") openQuitPopup();
-	else if (name == "solo") showScreen("skirmish");
+	else if (name == "solo") {
+		// Quick Battle opens the setup screen at once (TopMenu::check_result -> GAME_SOLO -> SetupWin), on a random map.
+		_listPage = "SOLO", _listButton = "solo";
+		_setupToPage = true;
+		if (host) host->frontEndPlay(setup_screen::kRandomPath, _difficulty);
+		_setupToPage = _setupToPage && _screen == kSetupScreen;
+	}
 	else if (name == "main_load_scenario") showScreen("scenarios");
 	else if (name == "load_solo") showScreen("load");
-	else if (name == "lan") {
+	else if (name == "lan" || name == "steamlobby") {
 		if (host) host->frontEndMultiplayer();
 	} else if (name == "workshop") {
 		_listPage = "OPTIONS", _listButton = "workshop";
 		showMods();
 	} else if (name == "credits") showCredits();
 	else if (name == "about") showAbout();
+	else if (name == "ctw" || name == "editor" || name == "skilltest" || name == "script_ide" || name == "solo_recorded" ||
+	         name == "mp_recorded" || name == "steamqm" || name == "steamleaderboards" || name == "gamespy")
+		openDialog(tr("This feature is not available yet in OpenRiseOfNations."), {tr("OK")}, [](int, const std::string&) {});
 	else if (name == "back") {
 		const std::string from = _pageTag;
 		loadPage("MAINMENU", from == "SOLO" ? "solo_menu" : from == "MULTI" ? "mp_menu" : "options_menu");
@@ -1170,7 +1161,9 @@ void FrontEnd::drawCredits() {
 void FrontEnd::openSetup(const std::string& title, const std::vector<std::string>& headers, std::vector<SetupRow> rows,
                          std::function<void(bool)> done) {
 	_setupReturn = _screen == kMain || _screen == kSetupScreen ? 2 : int(_screen);
+	const std::string page = _pageTag;
 	showScreen("main");
+	if (_setupToPage) loadPage(page, "solo");
 	_screen = Screen(kSetupScreen);
 	_setupTitle = title;
 	_setupHeaders = headers;
@@ -1547,7 +1540,12 @@ void FrontEnd::activate(int h) {
 			click();
 			auto done = _setupDone;
 			_setupDone = nullptr;
-			showScreen(kScreenNames[_setupReturn]);
+			if (_setupToPage) {
+				_setupToPage = false;
+				backToPage();
+			} else {
+				showScreen(kScreenNames[_setupReturn]);
+			}
 			if (done) done(h == kPlay);
 		}
 		return;

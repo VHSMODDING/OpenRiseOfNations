@@ -61,8 +61,11 @@ bool death_blocks(const Game& g, const DeathObj& d) {
 
 // ---------------------------------------------------------------- die / close
 
-// Object::close @647160 (the alive part; scenario ignore lists: TODO).
+// Object::close @647160 (the alive part), and the object leaves its leader's unit_ignore_orders list (entry -1).
 void object_close(Game& g, Object& ob, int32_t death) {
+	if (g.scen.ignore_orders && ob.who >= 0 && ob.who < 8)
+		for (int32_t& x : g.scen.objects_ignoring_orders[size_t(ob.who)])
+			if (x == ob.o) x = -1;
 	if (ob.alive()) {
 		if (!on_map(ob)) {
 			if (ob.is_unit) remove_from_inside(g, static_cast<Unit&>(ob));

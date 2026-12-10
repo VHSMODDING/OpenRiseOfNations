@@ -1,0 +1,10 @@
+re/decomp/ignore
+Group::action_trade$
+Group::action_city_gather$
+Group::action_launch_patrol$
+Group::action_flight$
+Group::action_spell$
+Group::action_follow$
+Group::action_queue_up$
+Group::action_air_attack_ground$
+Group::action_scramble$

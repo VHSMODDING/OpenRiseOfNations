@@ -38,6 +38,11 @@ struct Groups {
 void group_clear(Group& gr, int32_t id);                                       // Group::clear @713e80
 bool group_add(Game& g, Group& gr, int32_t o, int32_t who, int32_t down, int32_t konst);  // Group::add @714350
 void group_kill(Game& g, Group& gr, int32_t o, int32_t who, int32_t down, int32_t konst);  // Group::kill @714110
+// The ScenarioData::ignore_orders prelude of every Group::action_* (and Army::stop): while a script has called
+// unit_ignore_orders, the leader's listed objects leave the group (Group::kill(o, who, 0, 0)) before the action.
+void group_drop_ignoring(Game& g, Group& gr);
+// The object is on its leader's unit_ignore_orders list (UnitOut / BuildOut::make_options show no command for it).
+bool object_ignores_orders(const Game& g, int32_t o, int32_t who);
 int32_t group_get_num(Game& g, Group& gr);       // virtual get_num (compacts dead members)
 int32_t group_get_num_cap(Game& g, Group& gr);   // virtual get_num_cap (captains)
 void group_normalize(Game& g, Group& gr);        // Group::normalize @711540
