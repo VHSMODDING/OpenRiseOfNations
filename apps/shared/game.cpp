@@ -4293,8 +4293,14 @@ std::vector<MapRenderer::GmItem> MapRenderer::gameMenuItems() {
 		return s.empty() ? std::string(en) : s;
 	};
 	if (_gameMenu == 4) return {{30, L.lookup_any("Previous Tip")}, {31, L.lookup_any("Next Tip")}, {32, L.lookup_any("Close")}};
-	if (_gameMenu == 2)
-		return {{20, L.lookup_any("Return to Main Menu")}, {21, L.lookup_any("Keep Watching")}, {22, t(0xcc38, "Quit Game")}};
+	if (_gameMenu == 2) {
+		// ENDGAMEWIN BUTTON titles (examine_map, achievements, view_playback, quit).
+		auto b = [&](const char* en) {
+			const std::string s = L.lookup_any(en);
+			return s.empty() ? std::string(en) : s;
+		};
+		return {{23, b("Examine Map")}, {24, b("Game Stats")}, {25, b("View Playback")}, {20, b("Quit")}};
+	}
 	std::vector<GmItem> v;
 	v.push_back({0, t(0xcb5c, "Return to Game")});
 	v.push_back({1, t(0xcb70, "Options")});
@@ -4406,6 +4412,7 @@ void MapRenderer::openGameMenu(int kind) {
 	if (!_uiReady) return;
 	if (kind == 3) return openOptions();
 	if (kind == 4) return showTip(0);
+	if (kind == 2) return openEndGame();
 	_gameMenu = kind;
 	_gmHover = 0, _gmPress = -1;
 	_pressing = _boxing = _hudPress = _rightPress = false;
@@ -4420,6 +4427,7 @@ void MapRenderer::drawGameMenu() {
 		return;
 	}
 	if (!_gameMenu || !_layout) return;
+	if (_gameMenu == 2) return drawEndGame();
 	const ron::XmlElement* mm = nullptr;
 	for (const ron::XmlElement& c : _layout->root().children) {
 		if (ron::iface_tag_is(c, "MAINMENU")) mm = &c;
@@ -4536,9 +4544,13 @@ void MapRenderer::gameMenuChoose(int i) {
 		case 4:  // Resign: CommandManager::issue_resign (local seat only)
 			issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_resign(); });
 			break;
-		case 5: runGlobalOption_param(123, -1); break;  // Game Stats: the statistics panel
+		case 5: case 24: runGlobalOption_param(123, -1); break;  // Game Stats: the statistics panel
+		case 25: _gameMenu = 2; break;  // View Playback: disabled (no playback recording)
 		case 6: _tip = -1, showTip(0); break;
-		case 9: case 20:
+		case 20:
+			std::printf("%s\n", locStrings().internal_at_offset(0xd0ac).c_str());  // GLOG_MISC: "EndGameWin ended via quit button."
+			[[fallthrough]];
+		case 9:
 			if (_scenarioArg.find("utorial") != std::string::npos) prefs::set("MenuScreen", "tutorials");
 			if (onExit) onExit(false);
 			break;
@@ -4558,6 +4570,11 @@ void MapRenderer::gameMenuKey(const KeyEvent& e) {
 		return;
 	}
 	const uint32_t c = e.ch;
+	if (_gameMenu == 2) {  // EndGameWin::on_key_click: Enter quits, Esc examines the map
+		if (c == '\r' || c == 3) gameMenuChoose(3);
+		else if (e.keyCode == 53) gameMenuChoose(0);
+		return;
+	}
 	const int n = int(gameMenuItems().size());
 	if (c == NSUpArrowFunctionKey || c == NSLeftArrowFunctionKey) _gmHover = (std::max(_gmHover, 0) + n - 1) % n;
 	else if (c == NSDownArrowFunctionKey || c == NSRightArrowFunctionKey) _gmHover = (_gmHover + 1) % n;

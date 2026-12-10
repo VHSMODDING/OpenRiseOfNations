@@ -313,7 +313,7 @@ public:
 	void encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h);
 	struct GmItem {
 		int id;  // MainMenu::go item ids: 0 return, 1 options, 2 save, 3 load, 4 resign, 5 stats, 6 tips, 9 quit;
-		         // the game-over menu: 20 main menu, 21 keep watching, 22 quit
+		         // the game-over window (EndGameWin): 23 examine_map, 24 achievements, 25 view_playback, 20 quit
 		std::string label;
 	};
 	std::vector<GmItem> gameMenuItems();
@@ -327,6 +327,12 @@ public:
 	int gameMenuAt(Pt p);
 	void gameMenuChoose(int i);
 	void gameMenuKey(const KeyEvent& e);
+	// The game-over window (endgame.cpp): EndGameWin mode 0 victory / 1 defeat / 2 Armageddon.
+	void openEndGame();
+	void drawEndGame();
+	std::string endGameText();
+	int _egMode = 0, _egVictory = 0, _egDefeat = -1;
+	bool _egInstantV = false, _egInstantD = false, _egTeam = false;
 	// The diplomacy window (diplo.cpp).
 	void openDiplo();
 	void testOpenDiplo() { _diploPending = true; }
