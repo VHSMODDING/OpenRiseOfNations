@@ -1,0 +1,3 @@
+re/decomp/notice/asm2.txt
+0080d9a0-0080d9e0
+00810888-008108e0

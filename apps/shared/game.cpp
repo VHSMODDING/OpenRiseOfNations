@@ -20,6 +20,8 @@
 #include "sim/fog.hpp"
 #include "sim/orders.hpp"
 #include "sim/production.hpp"
+#include "sim/spells.hpp"
+#include "sim/passability.hpp"
 
 #include <cstdarg>
 
@@ -922,6 +924,20 @@ void MapRenderer::stepSimulation(int frames) {
 		_prevView = std::move(_curView);
 		indexPrevView();
 		_curView = ron::sim::make_view(*_game);
+		// Test hook (headless): RON_RCLICK_TEST=frame,x,y right-clicks the world point (x, y) with every own citizen
+		// selected, through the execute_at_cursor resource hints (no object under the cursor).
+		static const char* rclick = getenv("RON_RCLICK_TEST");
+		int rf = -1, rx = 0, ry = 0;
+		if (_headless && rclick && std::sscanf(rclick, "%d,%d,%d", &rf, &rx, &ry) == 3 && rf == _game->frame) {
+			std::vector<int32_t> cits;
+			const int me = localPlayer();
+			for (int32_t o = 0; me >= 0 && o < _game->objects[size_t(me)].unit_mark; o++) {
+				const ron::sim::Unit* u = _game->unit(me, o);
+				if (u && u->alive() && (u->type == ron::sim::ptype::kPeasants || u->type == ron::sim::ptype::kPeasantsKorean)) cits.push_back(o);
+			}
+			std::printf("frame %d: right-click (%d, %d) with %zu citizen(s): %s\n", _game->frame, rx, ry, cits.size(),
+			            resourceHintAtGround(simd_make_float2(float(rx), float(ry)), cits, 0) ? "handled" : "falls through");
+		}
 	}
 	if (frames > 0) syncSimBuildings();
 }
@@ -1038,6 +1054,19 @@ bool MapRenderer::commandGatherAt(Pt p, uint32_t m) {
 	}
 	const sim::Build* b = to >= 0 ? _game->build(me, to) : nullptr;
 	if (!b || !b->alive() || !(b->flags & sim::objflag::kActive) || !sim::is_gather_type(*b->ptype)) return false;
+	if (sim::type_is(*b->ptype, sim::ptype::kUniversity)) {
+		// execute_at_cursor: a university with no scholar selected (COUNT_CAN_BE_SCHOLARS == 0) and not damaged:
+		// S_INVALID_ORDER, "Regular Citizens cannot study at the University" (0x3624), no order.
+		bool scholars = false;
+		for (int32_t o : objs) {
+			const sim::Unit* u = _game->unit(me, o);
+			scholars = scholars || (u && (u->type == sim::ptype::kScholars || u->type == sim::ptype::kScholarsKorean));
+		}
+		if (!scholars) {
+			orderFeedback(0x3624);
+			return true;
+		}
+	}
 	if (b->gather_max <= sim::build_num_gatherers(*_game, *b, false, false)) {
 		bool already = false;
 		for (int32_t o : objs) already = already || sim::build_is_gathered_by(*_game, *b, o);
@@ -1048,6 +1077,96 @@ bool MapRenderer::commandGatherAt(Pt p, uint32_t m) {
 	}
 	const sim::QueuePos q = (m & NSEventModifierFlagShift) ? sim::kQueueLast : sim::kQueueNew;
 	issueAs_block(me, [&]() -> bool { return _cm.issue_gather(*_game, objs, to, q); });
+	return true;
+}
+
+// Console::execute_at_cursor @7c6630, citizens (COUNT_CAN_GATHER) right-clicking explored ground with no object under
+// the cursor: trees (is_tree_at) -> the nearest friendly finished WOODCUTTER (418) within 0x600, a mountain -> MINE
+// (419), oil (WData OIL, OIL available) -> the OIL_WELL (421) or OIL_PLATFORM (422) covering the tile
+// (find_building_at). Found but full (gather_max <= num_gatherers): "$BUILDINGNAME0 is FULL" (0x3610, RED,
+// S_INVALID_ORDER, RED ping), no order. Found: 0x364c (woodcutter) / 0x3660 (mine) as a RED hint with S_INVALID_ORDER,
+// then GATHER there and a GREEN ping. None: 0x3674 (forest) / 0x3688 (oil) / 0x369c (else) and the click goes on
+// (right_resource = 1, usually a move).
+bool MapRenderer::commandResourceHintAt(Pt p, uint32_t m) {
+	namespace sim = ron::sim;
+	if (!_game) return false;
+	const int me = localPlayer();
+	if (me < 0) return false;
+	std::vector<int32_t> objs;
+	for (const auto& [who, o] : _selected) {
+		const sim::Unit* u = _game->unit(who, o);
+		if (who == me && u && u->alive() && (u->type == sim::ptype::kPeasants || u->type == sim::ptype::kPeasantsKorean))
+			objs.push_back(o);
+	}
+	if (objs.empty()) return false;
+	int32_t pw = -1, po = -1, pt = -1;
+	if (pickAt_who_o_type(p, pw, po, pt)) return false;
+	return resourceHintAtGround(groundAt(p), objs, m);
+}
+
+bool MapRenderer::resourceHintAtGround(simd_float2 g, const std::vector<int32_t>& objs, uint32_t m) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	const int32_t x = int32_t(std::lround(std::clamp(g.x, 0.0f, _mesh.width - 1))),
+	              y = int32_t(std::lround(std::clamp(g.y, 0.0f, _mesh.height - 1)));
+	const sim::World& w = _game->world;
+	const int32_t tx = x / 0xc0, ty = y / 0xc0, wx = x / 0x300, wy = y / 0x300;
+	if (!w.in_t(tx, ty) || !w.in_w(wx, wy)) return false;
+	const bool tree = w.is_tree_at(tx, ty), mountain = !tree && w.is_mountain_at(tx, ty);
+	const bool oil = !tree && !mountain && (w.w(wx, wy).flags & sim::wflag::kOil) && sim::type_avail(*_game, me, sim::ptype::kOil, 1) != 0;
+	if (!tree && !mountain && !oil) {
+		// COUNT_WORKERS on a seen good (find_good) other than oil: RED ping of the good, S_INVALID_ORDER and "Build
+		// Fishermen" (0x3700, fish 6 / whales 31) or "Build a Merchant" (0x3714), no order.
+		const sim::GoodObj* best = nullptr;
+		float bestd = 450;
+		for (const sim::GoodObj& gd : _game->goods) {
+			if (!gd.alive() || gd.type == sim::ptype::kOil || !sim::good_is_seen(*_game, gd, me)) continue;
+			const float d = simd_distance(g, simd_make_float2(float(gd.x), float(gd.y)));
+			if (d < bestd) bestd = d, best = &gd;
+		}
+		if (!best) return false;
+		if (_sviewOn) _sview.add_event(float(best->x), float(best->y), 0xFFFF0000, scriptEnv());
+		orderFeedback(best->type == 6 || best->type == 31 ? 0x3700 : 0x3714);
+		return true;
+	}
+	if (!sim::was_seen(*_game, x / 384, y / 384, me)) return false;
+	int32_t to = -1;
+	if (tree || mountain) {
+		to = sim::objects_find_building(*_game, x, y, sim::search::kFriendly, me, 0x600, 0, sim::filter::kType,
+		                                tree ? sim::ptype::kWoodcutter : sim::ptype::kMine, 0);
+		if (to >= 0 && _game->find_who != me) to = -1;
+	} else {
+		int32_t ow = -1;
+		const int32_t o = sim::find_building_placed_at(*_game, tx, ty, me, -1, -1, &ow);
+		const sim::Build* b = o >= 0 && ow == me ? _game->build(me, o) : nullptr;
+		if (b && b->alive() && (b->flags & sim::objflag::kActive) && (b->type == sim::ptype::kOilWell || b->type == sim::ptype::kOilPlatform))
+			to = o;
+	}
+	const ron::StringTables& loc = locStrings();
+	if (to < 0) {
+		const bool forest = (w.w(wx, wy).flags & sim::wflag::kForest) != 0;
+		orderFeedback(forest ? 0x3674 : (w.w(wx, wy).flags & sim::wflag::kOil) && sim::type_avail(*_game, me, sim::ptype::kOil, 1) ? 0x3688 : 0x369c);
+		return false;
+	}
+	const sim::Build* b = _game->build(me, to);
+	if (!b) return false;
+	if (b->gather_max <= sim::build_num_gatherers(*_game, *b, false, false)) {
+		std::string text = loc.translated_at_offset(0x3610);
+		const size_t i = text.find("$BUILDINGNAME0");
+		if (i != std::string::npos) text.replace(i, 14, sim::to_utf8(b->ptype->display_name));
+		if (_sviewOn) {
+			_sview.set_feedback(text, scriptEnv());
+			_sview.play_global("INVALID_ORDER", scriptCallbacks());
+			_sview.add_event(float(b->x), float(b->y), 0xFFFF0000, scriptEnv());
+		}
+		if (_headless) std::printf("frame %d: feedback: %s\n", _game->frame, text.c_str());
+		return true;
+	}
+	if (b->type == sim::ptype::kWoodcutter) orderFeedback(0x364c);
+	else if (b->type == sim::ptype::kMine) orderFeedback(0x3660);
+	const sim::QueuePos q = (m & NSEventModifierFlagShift) ? sim::kQueueLast : sim::kQueueNew;
+	issueAs_block(me, [&]() -> bool { return _cm.issue_gather(*_game, objs, to, q); });
+	if (_sviewOn) _sview.add_event(float(b->x), float(b->y), 0xFF00FF00, scriptEnv());
 	return true;
 }
 
@@ -1144,8 +1263,9 @@ bool MapRenderer::validateQueueUp(const std::vector<int32_t>& builds, int32_t t)
 // Right-click with caravans (unit_flags2 & 8) on a city: TRADE from that city to the best partner (Console::
 // execute_at_cursor -> verify_trade @7c4fa0 -> GroupOut::issue_trade, S_TRADE_ACK and a GREEN ping of the city).
 // verify_trade, RED feedback + S_INVALID_TRADE: a city of a nation neither us, our team nor mutually at peace with us
-// (0x355c); another nation's city without FOREIGN_TRADE (684): 0x3570 with the technology that gives it. TODO(trade):
-// the "routes full" test (Search::valid_filter 0x11, 0x3598) and the two-city form (0x3584).
+// (0x355c); another nation's city without FOREIGN_TRADE (684): 0x3570 with the technology that gives it; no partner
+// city with a free route (Search::valid_filter 0x11, sim::city_has_trade_partner): 0x3598. The two-city form (0x3584,
+// a route between two given cities) has no caller in the port: right-click names one city.
 bool MapRenderer::commandTradeAt(Pt p, uint32_t m) {
 	namespace sim = ron::sim;
 	if (!_game) return false;
@@ -1182,12 +1302,13 @@ bool MapRenderer::commandTradeAt(Pt p, uint32_t m) {
 		if (!friendly) return refuse(loc.translated_at_offset(0x355c));
 		if (!sim::has_preq(*_game, me, 684)) {  // FOREIGN_TRADE
 			std::string s = loc.translated_at_offset(0x3570);
-			const int32_t from = _game->type(684).from;
+			const int32_t from = _game->type(684).preq[0];  // (TypeData +0x30)
 			const size_t i = s.find("$TECHNAME0");
 			if (i != std::string::npos) s.replace(i, 10, from >= 0 ? sim::to_utf8(_game->type(from).display_name) : std::string());
 			return refuse(s);
 		}
 	}
+	if (!sim::city_has_trade_partner(*_game, tw, to)) return refuse(loc.translated_at_offset(0x3598));
 	if (_sviewOn) {
 		_sview.play_global("TRADE_ACK", scriptCallbacks());
 		if (const sim::Build* c = _game->build(tw, to)) _sview.add_event(float(c->x), float(c->y), 0xFF00FF00, scriptEnv());
@@ -1310,6 +1431,23 @@ bool MapRenderer::commandRepairAt(Pt p, bool repair_only) {
 	if (site && !repair_only) order = ron::sim::kBuildAt;
 	else if (!site && b->damage > 0) order = ron::sim::kRepair;
 	if (order < 0) return false;
+	if (order == ron::sim::kRepair) {
+		// execute_at_cursor: the territory under the building (WorldData::get_who) of a nation neither us nor allied:
+		// S_INVALID_ORDER, a GREEN ping of the building, "Cannot repair buildings in enemy territory" (0x3638), no order.
+		const ron::sim::World& w = _game->world;
+		const int32_t wx = b->x / 0x300, wy = b->y / 0x300;
+		const int32_t owner = w.in_w(wx, wy) ? w.w(wx, wy).who : -1;
+		if (owner >= 0 && owner != me && !ron::sim::is_ally(*_game, me, owner)) {
+			const std::string text = locStrings().translated_at_offset(0x3638);
+			if (_sviewOn) {
+				_sview.play_global("INVALID_ORDER", scriptCallbacks());
+				_sview.add_event(float(b->x), float(b->y), 0xFF00FF00, scriptEnv());
+				_sview.set_feedback(text, scriptEnv());
+			}
+			if (_headless) std::printf("frame %d: feedback: %s\n", _game->frame, text.c_str());
+			return true;
+		}
+	}
 	issueAs_block(me, [&]() -> bool { return _cm.issue_swarm_around(*_game, objs, to, tw, order); });
 	return true;
 }
@@ -1372,6 +1510,7 @@ void MapRenderer::commandMoveAt(Pt p, uint32_t m) {
 	if (commandGatherAt(p, m)) return;
 	if (commandTradeAt(p, m)) return;
 	if (commandGarrisonAt(p)) return;
+	if (commandResourceHintAt(p, m)) return;
 	{
 		// Planes: right-click an enemy = airstrike, the ground = patrol there.
 		bool planes = true;
@@ -1388,10 +1527,47 @@ void MapRenderer::commandMoveAt(Pt p, uint32_t m) {
 	const simd_float2 g = groundAt(p);
 	const int32_t x = int32_t(std::lround(std::clamp(g.x, 0.0f, _mesh.width - 1))),
 	              y = int32_t(std::lround(std::clamp(g.y, 0.0f, _mesh.height - 1)));
+	transportHint(x, y);
 	std::map<int32_t, std::vector<int32_t>> by_owner;
 	for (const auto& [who, o] : _selected) by_owner[who].push_back(o);
 	for (const auto& [who, objs] : by_owner) issueMoveWho_objects_x_y(who, objs, x, y);
 	std::printf("move %zu unit(s) to (%d, %d) at frame %d\n", _selected.size(), x, y, _game->frame);
+}
+
+// Console::execute_at_cursor, the move: the group's first unit, a ground one (type domain 0), sent to an explored
+// point that is open water or another land region than its own: the leader cannot transport (LeaderData::
+// can_transport == 0) -> S_INVALID_ORDER and "You need a Dock and $TECHNAME0" (0x3750, the tech preq[0] of type 686)
+// or "You need a Dock" (0x3764) when it has none; the unit may not board (UnitData::can_transport) -> unit_masks2
+// NO_TRANSPORT: "This unit cannot be transported by sea." (0x3728), else "turn 'Auto Transport' back on" (0x373c).
+// RED feedback; the move is issued all the same.
+void MapRenderer::transportHint(int32_t x, int32_t y) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	if (!_game || me < 0 || _selected.empty() || _selected.front().first != me) return;
+	const sim::Unit* u = _game->unit(me, _selected.front().second);
+	if (!u || !u->alive() || u->ptype->domain != 0) return;
+	const sim::World& w = _game->world;
+	const int32_t wx = x / 0x300, wy = y / 0x300, ux = u->x / 0x300, uy = u->y / 0x300;
+	if (!w.in_w(wx, wy) || !w.in_w(ux, uy) || !sim::was_seen(*_game, x / 384, y / 384, me)) return;
+	if (!w.is_ocean(wx, wy) && w.w(ux, uy).region == w.w(wx, wy).region) return;
+	const ron::StringTables& loc = locStrings();
+	if (sim::leader_can_transport(*_game, me) == 0) {
+		const int32_t tech = _game->type(686).preq[0];
+		if (tech < 0) {
+			orderFeedback(0x3764);
+			return;
+		}
+		std::string text = loc.translated_at_offset(0x3750);
+		const size_t i = text.find("$TECHNAME0");
+		if (i != std::string::npos) text.replace(i, 10, sim::to_utf8(_game->type(tech).display_name));
+		if (_sviewOn) {
+			_sview.play_global("INVALID_ORDER", scriptCallbacks());
+			_sview.set_feedback(text, scriptEnv());
+		}
+		if (_headless) std::printf("frame %d: feedback: %s\n", _game->frame, text.c_str());
+		return;
+	}
+	if (!sim::unit_can_transport(*u)) orderFeedback((u->unit_masks2 & sim::kUnitMask2NoTransport) ? 0x3728 : 0x373c);
 }
 
 // Right-click on a drawn unit or building of another player: ATTACK for each owner's selected units that are at war
@@ -2358,11 +2534,67 @@ void MapRenderer::testPingPath() {
 
 void MapRenderer::testChat(const std::string& text) {
 	if (!_game) return;
+	if (getenv("RON_FLOOD_TEST")) {
+		// Headless check of the flood protection: five lines in a row, as in a LAN game.
+		_floodTest = true;
+		for (int i = 0; i < 5; i++) {
+			_chatText = text + " " + std::to_string(i);
+			std::printf("chat %d\n", i);
+			sendChat(1);
+		}
+		return;
+	}
 	issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_chat(text, 1); });
 	const simd_float2 g = groundAt(toDrawable(Pt(_uiW / 2.0, _uiH / 3.0)));
 	issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_ping(int32_t(g.x), int32_t(g.y)); });
 	openChat(2);
 	_chatText = text;
+}
+
+// Console::chat_flood_protection @7cb920, timeGetTime milliseconds. Outside a multiplayer game (semaphore bit 4):
+// never. While not flooded, chat_count loses one per window ((flooded / 2 + 1) s, at most 5 s) since the last chat;
+// flooded, it clears 5 s after it began. Each call counts one; reaching the limit (4 - flooded / 2, at least 3 below
+// 20 floods, else at least 2) starts a 5 s flood and flooded + 1.
+bool MapRenderer::chatFlooded() {
+	if (!g_lan && !_floodTest) return false;
+	const uint32_t t = uint32_t(int64_t(now_seconds() * 1000.0));
+	if (_floodProtection == 0) {
+		int32_t n = int32_t(_chatCount);
+		if (n > 0) {
+			int32_t dt = int32_t(t - _lastChat);
+			const int32_t win = std::min(5000, int32_t((_flooded >> 1) + 1) * 1000);
+			if (win <= dt) {
+				do {
+					dt -= win;
+					if (n != 0) n--;
+				} while (win <= dt);
+				_chatCount = uint32_t(n);
+			}
+		}
+	} else if (t - _floodProtection > 4999) {
+		_floodProtection = 0;
+		_chatCount = 0;
+	}
+	_lastChat = t;
+	int32_t limit = 4 - int32_t(_flooded >> 1);
+	if (limit < 3 && _flooded < 0x14) limit = 3;
+	else if (limit < 2) limit = 2;
+	if (_floodProtection == 0 && int32_t(++_chatCount) >= limit) {
+		_floodProtection = t ? t : 1;
+		_flooded++;
+	}
+	return _floodProtection != 0;
+}
+
+bool MapRenderer::chatFloodedMessage() {
+	if (!chatFlooded()) return false;
+	const std::string text = locStrings().translated_at_offset(0xb298);
+	if (_sviewOn) {
+		_sview.game_message(text, 0xFFFF0000, scriptEnv());
+		_sview.play_global("INVALID_ORDER", scriptCallbacks());
+	}
+	if (_headless && _game) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
+	return true;
 }
 
 // LeaderOut::issue_chat: 1 all, 2 allies, 3 enemies; 0 "Chat" = the leaders whose chat state is 1 (custom), allies
@@ -2371,6 +2603,7 @@ void MapRenderer::sendChat(int audience) {
 	if (!_game) return;
 	const std::string t = _chatText;
 	_chatText.clear();
+	if (chatFloodedMessage()) return;  // before the empty-text test, as the original
 	int32_t mask = 0;
 	if (audience == 0) {
 		for (int i = 0; i < 8; i++) {
@@ -3822,6 +4055,12 @@ hud::State MapRenderer::makeHudState() {
 	s.frame = _game ? _game->frame : 0;
 	s.paused = _paused;
 	s.speed = _speed;
+	s.cannon = 0, s.cannon_left = -1;
+	if (_game && _game->info.cannon_times > 0 && localPlayer() >= 0) {
+		const int left = _game->leaders[size_t(localPlayer())].cannon_times;
+		s.cannon_left = left;
+		if (g_lan) s.cannon = left == 0 || _game->cannon_time_who >= 0 ? 1 : 2;
+	}
 	s.graphic_tick = int(_timeMs / 66.0);
 	if (const ron::sim::ScriptPresentation* p = pres()) {
 		s.highlight = p->highlight_active;
@@ -4368,6 +4607,41 @@ void MapRenderer::runOption_object_modifiers(int option, int object, uint32_t m)
 			break;
 		}
 		case cmdcard::kOptSpell: {
+			// Options::do_spell @71d7a0: GroupData::get_spellcaster (no member of the selection can cast it: nothing);
+			// To Arms (660) needs MILITIA (66), else nothing; then, but for DISBAND / DEPOPULATE,
+			// get_valid_spellcaster (none can cast it now, SpellTypeData::is_castable 3): RED feedback 0xe7b8 restock
+			// supplies (638), 0xe7a4 paradrop (644), 0xe7cc to arms, else 0xe7e0, S_INVALID_ORDER.
+			{
+				namespace sim = ron::sim;
+				const int32_t sp = object;
+				// A member that may cast: valid, a unit or an active building (any building for DEPOPULATE 0x286), of the
+				// spell's FROM (+0x3c) or FROM2 (+0x1dc) type or the nation's replacement of it.
+				auto caster = [&](int32_t who, int32_t o, bool valid) {
+					const sim::Object* ob = _game->object(who, o);
+					if (!ob || !ob->alive() || !ob->ptype) return false;
+					if (!ob->is_unit && !sim::is_build_active(*ob) && (valid || sp != sim::ptype::kDepopulate)) return false;
+					bool match = false;
+					for (int32_t f : {_game->type(sp).from, _game->type(sp).from2}) {
+						if (f < 0) continue;
+						const int32_t g2 = sim::tribe_can_type(*_game, who, f) ? f : sim::get_graft(*_game, who, f);
+						match |= sim::type_is(*ob->ptype, f, false) || (g2 >= 0 && sim::type_is(*ob->ptype, g2, false));
+					}
+					return match && (!valid || sim::spell_is_castable(*_game, sp, o, who, false) == 3);
+				};
+				bool any = false, ok = false;
+				for (const auto& [who, o] : _selected) {
+					if (who != me) continue;
+					any |= caster(who, o, false);
+					ok |= caster(who, o, true);
+				}
+				if (!any) break;
+				if (sp == 660 && !sim::has_tech(*_game, me, 66)) break;
+				if (sp != sim::ptype::kDisband && sp != sim::ptype::kDepopulate && !ok) {
+					const uint32_t off = sp == 638 ? 0xe7b8 : sp == 644 ? 0xe7a4 : sp == 660 ? 0xe7cc : 0xe7e0;
+					orderFeedback(off);
+					break;
+				}
+			}
 			// SPELL: the selected units cast `object` (Group::action_spell picks the casters).
 			// Options::do_spell: a spell with a target flag (spell_flags & 0xe) enters selecting_spot; the click goes
 			// through picked_spot -> target_spell.
@@ -4868,9 +5142,10 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 		const std::vector<std::array<int32_t, 2>> path = _pingPath;
 		_pingPath.clear();
 		if (_game) {
+			// LeaderOut::issue_ping and issue_spline (which asks twice) skip silently when flooded.
 			if (path.size() < 3) {
-				issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_ping(path.back()[0], path.back()[1]); });
-			} else {
+				if (!chatFlooded()) issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_ping(path.back()[0], path.back()[1]); });
+			} else if (!chatFlooded() && !chatFlooded()) {
 				issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_spline(path); });
 			}
 		}
@@ -5157,13 +5432,18 @@ bool MapRenderer::runGlobalOption_param(int option, int param) {
 			const int ns = option == 91 ? std::max(0, _speed - 1) : std::min(3, _speed + 1);
 			if (ns == _speed) return true;
 			_speed = ns;
-			// TurnControl::speed_set: 3619 "Game Speed: " + game_speeds[speed] (RED, S_GAME_SPEED_CHANGE).
-			std::string sname;
-			if (const ron::sim::CategoryList* cl = _game ? _game->rules->category_list("game_speeds") : nullptr)
-				if (size_t(ns) < cl->items.size()) sname = ron::sim::to_utf8(cl->items[size_t(ns)].name);
-			const std::string line = locStrings().translated_at_offset(0x11abc) + locStrings().lookup_any(sname);
-			const scriptview::Env env = scriptEnv();
-			if (_sviewOn) _sview.game_message(line, 0xFFFF0000, env), _sview.play_global("GAME_SPEED_CHANGE", scriptCallbacks());
+			speedChanged();
+			return true;
+		}
+		case hud::kOptCannonTime: {  // OPTION_CANNON_TIME: CommandManager::issue_cannon_time @941260
+			const int me = localPlayer();
+			if (!g_lan) {
+				// Single player: 0x166c in a RED feedback line (S_INVALID_ORDER).
+				const scriptview::Env env = scriptEnv();
+				if (_sviewOn) _sview.set_feedback(locStrings().translated_at_offset(0x166c), env), _sview.play_global("INVALID_ORDER", scriptCallbacks());
+				return true;
+			}
+			if (me >= 0 && _game->leaders[size_t(me)].cannon_times != 0) issueAs_block(me, [&]() -> bool { return _cm.issue_cannon_time(); });
 			return true;
 		}
 		case 148: if (!zoom_locked) _zoom = std::min(_zoom + 1, 6); return true;  // OPTION_ZOOM_IN
@@ -5633,13 +5913,62 @@ const ron::StringTables& MapRenderer::locStrings() {
 	return *_loc;
 }
 
+// player_profile.notify_flags (OptionsWinGraphics::do_load / do_save): byte / bit -> the notice_* check box.
+static bool notifyOn(int byte, int mask) {
+	static const char* const names[3][8] = {
+	    {"notice_enemy_new_age", "notice_ally_new_age", "notice_i_new_age", "notice_future_tech_researched",
+	     "notice_nukes_researched", "notice_nuke_launched", "notice_city_under_attack", "notice_ally_city_under_attack"},
+	    {"notice_we_capture_city", "notice_we_lose_city", "notice_player_starts_wonder", "notice_player_finishes_wonder",
+	     "notice_victory_timer", "notice_armageddon", "notice_player_leaves", "notice_reinforcements"},
+	    {"notice_capital_under_attack", "notice_capital_moved", "notice_ally_capital_under_attack", "notice_cannon_time_begin",
+	     "notice_cannon_time_end", nullptr, nullptr, nullptr}};
+	for (int b = 0; b < 8; b++)
+		if (mask == (1 << b) && byte >= 0 && byte < 3 && names[byte][b]) return opt::on(names[byte][b]);
+	return false;
+}
+
+// Build::start / Build::activate: "wonder_" + the first word of the type's NAME in lower case + "_notice" (a wonder
+// without such a piece gets no notice: find_tex fails).
+static std::string wonderNotice(const ron::sim::Type& T) {
+	std::string n = ron::sim::to_utf8(T.name);
+	if (const size_t sp = n.find(' '); sp != std::string::npos && sp > 0) n.resize(sp);
+	for (char& c : n) c = char(std::tolower(uint8_t(c)));
+	return "wonder_" + n + "_notice";
+}
+
+// Leader::gain_tech / Build::queue_up: the final technology's notice (MISSILE_SHIELD 579 military, VIRTUAL_REALITY 581
+// commerce, NANOTECHNOLOGY 582 science, GLOBAL_GOVERNMENT 580 civic).
+static const char* finalNotice(int32_t t) {
+	return t == 579 ? "final_military_notice" : t == 581 ? "final_commerce_notice" : t == 582 ? "final_science_notice" : "final_civic_notice";
+}
+
+void MapRenderer::speedChanged() {
+	std::string sname;
+	if (const ron::sim::CategoryList* cl = _game ? _game->rules->category_list("game_speeds") : nullptr)
+		if (size_t(_speed) < cl->items.size()) sname = ron::sim::to_utf8(cl->items[size_t(_speed)].name);
+	const std::string line = locStrings().translated_at_offset(0x11abc) + locStrings().lookup_any(sname);
+	const scriptview::Env env = scriptEnv();
+	if (_sviewOn) _sview.game_message(line, 0xFFFF0000, env), _sview.play_global("GAME_SPEED_CHANGE", scriptCallbacks());
+	if (_headless) std::printf("frame %d: message: %s\n", _game ? _game->frame : 0, line.c_str());
+}
+
+// IFaceMainBase::do_notice for the line just built (AnimNotice, script_view.cpp).
+void MapRenderer::showNotice(const std::string& text, const scriptview::Env& env) {
+	// do_notice does nothing when IFACEMAINBASE has no such piece (find_tex fails: wonder_hanging_notice, ...).
+	if (!_notice.empty() && !(env.hud && !env.hud->base_piece(_notice).valid())) {
+		if (_sviewOn) _sview.notice(_notice, text);
+		if (_headless) std::printf("frame %d: notice [%s] %s\n", _game ? _game->frame : 0, _notice.c_str(), text.c_str());
+	}
+	_notice.clear();
+}
+
 // Leader::gain_tech @006dcb60 messages for a notified tech (GameEvent kind 8), as the console leader sees them:
 // - own tech, not a government: 2295 "$TECHNOLOGY0 research complete." in the leader's neon colour;
 // - another leader's age (or final tech): 2298 "$BOZOTHECLOWN0 has researched $TECHNAME1" in RED;
 // - government: own 2299 "Government changed to $DEMOCRACY0." (neon), another's 2300 "$LENIN0 has changed government
 //   to $SOCIALISM1." (RED).
 // TODO(ui): the leader name is get_name (say_full_name with a treaty, "Computer" for hidden teams not modelled), the
-// sounds (S_RESEARCH_COMPLETE, S_AGE_ADVANCE_*, S_GOVERNMENT_CHANGE_*, nukes) and do_notice are not played.
+// sounds (S_RESEARCH_COMPLETE, S_AGE_ADVANCE_*, S_GOVERNMENT_CHANGE_*) are approximated; do_notice is set below.
 std::string MapRenderer::techMessage(const ron::sim::GameEvent& ev, uint32_t& color, const scriptview::Env& env) {
 	namespace sim = ron::sim;
 	const int me = localPlayer(), t = ev.value;
@@ -5655,6 +5984,16 @@ std::string MapRenderer::techMessage(const ron::sim::GameEvent& ev, uint32_t& co
 	const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
 	static constexpr uint32_t kRed = 0xFFFF0000;
 	_msgX = ev.x, _msgY = ev.y;
+	// do_notice (notify_flags): a final tech (byte 0 bit 8), a government (reinforcement_notice) or an age
+	// ("age_notice" + (t - BASE_ITEMTYPES 543)) by relation (0 enemy, 1 ally, 2 self).
+	const int rel = ev.who == me ? 2 : me >= 0 && sim::is_ally(*_game, me, ev.who) ? 1 : 0;
+	if (sim::is_final_type(t)) {
+		if (notifyOn(0, 8)) _notice = finalNotice(t);
+	} else if (gov) {
+		if (notifyOn(0, 1 << rel)) _notice = "reinforcement_notice";
+	} else if (t >= 544 && t <= 550) {
+		if (notifyOn(0, 1 << rel)) _notice = "age_notice" + std::to_string(t - 543);
+	}
 	if (ev.who == me) {
 		color = _sview.leader_neon(env, me);
 		// S_RESEARCH_COMPLETE (TODO(spec): the type slots 0x34 / 0xc that pick other keys), S_AGE_ADVANCE_PLAYER,
@@ -5679,7 +6018,7 @@ std::string MapRenderer::techMessage(const ron::sim::GameEvent& ev, uint32_t& co
 //   +$NUMBER0 All" (neon, -7).
 // Defeat: add_simple_message(2306 "$PLAYERNAME0 defeated.", -2 duration, ping -5 = blinking) for every leader.
 // TODO(ui): the located event (minimap ping, ANNOUNCE_CIRCLE, text bubbles "City Captured!" / "Captured!"), the
-// third-party "Captured!" / "City Lost!" events for allies, do_notice and the sounds are not done.
+// third-party "Captured!" / "City Lost!" events for allies and the sounds are not done (do_notice is).
 std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink,
                                       const scriptview::Env& env) {
 	namespace sim = ron::sim;
@@ -5696,13 +6035,15 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
 		color = 0xFFB4B4B4;  // LIGHT_GREY, add_message's default
 		ticks = 3 * std_ticks / 2, blink = true;
+		// do_notice unless the game is over (o = semaphore byte0 & 0x40 at the defeat), byte 1 bit 0x40.
+		if (ev.o == 0 && notifyOn(1, 0x40)) _notice = "defeat_notice";
 		return subst(loc.translated_at_offset(0xb428), "$PLAYERNAME0", who);
 	}
 	if (ev.kind == 9) {
 		// Object::do_damage warnings (2684..2691, WHITE, standard duration): own city / capital / raid lines for the
 		// victim; allied lines (2685, 2687) when the victim is another leader allied with the console; the unit lines
 		// (2689 raided, 2690 scout, 2691 attacked) only when the attacker is not allied with the victim.
-		// TODO(ui): the ping (-10) / ANNOUNCE_CIRCLE, do_notice and the S_* sounds.
+		// TODO(ui): the ping (-10) / ANNOUNCE_CIRCLE and the S_* sounds.
 		const int m = ev.value;
 		const bool ally_line = m == 2685 || m == 2687, unit_line = m >= 2689;
 		if (ally_line ? (ev.who == me || !sim::is_ally(*_game, ev.who, me)) : ev.who != me) return {};
@@ -5721,6 +6062,14 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		}
 		color = 0xFFFFFFFF;
 		_msgX = ev.x, _msgY = ev.y;
+		// do_notice (o = the sim's 400-frame throttle): city / raid byte 0 bit 0x40, allied city 0x80 (city notice);
+		// capital byte 2 bit 1, allied capital bit 4 (capital notice).
+		if (ev.o == 1) {
+			if ((m == 2686 || m == 2688) && notifyOn(0, 0x40)) _notice = "city_under_attack_notice";
+			if (m == 2687 && notifyOn(0, 0x80)) _notice = "city_under_attack_notice";
+			if (m == 2684 && notifyOn(2, 1)) _notice = "capital_under_attack_notice";
+			if (m == 2685 && notifyOn(2, 4)) _notice = "capital_under_attack_notice";
+		}
 		switch (m) {
 		case 2684: _msgSound = "YOUR_CAPITAL_ATTACKED"; break;
 		case 2685: case 2687: _msgSound = "ALLY_UNDER_ATTACK"; break;
@@ -5779,7 +6128,10 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 	}
 	_msgSound = ev.who == me ? "YOU_CAPTURED_CITY" : "YOUR_CITY_CAPTURED";
 	if (ev.who == me) {
-		if (n == 0) return subst(loc.translated_at_offset(0x157c), "$CITYNAME0", city);
+		if (n == 0) {
+			if (notifyOn(1, 2)) _notice = "city_captured_notice";  // (byte 1 bit 2 for both lines, as the original)
+			return subst(loc.translated_at_offset(0x157c), "$CITYNAME0", city);
+		}
 		ticks = 4 * std_ticks;  // (1 - (-7)) / 2
 		if (n == 1)
 			return subst(subst(subst(loc.translated_at_offset(0x1568), "$CITYNAME0", city), "$NUMBER0", std::to_string(amount)),
@@ -5788,6 +6140,7 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 	}
 	if (n == 0) {
 		color = 0xFFFFFFFF;
+		if (notifyOn(1, 2)) _notice = "city_lost_notice";
 		return subst(loc.translated_at_offset(0x15a4), "$CITYNAME0", city);
 	}
 	ticks = 4 * std_ticks;
@@ -5818,7 +6171,7 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 // - 24 Build::do_queue (add_feedback, RED): 129 / 130 population limit (S_POP_LIMIT), 132 caravan limit;
 // - 25 Build::do_queue: 135 "$CAPTAINKIRK0 is developing NUCLEAR WEAPONS!" for the others (RED, S_ALLY / ENEMY_NUKE_RESEARCH).
 // TODO(ui): the text bubbles ("Assimilated!", "Caravan: n Wealth", the goody amount, "Population limit!" every 220
-// frames), say_full_name (titles), do_notice, the unit's own S_CREATED sound, the airbase limit bubble.
+// frames), say_full_name (titles), the unit's own S_CREATED sound, the airbase limit bubble.
 std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, const scriptview::Env& env) {
 	namespace sim = ron::sim;
 	const int me = localPlayer();
@@ -5914,6 +6267,7 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 				return ev.value ? loc.translated_at_offset(0x8e8) : std::string();
 			}
 			_msgSound = ev.value ? "NUKE_DETECTED" : "MISSILE_DETECTED";
+			if (ev.value && notifyOn(0, 0x20)) _notice = "launch_notice";
 			return loc.translated_at_offset(ev.value ? 0x8d4 : 0x8fc);
 		case 5: case 6: {
 			if (_game->info.elimination != 1 || me < 0) return {};
@@ -5939,15 +6293,18 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 				case 2:
 					color = 0xFFFF0000;
 					if (own) {
+						if (notifyOn(2, 2)) _notice = "capital_moved";
 						_msgSound = "YOUR_CAPITAL_MOVE";
 						return subst(loc.translated_at_offset(ev.o ? 0x7d0 : 0x7e4), "$CITYNAME0", city_name(ev.who, ev.city));
 					}
+					if (notifyOn(2, 1)) _notice = "capital_notice";  // (byte 2 bit 1, as the original)
 					_msgSound = "OTHER_CAPITAL_MOVE";
 					return subst(subst(loc.translated_at_offset(ev.o ? 0x7f8 : 0x80c), "$LEADERNAME0", name(ev.who)), "$CITYNAME1",
 					             city_name(ev.who, ev.city));
 				case 3: case 4: {
 					const bool fin = ev.value == 3;
 					_msgSound = fin ? "WONDER_FINISHED" : "WONDER_CAPTURED";
+					if (fin && ev.o >= 0 && ev.o < sim::kNumTypes && notifyOn(1, 8)) _notice = wonderNotice(_game->type(ev.o));
 					if (own) {
 						color = 0xFFFFFFFF;
 						return subst(loc.translated_at_offset(fin ? 0x85c : 0x848), "$WONDERNAME0", good(ev.o));
@@ -5982,6 +6339,7 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 			if (ev.who == me || me < 0) return {};
 			color = 0xFFFF0000;
 			_msgSound = sim::is_ally(*_game, ev.who, me) ? "ALLY_NUKE_RESEARCH" : "ENEMY_NUKE_RESEARCH";
+			if (notifyOn(0, 0x10)) _notice = "nuke_research_notice";
 			return subst(loc.translated_at_offset(0xa8c), "$CAPTAINKIRK0", name(ev.who));
 		default: return {};
 	}
@@ -6037,6 +6395,7 @@ static uint32_t blockedReason(int32_t r) {
 void MapRenderer::gameMessage(const ron::sim::GameEvent& ev, const scriptview::Env& env, const scriptview::Callbacks& cb) {
 	namespace sim = ron::sim;
 	const int me = localPlayer();
+	_notice.clear();
 	if (me < 0 || !_game) return;
 	const ron::StringTables& loc = locStrings();
 	auto L = [&](uint32_t off) { return loc.translated_at_offset(off); };
@@ -6092,11 +6451,13 @@ void MapRenderer::gameMessage(const ron::sim::GameEvent& ev, const scriptview::E
 			case 0x780:  // Build::start of a wonder, for every player
 				who_color = p1;
 				text = subst(subst(L(0x780), "$KINGTUT0", name(p1)), "$WONDERNAME1", tname(p2));
+				if (p2 >= 0 && p2 < sim::kNumTypes && notifyOn(1, 4)) _notice = wonderNotice(_game->type(p2));
 				break;
 			case 0x910:  // a final technology researched by another player
 				if (p1 == me) return;
 				who_color = p1;
 				text = subst(subst(L(0x910), "$GOVERNORVENTURA0", name(p1)), "$INFORMATIONAGE1", tname(p2));
+				if (notifyOn(0, 8)) _notice = finalNotice(p2);
 				break;
 			case 0x8340: text = subst(L(0x8340), "$TECHNOLOGY0", tname(p1)); break;
 			case 0x832c: text = L(0x832c) + L(blockedReason(p1)); break;
@@ -6149,11 +6510,19 @@ void MapRenderer::gameMessage(const ron::sim::GameEvent& ev, const scriptview::E
 			}
 			case 0xf104: case 0xf0f0:  // Player::resign / drop: the others read the line, the player hears S_YOU_RESIGN
 				if (p1 == me) {
-					if (_sviewOn) _sview.play_global("YOU_RESIGN", cb);
-					if (_headless) std::printf("frame %d: sound YOU_RESIGN\n", _game->frame);
+					const char* own = ev.value == 0xf0f0 ? "YOU_QUIT" : "YOU_RESIGN";
+					if (_sviewOn) _sview.play_global(own, cb);
+					if (_headless) std::printf("frame %d: sound %s\n", _game->frame, own);
 					return;
 				}
 				text = subst(L(uint32_t(ev.value)), "$PLAYERNAME0", name(p1));
+				if (ev.value == 0xf0f0) {
+					// Player::drop: drop_notice (notify byte 1 bit 0x40, not in a finished game), S_ALLY_RESIGNED for
+					// the team / a mutual ally, else S_ENEMY_RESIGNED.
+					if (!_game->game_over && notifyOn(1, 0x40)) _notice = "drop_notice";
+					sound = sim::is_team(*_game, p1, me) || (sim::is_ally(*_game, me, p1) && sim::is_ally(*_game, p1, me))
+					            ? "ALLY_RESIGNED" : "ENEMY_RESIGNED";
+				}
 				break;
 			case 0x698c: case 0x69a0: case 0x69b4:
 				text = L(uint32_t(ev.value));
@@ -6183,6 +6552,7 @@ void MapRenderer::gameMessage(const ron::sim::GameEvent& ev, const scriptview::E
 		if (_sviewOn) _sview.game_message(text, color, env, ticks, false);
 		if (_headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 	}
+	showNotice(text, env);
 	messageExtras(color, env, cb);
 	if (!_pendingLine.empty()) {
 		if (_sviewOn) _sview.game_message(_pendingLine, _pendingColor, env, ticks, false);
@@ -6308,10 +6678,32 @@ void MapRenderer::consumeScript() {
 		if (ev.kind == 8) {
 			uint32_t color = 0;
 			_msgSound.clear(), _msgX = _msgY = -1;
+			_notice.clear();
 			const std::string text = techMessage(ev, color, env);
 			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env);
 			if (!text.empty()) messageExtras(color, env, cb);
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
+			if (!text.empty()) showNotice(text, env);
+			_notice.clear();
+			if (ev.value == 315 && me >= 0) {
+				// Leader::gain_tech, t == NUCLEARMISSILE: 0xb360 (own) / 0xb374 "$...0" (another leader) in RED,
+				// S_NUKES_DISCOVERED / S_ALLY / ENEMY_NUKES_DISCOVERED, nuke_research_notice (byte 0 bit 0x10).
+				const ron::StringTables& loc = locStrings();
+				std::string line = loc.translated_at_offset(ev.who == me ? 0xb360 : 0xb374);
+				if (ev.who != me) {
+					const size_t i = line.find('$');
+					size_t j = i == std::string::npos ? i : i + 1;
+					while (j != std::string::npos && j < line.size() && (std::isupper(uint8_t(line[j])) || std::isdigit(uint8_t(line[j])))) j++;
+					if (i != std::string::npos)
+						line.replace(i, j - i, ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string());
+				}
+				_msgSound = ev.who == me ? "NUKES_DISCOVERED" : ron::sim::is_ally(*_game, me, ev.who) ? "ALLY_NUKES_DISCOVERED" : "ENEMY_NUKES_DISCOVERED";
+				_msgX = _msgY = -1;
+				if (_sviewOn) _sview.game_message(line, 0xFFFF0000, env);
+				messageExtras(0xFFFF0000, env, cb);
+				if (_headless) std::printf("frame %d: message: %s\n", _game->frame, line.c_str());
+				if (notifyOn(0, 0x10)) _notice = "nuke_research_notice", showNotice(line, env);
+			}
 			continue;
 		}
 		if (ev.kind == 42) {  // SPLINE: the ping path, for the pinger and allies (PingSplineGenerator::add_arrow)
@@ -6370,6 +6762,38 @@ void MapRenderer::consumeScript() {
 			if (_headless) std::printf("frame %d: sound %s\n", _game->frame, snd);
 			continue;
 		}
+		if (ev.kind == 43 || ev.kind == 44) {
+			// TurnControl::start_cannon_time @956500 (43) / check_cannon_time @9579e0 + end_cannon_time @956470 (44).
+			const ron::StringTables& loc = locStrings();
+			std::string line;
+			if (ev.kind == 43) {
+				const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
+				line = ev.who == me ? loc.translated_at_offset(0x11a94) : loc.translated_at_offset(0x11aa8);
+				if (ev.who != me) {
+					const size_t i = line.find('$');
+					size_t j = i == std::string::npos ? i : i + 1;
+					while (j != std::string::npos && j < line.size() && (std::isupper(uint8_t(line[j])) || std::isdigit(uint8_t(line[j])))) j++;
+					if (i != std::string::npos) line.replace(i, j - i, who);
+				}
+			} else {
+				line = loc.translated_at_offset(0x11a58);
+			}
+			if (_sviewOn) _sview.game_message(line, 0xFFFF0000, env);
+			if (_headless) std::printf("frame %d: message: %s\n", _game->frame, line.c_str());
+			if (ev.kind == 43) {
+				if (ev.who != me && notifyOn(2, 8)) _notice = "cannon_time_notice", showNotice(line, env);
+				if (_sviewOn) _sview.play_global("CANNON_TIME_ACTIVATED", cb);
+				_cannonSavedSpeed = _speed;
+				if (_speed != 0) _speed = 0, speedChanged();
+			} else {
+				const int saved = _cannonSavedSpeed;
+				_cannonSavedSpeed = 0;
+				if (_speed != saved) _speed = saved, speedChanged();
+				if (_sviewOn) _sview.play_global("CANNON_TIME_DEACTIVATED", cb);
+				if (notifyOn(2, 0x10)) _notice = "cannon_time_notice", showNotice(line, env);
+			}
+			continue;
+		}
 		if (ev.kind == 21) {  // a nuke went off (NukeOut)
 			_nukeImpacts.push_back({ev.frame, float(ev.x), float(ev.y), float(ev.value)});
 			continue;
@@ -6379,11 +6803,13 @@ void MapRenderer::consumeScript() {
 			uint32_t color = 0;
 			int ticks = 0;
 			bool blink = false;
-			_msgSound.clear(), _msgX = _msgY = -1;
+			_msgSound.clear(), _msgX = _msgY = -1, _notice.clear();
 			const std::string text = eventMessage(ev, color, ticks, blink, env);
 			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env, ticks, blink);
 			if (!text.empty() || (ev.kind == 20 && !_msgSound.empty())) messageExtras(color, env, cb);
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
+			if (!text.empty()) showNotice(text, env);
+			_notice.clear();
 			if (!_pendingLine.empty()) {
 				if (_sviewOn) _sview.game_message(_pendingLine, _pendingColor, env, ticks, false);
 				if (_headless) std::printf("frame %d: message: %s\n", _game->frame, _pendingLine.c_str());

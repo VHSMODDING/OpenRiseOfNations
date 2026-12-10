@@ -143,7 +143,7 @@ void View::consume(const ScriptPresentation& p, const Env& env, const Callbacks&
 			add_message(e.text, kWhite, 450, env, prefix, text_color(env, e.who));
 			break;
 		}
-		case ScriptEvent::kNotice: notices_.push_back({e.text2, e.text, env.ms}); break;
+		case ScriptEvent::kNotice: notice(e.text2, e.text); break;
 		case ScriptEvent::kBubble:  // add_bubble_message: a bubble plus a message in the console's neon colour
 			bubbles_.push_back({e.text, float(e.x), float(e.y), env.tick, e.who});
 			add_message(e.text, neon(env, e.who), kStdTicks, env);
@@ -321,12 +321,12 @@ void View::game_message(const std::string& text, uint32_t color, const Env& env,
 	if (blink && !messages_.empty()) messages_.back().blink = true;  // ping -5
 }
 
-void View::game_over(bool won, const std::string& message, const Env& env, const Callbacks& cb) {
+void View::game_over(bool won, const std::string& message, const Env& /*env*/, const Callbacks& cb) {
 	if (over_) return;
 	over_ = true;
 	won_ = won;
 	over_text_ = message;
-	notices_.push_back({won ? "victory_notice" : "defeat_notice", won ? "Victory!" : "Defeat!", env.ms});
+	notice(won ? "victory_notice" : "defeat_notice", won ? "Victory!" : "Defeat!");
 	if (cb.play_effect) {
 		const std::string f = sound_file(won ? "YOU_WIN" : "YOU_LOSE");
 		if (!f.empty()) cb.play_effect(f);
@@ -577,15 +577,17 @@ void View::draw_bubbles(UiRenderer& ui, const ScriptPresentation* p, const Env& 
 
 // AnimNotice (ui-spec 6.1): the TEX_ALERTS icon starts centred at native size and, after message_length * 400 + 500 ms,
 // moves in 500 ms to half size at (w, h); 22 px bold white text with a black shadow 5 px under the icon while waiting;
-// a scroll plate behind.
+// a scroll plate behind. AnimNotice::process_all drops the finished notices at the head of the list and processes
+// only the first live one: notices play one after the other, each timed from its first frame (state 1 -> 2).
 void View::draw_notices(UiRenderer& ui, const Env& env) {
 	const double delay = kMessageLength * 400 + 500;
 	const int f = ui.font(22, ron::kFontBold);  // "22 px bold" (AnimNotice::init)
-	for (size_t i = 0; i < notices_.size();) {
-		const Notice& n = notices_[i];
+	while (!notices_.empty()) {
+		Notice& n = notices_.front();
+		if (n.start_ms < 0) n.start_ms = env.ms;
 		const double fr = std::clamp((env.ms - n.start_ms - delay) / 500.0, 0.0, 1.0);
 		if (fr >= 1.0) {
-			notices_.erase(notices_.begin() + long(i));
+			notices_.erase(notices_.begin());
 			continue;
 		}
 		const IfacePiece icon = env.hud ? env.hud->base_piece(n.image) : IfacePiece{};
@@ -608,7 +610,7 @@ void View::draw_notices(UiRenderer& ui, const Env& env) {
 		if (icon.valid()) ui.add(icon, x, y, float(iw) * sc, float(ih) * sc, kWhite, UiType::Alpha);
 		if (fr == 0 && m && !n.text.empty()) ui.text(f, n.text, float(env.ui_w / 2 - tw / 2), y + float(ih) + 5, kWhite, kBlack);
 		ui.next_layer();
-		i++;
+		break;
 	}
 }
 

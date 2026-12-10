@@ -113,6 +113,7 @@ bool FrontEnd::init(const std::string& dir, std::string* error) {
 		_files = std::make_unique<ron::GameFiles>(dir);
 		_iface = std::make_unique<ron::IfaceLayout>(_files->read_text("Data/interface.xml"));
 		_top = std::make_unique<ron::IfaceLayout>(_files->read_text("Data/topmenu.xml"));
+		_setupXml = std::make_unique<ron::IfaceLayout>(_files->read_text("Data/setupwin.xml"));
 	} catch (const std::exception& e) {
 		if (error) *error = std::string("Could not read the game's menu data: ") + e.what();
 		return false;
@@ -128,6 +129,7 @@ bool FrontEnd::init(const std::string& dir, std::string* error) {
 		if (!sort_of.count(id)) sort_of[id] = ron::iface_int(ron::iface_attr(e, "sort"));
 	});
 	for (const auto& [id, file] : _top->texloads()) _ui.add_texload(id, file);
+	for (const auto& [id, file] : _setupXml->texloads()) _ui.add_texload(id, file);
 
 	const ron::XmlElement* bg = _top->find("BACKGROUND");
 	const ron::XmlElement* sel = _top->find("topmenuselection");
@@ -1158,18 +1160,46 @@ void FrontEnd::drawCredits() {
 	}
 }
 
-void FrontEnd::openSetup(const std::string& title, const std::vector<std::string>& headers, std::vector<SetupRow> rows,
+void FrontEnd::openSetup(bool multi, const std::vector<std::string>& headers, std::vector<SetupRow> rows,
                          std::function<void(bool)> done) {
 	_setupReturn = _screen == kMain || _screen == kSetupScreen ? 2 : int(_screen);
 	const std::string page = _pageTag;
 	showScreen("main");
 	if (_setupToPage) loadPage(page, "solo");
 	_screen = Screen(kSetupScreen);
-	_setupTitle = title;
+	_setupMulti = multi;
 	_setupHeaders = headers;
 	_setupRows = std::move(rows);
 	for (SetupRow& r : _setupRows) r.sel.resize(r.cells.size(), 0);
+	_setupInitial = _setupRows;
+	_setupDrop = {-1, -1};
+	// Test hook (snapshots): RON_SETUP_DROP="row,cell" opens that combo's list.
+	if (const char* d = std::getenv("RON_SETUP_DROP")) {
+		int r = -1, c = -1;
+		if (std::sscanf(d, "%d,%d", &r, &c) == 2 && r >= 0 && size_t(r) < _setupRows.size() && c >= 0 &&
+		    size_t(c) < _setupRows[size_t(r)].cells.size())
+			_setupDrop = {r, c};
+	}
 	_setupDone = std::move(done);
+}
+
+std::string FrontEnd::locString(uint32_t offset, const std::string& fallback) const {
+	const std::string s = _str ? _str->translated_at_offset(offset) : std::string();
+	return s.empty() ? fallback : s;
+}
+
+// A cell's next / previous choice (right click, the arrow keys of the original's combo), skipping hidden entries.
+void FrontEnd::stepSetupCell(int row, int cell, int d) {
+	SetupRow& r = _setupRows[size_t(row)];
+	const int n = int(r.cells[size_t(cell)].size());
+	if (n == 0 || !r.cell_on(size_t(cell))) return;
+	int s = r.sel[size_t(cell)];
+	for (int k = 0; k < n; k++) {
+		s = (s + d + n) % n;
+		if (cell != 0 || r.item_hidden.empty() || !r.item_hidden[size_t(s)]) break;
+	}
+	r.sel[size_t(cell)] = s;
+	setup_screen::changed(_setupRows, size_t(row));
 }
 
 void FrontEnd::mouseDownRight(Pt p) {
@@ -1179,109 +1209,271 @@ void FrontEnd::mouseDownRight(Pt p) {
 		return;
 	}
 	if (_screen != kSetupScreen || _popup.open) return;
+	_setupDrop = {-1, -1};
 	const int h = hit(canvas(p));
-	if (h < kSetupCell) return;
-	SetupRow& r = _setupRows[size_t((h - kSetupCell) / 8)];
-	const size_t k = size_t((h - kSetupCell) % 8);
-	if (!r.cells[k].empty()) r.sel[k] = (r.sel[k] + int(r.cells[k].size()) - 1) % int(r.cells[k].size());
+	if (h < kSetupCell || h >= kSetupCell + 1000) return;
+	stepSetupCell((h - kSetupCell) / 8, (h - kSetupCell) % 8, -1);
 	click();
 }
 
-// The setup screen (the original's game setup look): the players table in a black panel at the top left (player,
-// nation, colour, difficulty, team), the options panel down the right, Start / Back at the bottom left.
+// ---------------------------------------------------------------- the game setup screen (setupwin.xml, SetupWin)
+// SETUPWIN at the 1024 x 768 canvas: the players window (PLAYERSWINSOLO, or PLAYERSWINMP in a LAN game) on the left,
+// RULESWIN on the right with CUSTOMWIN inside it. Every element's rect comes from the file (iface_layout_resized =
+// GraphicWinXML::resize_elements); the rules combos that show are stacked from first_major_rule (RULESWIN) and
+// first_minor_rule (CUSTOMWIN), one row step (second_* - first_*) apart, as SetupWin::update_interface moves them.
 namespace {
-const IfaceRect kSetupPlayers{24, 548, 64, 400}, kSetupOptions{560, 1000, 64, 700};
-const int kPlayerCols[5][2] = {{50, 190}, {196, 330}, {336, 392}, {398, 478}, {484, 522}};  // x0, x1 (canvas)
 const uint32_t kSwatch[9] = {0xFFFF0000, 0xFF2252FF, 0xFFFF00FF, 0xFF00D000, 0xFFFFFF00, 0xFF00FFFF, 0xFFFFFFFF, 0xFFFF6900, 0xFF808080};
+constexpr int kSetupDropItem = 6000, kSetupReset = 5998;
+
+const IfaceRect* laidRect(const std::vector<ron::IfaceLaidOut>& v, const char* tag, const std::string& name) {
+	for (const ron::IfaceLaidOut& l : v)
+		if (ron::iface_tag_is(*l.el, tag) && ron::iface_attr(*l.el, "name") == name) return &l.rect;
+	return nullptr;
+}
+// The combos' stacking order: SetupWin::update_interface swaps 0x36 (Game Rules) and 0x3f (Cannon Time).
+int stackKey(int n) { return n == 6 ? 15 : n == 15 ? 6 : n; }
 }  // namespace
 
-IfaceRect FrontEnd::setupCellRect(int row, int cell) {
-	int players = 0;
-	for (const SetupRow& r : _setupRows) players += r.cells.size() > 1;
-	if (_setupRows[size_t(row)].cells.size() > 1) {
-		const int top = kSetupPlayers.t + 62 + row * 30;
-		return {kPlayerCols[cell][0], kPlayerCols[cell][1], top, top + 22};
+void FrontEnd::layoutSetup() {
+	SetupGeo& G = _setupGeo;
+	G = SetupGeo{};
+	G.cells.assign(_setupRows.size(), {});
+	if (!_setupXml) return;
+	const ron::XmlElement* sw = _setupXml->find("SETUPWIN");
+	G.pw = _setupXml->find(_setupMulti ? "PLAYERSWINMP" : "PLAYERSWINSOLO");
+	G.rw = _setupXml->find("RULESWIN");
+	const ron::XmlElement* cw = _setupXml->find("CUSTOMWIN");
+	if (!sw || !G.pw || !G.rw || !cw) return;
+	G.players = ron::resolve_iface_rect(*G.pw, kW, kH);
+	G.rules = ron::resolve_iface_rect(*G.rw, kW, kH);
+	G.custom = ron::resolve_iface_rect(*cw, G.rules.w(), G.rules.h()).offset(G.rules.l, G.rules.t);  // a child of RULESWIN
+	G.pk = ron::iface_layout_resized(*G.pw, G.players.w(), G.players.h());
+	G.rk = ron::iface_layout_resized(*G.rw, G.rules.w(), G.rules.h());
+	const std::vector<ron::IfaceLaidOut> ck = ron::iface_layout_resized(*cw, G.custom.w(), G.custom.h());
+	const std::vector<ron::IfaceLaidOut> sk = ron::iface_layout_resized(*sw, kW, kH);
+	auto P = [&](const IfaceRect& r) { return r.offset(G.players.l, G.players.t); };
+	if (const IfaceRect* r = laidRect(sk, "IFACERECT", "ip_address")) G.ip = *r;
+	if (const IfaceRect* r = laidRect(G.pk, "BUTTON", "start")) G.start = P(*r);
+	if (const IfaceRect* r = laidRect(G.pk, "BUTTON", "cancel")) G.cancel = P(*r);
+	if (const IfaceRect* r = laidRect(G.rk, "BUTTON", _setupMulti ? "reset" : "reset_solo")) G.reset = r->offset(G.rules.l, G.rules.t);
+	const char* heads[5] = {"title_name", "title_nation", "title_who", "title_diff", "title_team"};
+	for (int k = 0; k < 5; k++)
+		if (const IfaceRect* r = laidRect(G.pk, "IFACERECT", heads[k])) G.heads[k] = P(*r);
+	// Player rows: the window's player<i> / nation<i> / who<i> / diff<i> / team<i> combos; PLAYERSWINMP leaves its row
+	// groups empty, so its cells are the column rects one row group (40 + 25 i) down.
+	const char* combos[5] = {"player", "nation", "who", "diff", "team"};
+	const char* cols[5] = {"player", "nation", "who", "handicap", "team"};
+	int pi = 0;
+	for (size_t row = 0; row < _setupRows.size(); row++) {
+		const SetupRow& sr = _setupRows[row];
+		if (sr.rule >= 0) continue;
+		const int i = pi++;
+		if (!sr.visible) continue;
+		for (int k = 0; k < 5 && k < int(sr.cells.size()); k++) {
+			IfaceRect rc{};
+			if (const IfaceRect* r = laidRect(G.pk, "COMBOBOX", combos[k] + std::to_string(i))) rc = *r;
+			else if (const IfaceRect* t = laidRect(G.pk, "IFACERECT", cols[k])) rc = t->offset(0, 40 + 25 * i);
+			G.cells[row].push_back(P(rc));
+		}
 	}
-	const int k = row - players, top = kSetupOptions.t + 46 + k * 29;
-	return {kSetupOptions.l + 200, kSetupOptions.r - 18, top, top + 22};
+	// Rules combos.
+	IfaceRect m0{}, m1{}, c0{}, c1{};
+	if (const IfaceRect* r = laidRect(G.rk, "IFACERECT", "first_major_rule")) m0 = r->offset(G.rules.l, G.rules.t);
+	if (const IfaceRect* r = laidRect(G.rk, "IFACERECT", "second_major_rule")) m1 = r->offset(G.rules.l, G.rules.t);
+	if (const IfaceRect* r = laidRect(ck, "IFACERECT", "first_minor_rule")) c0 = r->offset(G.custom.l, G.custom.t);
+	if (const IfaceRect* r = laidRect(ck, "IFACERECT", "second_minor_rule")) c1 = r->offset(G.custom.l, G.custom.t);
+	std::vector<size_t> order;
+	for (size_t row = 0; row < _setupRows.size(); row++)
+		if (_setupRows[row].rule >= 0 && _setupRows[row].visible) order.push_back(row);
+	std::stable_sort(order.begin(), order.end(),
+	                 [&](size_t a, size_t b) { return stackKey(_setupRows[a].rule) < stackKey(_setupRows[b].rule); });
+	int nm = 0, nc = 0;
+	for (size_t row : order) {
+		const int n = _setupRows[row].rule;
+		if (n == 3) {
+			if (const IfaceRect* r = laidRect(G.pk, "COMBOBOX", "rules3")) G.cells[row] = {P(*r)};
+		} else if (setup_screen::in_rules_win(n)) {
+			G.cells[row] = {m0.offset(0, nm++ * (m1.t - m0.t))};
+		} else if (setup_screen::in_custom_win(n)) {
+			G.cells[row] = {c0.offset(0, nc++ * (c1.t - c0.t))};
+		}
+	}
 }
 
 void FrontEnd::drawSetup(const Layout& L) {
-	const int f14 = _ui.font(14, -1), f12 = _ui.font(12, -1), fb = _ui.font(16, 1), fo = _ui.font(12, 1);
+	(void)L;
+	layoutSetup();
+	const SetupGeo& G = _setupGeo;
+	if (!G.pw) return;
+	const ron::XmlElement& sw = *_setupXml->find("SETUPWIN");
+	const int f12 = _ui.font(12, -1), fo = _ui.font(12, 1);
 	const ron::FontMetrics* om = _ui.font_metrics(fo);
 	const int oh = om ? om->font_height : 14;
-	auto panel = [&](const IfaceRect& r) {
-		_ui.next_window();
-		_ui.fill(float(r.l + _ox), float(r.t + _oy), float(r.w()), float(r.h()), argb(235, 0, 0, 0), UiType::ColorBlend);
-		_ui.next_layer();
-		_ui.border(_border, r.offset(_ox, _oy));
-		_ui.next_layer();
-	};
-	// A combo box as the original draws it: white field, black text, the blue arrow button.
-	auto combo = [&](const IfaceRect& rc, const std::string& text, bool hot, int swatch) {
-		const IfaceRect D = rc.offset(_ox, _oy);
-		if (_combo[0].valid()) {
-			_ui.expander(_combo[0], _combo[1], _combo[2], {D.l, D.r - _combo[3].width + 2, D.t, D.b});
-			_ui.add(_combo[3], float(D.r - _combo[3].width), float(D.t), 0, float(D.h()));
-		} else {
-			_ui.fill(float(D.l), float(D.t), float(D.w()), float(D.h()), rgb(240, 240, 240), UiType::ColorBlend);
+	auto U = [&](const IfaceRect& r) { return r.offset(_ox, _oy); };
+	auto fillRect = [&](const IfaceRect& r, uint32_t c) { _ui.fill(float(r.l), float(r.t), float(r.w()), float(r.h()), c, UiType::ColorBlend); };
+	// GraphicWinXML::draw_basics(section): the <section>_back (or back) IFACECOLOR into its rect, IFACEBORDER main
+	// around the window, IFACEBORDER <section> into IFACERECT <section>_border.
+	auto basics = [&](const ron::XmlElement& w, const IfaceRect& W, const std::vector<ron::IfaceLaidOut>& kids, const std::string& sec) {
+		std::string bn = sec.empty() ? "back" : sec + "_back";
+		if (!ron::iface_child(w, "IFACECOLOR", bn)) bn = "back";
+		if (const ron::XmlElement* c = ron::iface_child(w, "IFACECOLOR", bn)) {
+			const IfaceRect* r = laidRect(kids, "IFACERECT", bn);
+			fillRect(U(r ? r->offset(W.l, W.t) : W), ron::iface_color(*c));
+			_ui.next_layer();
 		}
-		_ui.next_layer();
-		if (swatch >= 0) {
-			_ui.fill(float(D.l + 4), float(D.t + 4), float(D.w() - _combo[3].width - 6), float(D.h() - 8), kSwatch[swatch % 9], UiType::ColorBlend);
-		} else {
-			std::string t = text;
-			const int room = D.w() - _combo[3].width - 10;
-			while (t.size() > 3 && _ui.text_width(fo, t) > room) t.pop_back();
-			_ui.text(fo, t, float(D.l + 5), float(D.t + (D.h() - oh) / 2), hot ? rgb(53, 47, 132) : kBlack);
+		if (ron::iface_child(w, "IFACEBORDER", "main")) {
+			_ui.border(ron::iface_find_border(w, "main"), U(W));
+			_ui.next_layer();
 		}
-		_ui.next_layer();
+		if (!sec.empty() && ron::iface_child(w, "IFACEBORDER", sec)) {
+			if (const IfaceRect* r = laidRect(kids, "IFACERECT", sec + "_border")) _ui.border(ron::iface_find_border(w, sec), U(r->offset(W.l, W.t)));
+			_ui.next_layer();
+		}
 	};
-	// Players.
-	panel(kSetupPlayers);
-	for (size_t k = 0; k < _setupHeaders.size() && k < 5; k++) {
-		const std::string& h = _setupHeaders[k];
-		const int cx = (kPlayerCols[k][0] + kPlayerCols[k][1]) / 2;
-		textAt_text_x_y_color(f14, h, float(cx - _ui.text_width(f14, h) / 2), float(kSetupPlayers.t + 34), kWhite);
+	auto divider = [&](const ron::XmlElement& w, const IfaceRect& W, const std::vector<ron::IfaceLaidOut>& kids, const char* name) {
+		const ron::XmlElement* t = ron::iface_child(w, "IFACETEX", name);
+		const IfaceRect* r = laidRect(kids, "IFACERECT", name);
+		if (!t) return;
+		const IfacePiece p = ron::iface_find_piece(w, ron::iface_attr(*t, "ref"));
+		if (!p.valid() || !r) return;
+		const IfaceRect D = U(r->offset(W.l, W.t));
+		_ui.add(p, float(D.l), float(D.t), float(D.w()), float(D.h()));
+	};
+	// The players window: SetupWinPlayers::on_redraw.
+	_ui.next_window();
+	const ron::XmlElement& pw = *G.pw;
+	basics(pw, G.players, G.pk, "");
+	basics(pw, G.players, G.pk, _setupMulti ? "multi" : "solo");
+	if (_setupMulti) {
+		for (const char* d : {"misc_tile1", "misc_tile2"})
+			if (ron::iface_child(pw, "IFACETEX", d)) divider(pw, G.players, G.pk, d);
+		_ui.next_layer();
 	}
-	int players = 0;
+	// The bronze frame of the Start / Back bar (STRETCHSPRITE misc).
+	if (const ron::XmlElement* ss = ron::iface_child(pw, "STRETCHSPRITE", "misc")) {
+		if (const ron::XmlElement* re = ss->child("IFACERECT")) {
+			const IfaceRect r = U(ron::resolve_iface_rect(*re, G.players.w(), G.players.h()).offset(G.players.l, G.players.t));
+			_ui.expander(ron::iface_find_piece(pw, "button_border_left"), ron::iface_find_piece(pw, "button_border_mid"),
+			             ron::iface_find_piece(pw, "button_border_right"), r);
+			_ui.next_layer();
+		}
+	}
+	for (int k = 0; k < 5 && k < int(_setupHeaders.size()); k++)
+		if (G.heads[k].w() > 0) _ui.text_centered(f12, _setupHeaders[size_t(k)], U(G.heads[k]), kWhite);
+	// The rules window: draw_basics, then the two dividers (SetupWinRules::on_redraw); CUSTOMWIN draws nothing.
+	_ui.next_window();
+	basics(*G.rw, G.rules, G.rk, "");
+	divider(*G.rw, G.rules, G.rk, "misc_tile1");
+	divider(*G.rw, G.rules, G.rk, "misc_tile2");
+	// Combos: IFaceComboBox::on_redraw (combo_left / mid / right, the arrow; *_d when disabled) and
+	// SetupWin::on_combo_redraw (the colour swatch, the title right-aligned 3 pixels left of the box).
+	IfacePiece cp[2][4];
+	const char* cn[4] = {"combo_left", "combo_mid", "combo_right", "combo_arrow"};
+	for (int k = 0; k < 4; k++) cp[0][k] = ron::iface_find_piece(sw, cn[k]), cp[1][k] = ron::iface_find_piece(sw, std::string(cn[k]) + "_d");
+	_ui.next_window();
 	for (size_t row = 0; row < _setupRows.size(); row++) {
 		const SetupRow& sr = _setupRows[row];
-		if (sr.cells.size() <= 1) continue;
-		players++;
-		for (size_t k = 0; k < sr.cells.size() && k < 5; k++) {
-			const int h = kSetupCell + int(row) * 8 + int(k);
+		for (size_t k = 0; k < G.cells[row].size() && k < sr.cells.size(); k++) {
+			const IfaceRect D = U(G.cells[row][k]);
+			if (D.w() <= 0) continue;
+			const bool on = sr.cell_on(k);
+			const IfacePiece* c = cp[on ? 0 : 1];
+			const int aw = c[3].valid() ? c[3].width : 21;
+			if (c[0].valid()) {
+				_ui.expander(c[0], c[1], c[2], {D.l, D.r - aw + 2, D.t, D.b});
+				_ui.add(c[3], float(D.r - aw), float(D.t), 0, float(D.h()));
+			} else {
+				fillRect(D, rgb(240, 240, 240));
+			}
+			_ui.next_layer();
 			const int sel = sr.sel[k];
-			const int swatch = int(k) == sr.swatch ? sel : -1;
-			combo(setupCellRect(int(row), int(k)), sr.cells[k].empty() ? "" : sr.cells[k][size_t(sel)], _hover == h, swatch);
+			const IfaceRect text{D.l + 6, D.r - aw - 2, D.t, D.b};
+			if (int(k) == sr.swatch && sr.rule < 0) {
+				// The middle of the combo: past combo_left, up to the arrow (local rect after the end pieces).
+				const IfaceRect sq{D.l + (c[0].valid() ? c[0].width : 2), D.r - aw, D.t, D.b};
+				// team_color (TEX_SETUP_BUTTONS 0,284) lies past the 256-pixel texture: fill the team colour instead.
+				fillRect(sq, kSwatch[sel % 9]);
+			} else if (!sr.cells[k].empty()) {
+				std::string t = sr.cells[k][size_t(std::clamp(sel, 0, int(sr.cells[k].size()) - 1))];
+				while (t.size() > 1 && _ui.text_width(fo, t) > text.w()) t.pop_back();
+				const bool hot = _hover == kSetupCell + int(row) * 8 + int(k) && on;
+				_ui.text(fo, t, float(text.l), float(D.t + (D.h() - oh) / 2), !on ? rgb(60, 60, 60) : hot ? rgb(53, 47, 132) : kBlack);
+			}
+			if (k == 0 && sr.rule >= 0 && !sr.label.empty()) {
+				const int lw = _ui.text_width(fo, sr.label);
+				_ui.text(fo, sr.label, float(D.l - 3 - lw), float(D.t + (D.h() - oh) / 2), kWhite);
+			}
+			_ui.next_layer();
 		}
 	}
-	// Options.
-	panel(kSetupOptions);
-	{
-		const IfaceRect title{kSetupOptions.l + 20, kSetupOptions.r - 20, kSetupOptions.t + 10, kSetupOptions.t + 34};
-		popupButton_label_state_font(title, _setupTitle, 0, fb);
-	}
-	for (size_t row = 0; row < _setupRows.size(); row++) {
-		const SetupRow& sr = _setupRows[row];
-		if (sr.cells.size() != 1) continue;
-		const IfaceRect r = setupCellRect(int(row), 0);
-		const int lw = _ui.text_width(f14, sr.label);
-		textAt_text_x_y_color(f14, sr.label, float(r.l - 8 - lw), float(r.t + 3), kWhite);
-		const int h = kSetupCell + int(row) * 8;
-		combo(r, sr.cells[0].empty() ? "" : sr.cells[0][size_t(sr.sel[0])], _hover == h, -1);
-	}
+	// Buttons.
 	_ui.next_window();
-	const char* note = "Left click: next choice. Right click: previous. Same team = allies.";
-	textAt_text_x_y_color(f12, note, float(kSetupPlayers.l + 4), float(kSetupPlayers.b + 10), kSecondary);
-	// Start / Back in the original's bronze-framed button bar.
-	_ui.next_window();
-	const IfaceRect bar{kSetupPlayers.l + 20, kSetupPlayers.r - 20, 680, 720};
-	const IfaceRect start{bar.l + 10, bar.l + 10 + 220, bar.t + 4, bar.b - 4}, back{bar.r - 10 - 220, bar.r - 10, bar.t + 4, bar.b - 4};
-	menuButton_label_hot_enabled(start, "Start", _hover == kPlay || _pressed == kPlay, true);
-	menuButton_label_hot_enabled(back, "Back", _hover == kBack || _pressed == kBack, true);
-	(void)L;
-	(void)players;
+	if (G.start.w() > 0) menuButton_label_hot_enabled(G.start, tr("Start").c_str(), _hover == kPlay || _pressed == kPlay, true);
+	if (G.cancel.w() > 0) menuButton_label_hot_enabled(G.cancel, tr("Back").c_str(), _hover == kBack || _pressed == kBack, true);
+	if (G.reset.w() > 0)
+		popupButton_label_state_font(G.reset, tr("Reset"), _pressed == kSetupReset ? 2 : _hover == kSetupReset ? 1 : 0, f12);
+	// SetupWin::draw_ip_address (LAN): "My IP Address: " and the local addresses, font 12 at ip_address.
+	if (_setupMulti && G.ip.w() > 0) {
+		std::string ips;
+		for (const std::string& ip : ron::net::Lan::local_addresses()) ips += (ips.empty() ? "" : ", ") + ip;
+		if (!ips.empty()) _ui.text(_ui.font(12, 0), locString(0x103d8, "My IP Address: ") + ips, float(G.ip.l + _ox), float(G.ip.t + _oy), kWhite);
+	}
+	// The open list of a combo (ComboBox pulldown).
+	if (_setupDrop.first >= 0) {
+		const SetupRow& sr = _setupRows[size_t(_setupDrop.first)];
+		const size_t k = size_t(_setupDrop.second);
+		const std::vector<IfaceRect> items = setupDropItems();
+		if (!items.empty()) {
+			_ui.next_window();
+			IfaceRect box{items.front().l - 2, items.front().r + 2, items.front().t - 2, items.back().b + 2};
+			fillRect(U(box), rgb(0, 0, 0));
+			_ui.next_layer();
+			fillRect(U({box.l + 1, box.r - 1, box.t + 1, box.b - 1}), rgb(244, 244, 240));
+			_ui.next_layer();
+			for (size_t i = 0; i < items.size(); i++) {
+				const int it = setupDropItem(i);
+				if (it < 0) continue;
+				const IfaceRect I = U(items[i]);
+				const bool hot = _hover == kSetupDropItem + it || (_hover < kSetupDropItem && it == sr.sel[k]);
+				if (hot) fillRect(I, rgb(53, 47, 132));
+				_ui.next_layer();
+				if (int(k) == sr.swatch && sr.rule < 0) {
+					fillRect({I.l + 3, I.r - 3, I.t + 2, I.b - 2}, kSwatch[it % 9]);
+				} else {
+					_ui.text(fo, sr.cells[k][size_t(it)], float(I.l + 4), float(I.t + (I.h() - oh) / 2), hot ? kWhite : kBlack);
+				}
+				_ui.next_layer();
+			}
+		}
+	}
+}
+
+// The open list's entries (visible items of the cell), one per rect, under the box (above it near the bottom).
+int FrontEnd::setupDropItem(size_t i) const {
+	if (_setupDrop.first < 0) return -1;
+	const SetupRow& sr = _setupRows[size_t(_setupDrop.first)];
+	const size_t k = size_t(_setupDrop.second);
+	size_t n = 0;
+	for (size_t it = 0; it < sr.cells[k].size(); it++) {
+		if (k == 0 && it < sr.item_hidden.size() && sr.item_hidden[it]) continue;
+		if (n++ == i) return int(it);
+	}
+	return -1;
+}
+
+std::vector<FrontEnd::IfaceRect> FrontEnd::setupDropItems() const {
+	std::vector<IfaceRect> out;
+	if (_setupDrop.first < 0 || size_t(_setupDrop.first) >= _setupGeo.cells.size()) return out;
+	const std::vector<IfaceRect>& cells = _setupGeo.cells[size_t(_setupDrop.first)];
+	if (size_t(_setupDrop.second) >= cells.size()) return out;
+	const IfaceRect box = cells[size_t(_setupDrop.second)];
+	int n = 0;
+	while (setupDropItem(size_t(n)) >= 0) n++;
+	const int ih = 17;
+	int top = box.b + 2;
+	if (top + n * ih + 4 > kH) top = std::max(2, box.t - 2 - n * ih);
+	for (int i = 0; i < n; i++) out.push_back({box.l + 2, box.r - 2, top + i * ih, top + (i + 1) * ih});
+	return out;
 }
 
 void FrontEnd::drawFrame(int dw, int dh, Sz points) {
@@ -1330,13 +1522,19 @@ int FrontEnd::hit(Pt c) {
 	if (int(_screen) == kOptionsScreen) return hitOptions(x, y);
 	if (int(_screen) == kCreditsScreen) return kBack;
 	if (_screen == kSetupScreen) {
-		const IfaceRect bar{kSetupPlayers.l + 20, kSetupPlayers.r - 20, 680, 720};
-		if (IfaceRect{bar.l + 10, bar.l + 230, bar.t + 4, bar.b - 4}.contains(x, y)) return kPlay;
-		if (IfaceRect{bar.r - 230, bar.r - 10, bar.t + 4, bar.b - 4}.contains(x, y)) return kBack;
-		for (size_t r = 0; r < _setupRows.size(); r++) {
-			for (size_t k = 0; k < _setupRows[r].cells.size(); k++) {
-				if (setupCellRect(int(r), int(k)).contains(x, y)) return kSetupCell + int(r) * 8 + int(k);
-			}
+		layoutSetup();
+		const SetupGeo& G = _setupGeo;
+		if (_setupDrop.first >= 0) {
+			const std::vector<IfaceRect> items = setupDropItems();
+			for (size_t i = 0; i < items.size(); i++)
+				if (items[i].contains(x, y)) return kSetupDropItem + setupDropItem(i);
+		}
+		if (G.start.contains(x, y)) return kPlay;
+		if (G.cancel.contains(x, y)) return kBack;
+		if (G.reset.contains(x, y)) return kSetupReset;
+		for (size_t r = 0; r < G.cells.size(); r++) {
+			for (size_t k = 0; k < G.cells[r].size(); k++)
+				if (G.cells[r][k].contains(x, y) && _setupRows[r].cell_on(k)) return kSetupCell + int(r) * 8 + int(k);
 		}
 		return kNone;
 	}
@@ -1531,11 +1729,22 @@ void FrontEnd::activate(int h) {
 		return;
 	}
 	if (_screen == kSetupScreen) {
-		if (h >= kSetupCell) {
-			SetupRow& r = _setupRows[size_t((h - kSetupCell) / 8)];
-			const size_t k = size_t((h - kSetupCell) % 8);
-			if (!r.cells[k].empty()) r.sel[k] = (r.sel[k] + 1) % int(r.cells[k].size());
+		if (h >= kSetupDropItem) {  // an entry of the open list
+			SetupRow& r = _setupRows[size_t(_setupDrop.first)];
+			r.sel[size_t(_setupDrop.second)] = h - kSetupDropItem;
+			const int row = _setupDrop.first;
+			_setupDrop = {-1, -1};
+			setup_screen::changed(_setupRows, size_t(row));
 			click();
+		} else if (_setupDrop.first >= 0) {  // a click elsewhere closes the list
+			_setupDrop = {-1, -1};
+		} else if (h >= kSetupCell && h < kSetupCell + 1000) {
+			const int row = (h - kSetupCell) / 8, k = (h - kSetupCell) % 8;
+			if (_setupRows[size_t(row)].cells[size_t(k)].size() > 1) _setupDrop = {row, k};
+			click();
+		} else if (h == kSetupReset) {  // SetupWin reset_solo: the screen as it opened
+			click();
+			_setupRows = _setupInitial;
 		} else if (h == kBack || h == kPlay) {
 			click();
 			auto done = _setupDone;
@@ -1611,7 +1820,8 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 		return;
 	}
 	if (_screen == kSetupScreen) {
-		if (esc) activate(kBack);
+		if (esc && _setupDrop.first >= 0) _setupDrop = {-1, -1};
+		else if (esc) activate(kBack);
 		else if (ret) activate(kPlay);
 		return;
 	}

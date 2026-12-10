@@ -803,6 +803,7 @@ void leader_defeat(Game& g, int32_t who, int32_t type, int32_t attacker, int32_t
 	L.defeat_type = type;
 	GameEvent e;
 	e.frame = g.frame, e.kind = 2, e.who = who, e.other = attacker, e.value = type;
+	e.o = g.game_over ? 1 : 0;  // Leader::defeat skips do_notice once the game is over (semaphore byte0 & 0x40)
 	log_event(g, e);
 	for (int32_t o = kBuildBase; o < g.objects[size_t(who)].build_mark; o++) {
 		Build* b = g.build(who, o);

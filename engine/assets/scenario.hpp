@@ -149,6 +149,7 @@ struct Scenario {
 	// Not in the file: the lobby's End Age "Early Info Age" (SetupWin::setup_game: ending 7 becomes 6 with GameInfo.flags
 	// bit 31, the epoch lines then stop before the final techs).
 	bool early_info = false;
+	int32_t cannon_times = 0;  // the lobby's Cannon Time (rules cannon_times index; not in the file)
 	Terrain terrain;
 	std::vector<ScenarioPlayer> players;
 	std::vector<ScenarioUnit> units;

@@ -39,8 +39,9 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Workflow GitHub Actions.
 
 ### Réseau LAN (`engine/net/`)
-- Lockstep déterministe, l'hôte relaie, checksum à chaque frame, protocole v5 (setup joueurs + couleurs, options,
-  empreinte des mods).
+- Lockstep déterministe, l'hôte relaie, checksum à chaque frame, protocole v8 (setup joueurs + couleurs, options,
+  empreinte des mods, reprise, Cannon Time, verbe Drop). Un client perdu en partie est abandonné (Player::drop),
+  la partie continue ; la perte de l'hôte termine encore la partie.
 - `-ffp-contract=off` partout ; maths déterministes dans le générateur de cartes.
 - Vérifié : arm64 hôte ↔ x86_64 client (Rosetta) synchronisés (Europe 3000 frames, carte aléatoire 2000 frames).
 - Pas encore testé sur un vrai PC Windows.
@@ -51,8 +52,11 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   éditeurs, test de niveau, parties enregistrées, QuickMatch, classements) répondent par un message ; « Navigateur de
   parties » ouvre le salon LAN. « Bataille rapide » ouvre directement la configuration (carte aléatoire), comme
   SetupWin ; les cartes Custom sont dans « Charger un scénario ». La barre « Dossier du jeu » reste.
-- Écran de configuration de partie comme l'original (Joueur / Nation / Couleur / Difficulté / Équipe + options) en solo
-  et en LAN, Mac Metal et SDL (`apps/shared/setup_screen.hpp`).
+- Écran de configuration de partie à la mise en page de setupwin.xml depuis le 2026-12-10 (SetupWin : fenêtres
+  joueurs / règles / options, combos rulesN remplis par les CATEGORIES de rules.xml, préréglages de Règles du jeu,
+  options grisées sous Standard, masquées sous Scénario), solo et LAN, Mac Metal et SDL (`apps/shared/setup_screen.hpp`,
+  `iface_layout_resized`). Manquent : description du scénario, chaîne de version, boutons Options / Inviter, chat MP,
+  mods, styles d'équipes autres que Diplomatie / Équipes perso, préréglages 6/7/8/10/11.
 - Gestionnaire de mods (cases à cocher du jeu, contrôle de compatibilité, choix du dossier Workshop).
 - Les joueurs non humains passent à l'IA du jeu (port de l'IA originale).
 
@@ -242,10 +246,11 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
      événement générique 29 (`sim::game_message`) et la quasi-totalité des autres sources de la simulation (commerce,
      réparation, construction, bonus de bâtiments, récupération, attrition, ressource rare, victoire / minuteries,
      plafonds, file, sorts, aviation, garnison, dissolution, abandon d'un joueur, vitesse) et les validations côté
-     console (garnison, collecte, file, refus de guerre, corruption / informateur). Restent : `do_notice`, messages
-     réseau (déconnexion 0xf0f0, flood du chat, migration d'hôte), Console::verify_trade, Options::do_spell /
-     picked_spot (paradrop, ravitaillement, milice), `execute_at_cursor` (conseils de collecte 0x35e8..0x3714,
-     transport maritime 0x3728..0x3764), Cannon Time, voir le journal du 2026-12-05.
+     console (garnison, collecte, file, refus de guerre, corruption / informateur). Faits le
+     2026-12-10 : do_notice, Cannon Time, verify_trade, do_spell, conseils d'`execute_at_cursor` (collecte, université,
+     réparation en territoire ennemi, ressources rares, transport maritime), abandon d'un pair (0xf0f0), protection
+     contre le flood (0xb298). Restent : migration d'hôte (0xd0ac, l'hôte relaie tout), 0x35d4 (portée), 0x35e8 /
+     0x35fc (point de ralliement), 0x36c4..0x36ec (marchands / pêcheurs sur une ressource : l'ordre lui-même manque).
    - Mode HUD réduit : fait (2026-12-02) ; panneau de sélection réduit fait (2026-12-05 : barre de progression et file
      seules, rectangles `*_streamlined`, rognés par la fenêtre droite).
    - Minicarte : couleurs de relation et filtre par onglet faits (2026-12-02) ; panneau de statistiques : onglets 0 (scores),
@@ -1109,3 +1114,85 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     requise » centré, aucun bouton d'option.
   - Vérifié : europe f3000 `a41d2f0273a90cfa` rng `0e32099d` (inchangé), skirmish, tut1, cegeneral3 inchangés,
     auto-contrôle OK.
+- 2026-12-10 (suite) : écran de configuration à la mise en page de setupwin.xml.
+  - `iface_layout_resized` (engine/assets/iface_layout) : GraphicWinXML::resize_elements @516270 (stylo inc_x / inc_y,
+    `variable_inc` bits 1 / 2 ajoutent la taille de l'enfant, POSITIONING imbriqués, `ref_rect`, pour-mille). La mise
+    en page du HUD (`iface_layout_children`) n'est pas touchée.
+  - `setup_screen.hpp` réécrit sur SetupWin : combos 0..47 joueurs (joueur / nation / couleur / difficulté / équipe),
+    48+N = rulesN remplis par IFaceComboBox::category (titre + « : », `count` premières entrées, alphabetize,
+    swap_entries de l'âge final), GameInfo::default_setting, préréglages de process_combo_change (Standard, Sans
+    assaut, Mort subite, Deathmatch, Nomade, Partie rapide), update_interface (Standard grise les options, Scénario
+    les masque ; lignes merveille / territoire selon la victoire ; empilement par index, 0x36 / 0x3f échangés).
+    Seules les valeurs jouées par le port sont proposées (assaut limité à 10 : `war_allowed` de techs.cpp ne gère
+    pas les règles en minutes ≥ 9).
+  - Front end : setupwin.xml chargé ; draw_basics, séparateurs, barre de boutons, titres de colonnes localisés
+    (3389..3394), combos combo_* / *_d, titres blancs alignés à droite 3 px avant le combo, Démarrer / Retour,
+    Rétablir, adresse IP en LAN, liste déroulante. Pastille de couleur : `team_color` (TEX_SETUP_BUTTONS 0,284) sort
+    de la texture 256×256, la couleur d'équipe est remplie sur le milieu du combo (comme le rectangle de
+    on_combo_redraw). Préfixes `#ICONnn` retirés des noms localisés.
+  - Cartes scénario : comme l'original, Règles du jeu = Scénario, options masquées (elles ne sont donc plus éditables
+    pour une carte Custom). Vitesse de jeu enregistrée dans `opt.game_speed`.
+  - Instantanés vérifiés : `RON_SETUP_PEERS=1|2`, `RON_SETUP_MAP=random:` ou scénario, `RON_SETUP_DROP=ligne,cellule`
+    (liste ouverte) avec `ronmap --menu setup`.
+  - Vérifié : europe f3000 `a41d2f0273a90cfa` rng `0e32099d`, skirmish `a66b79b9aef9c5f9`, tut1 `68a1942849a45d5f`,
+    cegeneral3 `7ec7410a2afabfb9` inchangés, auto-contrôle OK.
+- 2026-12-10 (suite) : messages non portés, première partie.
+  - `do_notice` (IFaceMainBase::do_notice @80d8c0 / @8107d0, AnimNotice @7b0840..7b0c50) : file FIFO, une notice à la
+    fois, chronométrée dès qu'elle passe en tête (`ScriptView::notice`, état 1 -> 2) ; icône IFACEMAINBASE absente =
+    rien (find_tex échoue : wonder_hanging_notice...). Bits `player_profile.notify_flags` relus d'OptionsWinGraphics
+    ::do_load (octet 0 : âge ennemi / allié / soi, tech future, nucléaire, lancement, ville, ville alliée ; octet 1 :
+    prise / perte de ville, merveille commencée / finie, minuterie, Armageddon, départ, renforts ; octet 2 : capitale
+    attaquée, capitale déplacée, capitale alliée, Cannon Time début / fin) -> options `notice_*`. Appels portés :
+    gain_tech (âge `age_noticeN`, gouvernement `reinforcement_notice`, tech finale `final_*_notice`, NUCLEARMISSILE 315
+    avec la ligne 0xb360 / 0xb374 qui manquait), queue_up final (0x910), Build::start / activate (merveille
+    « wonder_ » + premier mot du NAME, capitale déplacée `capital_moved` / `capital_notice`), defeat (sauf partie
+    finie : `GameEvent.o`), capture_city (lignes sans pillage, bit 1:2 pour les deux), do_damage (seuils 400 images
+    relus du désassemblage, posés par la simulation dans `GameEvent.o`), do_missile_launch (nuke détecté),
+    do_queue (recherche nucléaire). Non faits : CtW (héros 2683, renforts), victory_notice reste celle de game_over.
+  - Cannon Time (TurnControl::start / check / end_cannon_time, issue_cannon_time @941260) : verbe 77 CANNON_TIME,
+    `Leader.cannon_times` (+0x48, Leader::init : cannon_times[GameInfo.cannon_times].data[0]),
+    `Game.cannon_time_who / stamp`, fin au premier tick où frame - stamp > 0x4a (événement 44), début (43) : 0x11a94 /
+    0x11aa8 + notice, vitesse 0 puis rétablie (« Vitesse : » 0x11abc). Refus 0x11a6c (un en cours) / 0x11a80 (plus
+    aucun). Bouton `cannon` de la barre (LAN, grisé si aucun / en cours), horloge « (CT: n) », solo : 0x166c.
+    Combo rules15 dans la configuration LAN (actif même sous Standard), `Setup::Options.cannon_times` (protocole 7,
+    après le bloc resume). Test scratch : départ f10, refus f20, fin f90, second f120 -> f195, refus f300.
+  - Console::verify_trade : « routes pleines » 0x3598 = Search::valid_filter filtre 0x11 (entrée @67e204 ; la table
+    @67e57c est indexée par la valeur du filtre, FILTER_TYPE = 0) -> `sim::city_has_trade_partner` ; le nom de la
+    technologie de 0x3570 est preq[0] de FOREIGN_TRADE (+0x30), plus `from`.
+  - Options::do_spell : get_spellcaster / get_valid_spellcaster (FROM / FROM2 ou remplacement de la nation, unité ou
+    bâtiment actif, is_castable 3) ; To Arms sans MILITIA : rien ; refus 0xe7b8 / 0xe7a4 / 0xe7cc / 0xe7e0.
+    picked_spot / target_spell n'ont pas de message pour les sorts.
+  - À signaler : `Game.multiplayer` (semaphore byte0 & 4) n'est jamais mis à vrai en LAN ; le port de
+    Search::valid_filter numérote ses cas comme si la table était indexée par filtre - 1 (à revérifier).
+  - Vérifié : europe f3000 `a41d2f0273a90cfa` rng `0e32099d`, skirmish `a66b79b9aef9c5f9`, tut1 `68a1942849a45d5f`,
+    cegeneral3 `7ec7410a2afabfb9` inchangés ; ronmap europe : notices capitale, gouvernement, ville alliée (deuxième
+    attaque à 303 images sans notice), capture d'écran de la notice.
+- 2026-12-10 (suite) : messages non portés, deuxième partie.
+  - Console::execute_at_cursor, citoyens (COUNT_CAN_GATHER) sur un sol exploré sans objet : arbre -> WOODCUTTER (418)
+    ami fini le plus proche à 0x600 (find_building), montagne -> MINE (419), pétrole (WData OIL, OIL disponible) ->
+    OIL_WELL / OIL_PLATFORM sous la case (find_building_at). Plein : « $BUILDINGNAME0 is FULL » 0x3610 (RED,
+    S_INVALID_ORDER, ping rouge), pas d'ordre ; trouvé : 0x364c / 0x3660 puis GATHER et ping vert ; aucun : 0x3674 /
+    0x3688 / 0x369c et le clic continue (déplacement). Sur une ressource rare vue (find_good, hors pétrole) : 0x3700
+    (poisson 6 / baleines 31) ou 0x3714, ping rouge, pas d'ordre. `MapRenderer::commandResourceHintAt` /
+    `resourceHintAtGround`, crochet sans fenêtre `RON_RCLICK_TEST=frame,x,y` (tous les citoyens du joueur local).
+  - Université sans érudit sélectionné (COUNT_CAN_BE_SCHOLARS == 0) : 0x3624, pas d'ordre. Réparation d'un bâtiment
+    dont la case est en territoire (WData.who) d'une nation ni nous ni alliée : 0x3638, ping vert, pas d'ordre.
+  - Transport maritime (`transportHint`, avant le déplacement) : première unité terrestre (domain 0) envoyée sur l'eau
+    ou dans une autre région explorée ; LeaderData::can_transport == 0 -> 0x3750 avec la tech preq[0] du type 686, ou
+    0x3764 ; l'unité ne peut pas embarquer -> 0x3728 (unit_masks2 NO_TRANSPORT) ou 0x373c ; l'ordre part quand même.
+    `sim::leader_can_transport` sort de l'espace anonyme de groups.cpp (déclaré dans groups.hpp). Non testé sans
+    fenêtre (pas de crochet).
+  - Player::drop @6ede80 : verbe Drop (78) mis par l'hôte dans le premier TURN après la perte d'un client (lecture,
+    écriture ou BYE en partie), au siège de ce client ; ses paquets non distribués sont jetés, les TURN suivants
+    n'attendent plus que les pairs restants (`Lan::lost`, `host_complete`, réentrance gardée). process : 0xf0f0 RED et
+    leader_defeat(7). Front : drop_notice (bit 1:0x40, hors partie finie), S_ALLY_RESIGNED (équipe / allié mutuel) ou
+    S_ENEMY_RESIGNED, S_YOU_QUIT pour soi. Protocole 8. Avant le début de la partie et côté client, une perte reste
+    une erreur ; pas de migration d'hôte.
+  - Console::chat_flood_protection @7cb920 (décompilé dans re/decomp/flood) : seulement en LAN ; le chat (hors
+    publics 5 / 6, avant le test du texte vide) affiche 0xb298 RED + S_INVALID_ORDER, le ping et le tracé (deux
+    appels) sont ignorés sans message. Crochet `RON_FLOOD_TEST=1` avec `RON_CHAT_TEST` : cinq lignes, la 4e bloquée.
+  - Vérifié : ronmap europe `--play 0` : camp (0x364c), mine (0x3660), puits plein et mine pleine (0x3610), forêt
+    sans camp (0x3674, le clic continue) ; ron-lan-sim europe 3 pairs, un client arrêté à 300 : « leader 3 dropped »
+    à l'image 304 chez l'hôte et l'autre client, f600 `d942543c` en sync ; flood ; empreintes europe
+    `a41d2f0273a90cfa` rng `0e32099d`, skirmish `a66b79b9aef9c5f9`, tut1 `68a1942849a45d5f`, cegeneral3
+    `7ec7410a2afabfb9` inchangées.

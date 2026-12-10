@@ -350,6 +350,44 @@ std::vector<IfaceLaidOut> iface_layout_children(const XmlElement& win, int pw, i
 	return out;
 }
 
+std::vector<IfaceLaidOut> iface_layout_resized(const XmlElement& win, int pw, int ph) {
+	std::vector<IfaceLaidOut> out;
+	int cw = 0, ch = 0;  // GraphicWinXML child_width / child_height of the element just placed
+	auto place = [&](const XmlElement& k, int x0, int y0) {
+		if (kPieces.count(k.name) && k.name != "CHECK") return;
+		IfaceRect r;
+		const std::string ref = iface_attr(k, "ref_rect");
+		const IfaceRect* rr = nullptr;
+		if (!ref.empty()) {
+			for (const IfaceLaidOut& l : out)
+				if (iface_tag_is(*l.el, "IFACERECT") && iface_attr(*l.el, "name") == ref) rr = &l.rect;
+		}
+		if (rr) r = *rr;
+		else if (has_iface_rect(k)) r = resolve_iface_rect(k, pw, ph);
+		else return;
+		r = r.offset(x0, y0);
+		out.push_back({&k, r});
+		cw = r.w(), ch = r.h();
+	};
+	auto group = [&](const XmlElement& pos, int x0, int y0, int ix, int iy, int var, auto&& self) -> void {
+		for (const XmlElement& k : pos.children) {
+			if (iface_tag_is(k, "IFACETEXLOAD")) continue;
+			cw = ch = 0;
+			if (k.name == "POSITIONING") {
+				const Positioning p = positioning(k, pw, ph);
+				self(k, x0 + p.x, y0 + p.y, p.ix, p.iy, iface_int(iface_attr(k, "variable_inc")), self);
+			} else {
+				place(k, x0, y0);
+			}
+			if (var & 1) x0 += cw;
+			x0 += ix;
+			y0 += (var & 2) ? ch + iy : iy;
+		}
+	};
+	group(win, 0, 0, 0, 0, 0, group);
+	return out;
+}
+
 bool iface_find_rect(const XmlElement& win, const char* tag, const std::string& name, int pw, int ph, IfaceRect& out, int nth) {
 	for (const IfaceLaidOut& l : iface_layout_children(win, pw, ph)) {
 		if (iface_tag_is(*l.el, tag) && iface_attr(*l.el, "name") == name && nth-- == 0) {

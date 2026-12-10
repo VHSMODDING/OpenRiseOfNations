@@ -46,6 +46,7 @@ bool object_ignores_orders(const Game& g, int32_t o, int32_t who);
 int32_t group_get_num(Game& g, Group& gr);       // virtual get_num (compacts dead members)
 int32_t group_get_num_cap(Game& g, Group& gr);   // virtual get_num_cap (captains)
 void group_normalize(Game& g, Group& gr);        // Group::normalize @711540
+int32_t leader_can_transport(const Game& g, int32_t who);  // LeaderData::can_transport @6e0c60: 0 none
 int32_t group_find_leader(const Game& g, const Group& gr);  // GroupData::find_leader @70ccb0: list index or -1
 void group_find_role(Game& g, Group& gr);        // Group::find_role @7081f0
 void group_compute_speed(Game& g, Group& gr);    // Group::compute_speed @707f80

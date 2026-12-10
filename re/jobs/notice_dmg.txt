@@ -1,0 +1,2 @@
+re/decomp/notice/dmg_asm.txt
+0064a480-0064c800

@@ -1,0 +1,3 @@
+re/decomp/notice
+AnimNotice::.*
+IFaceMainBase::do_notice.*

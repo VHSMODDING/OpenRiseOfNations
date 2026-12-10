@@ -87,6 +87,12 @@ struct IfaceLaidOut {
 	IfaceRect rect;  // relative to the window's client area
 };
 std::vector<IfaceLaidOut> iface_layout_children(const XmlElement& win, int pw, int ph);
+// The same as GraphicWinXML::add_elements / resize_elements @00516270 really lay them out (the front-end windows rely
+// on it; the HUD keeps iface_layout_children, which the reference tool reproduces): every child but IFACETEXLOAD moves
+// the pen by inc_x / inc_y, plus its own width / height when the group's variable_inc has bit 1 / bit 2; a nested
+// POSITIONING starts at the pen plus its x / y; `ref_rect="name"` copies an IFACERECT laid out before
+// (Window::get_common_attribs @00a55d40), then moves it by the pen. Pieces other than CHECK get no rect.
+std::vector<IfaceLaidOut> iface_layout_resized(const XmlElement& win, int pw, int ph);
 // The rect of the n-th child (window, BUTTON, IFACERECT, ...) with this tag and name, flattened as above.
 bool iface_find_rect(const XmlElement& win, const char* tag, const std::string& name, int pw, int ph, IfaceRect& out, int nth = 0);
 

@@ -1,0 +1,3 @@
+re/decomp/notice/vf17.txt
+0067e1d5-0067e204
+0067dbb0-0067dbc3

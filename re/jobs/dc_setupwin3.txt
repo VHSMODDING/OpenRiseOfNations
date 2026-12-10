@@ -1,0 +1,8 @@
+re/decomp/setupwin2
+SetupWinPlayers::.*
+SetupWinRules::.*
+SetupWinCustom::.*
+SetupWin::on_redraw
+SetupWin::on_combo_redraw
+IFaceComboBox::on_redraw
+ComboBox::on_redraw

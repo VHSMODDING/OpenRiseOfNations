@@ -60,6 +60,9 @@ public:
 	void skip_events(const ron::sim::ScriptPresentation& p) { last_seq_ = p.next_seq - 1; }
 	// Game over from the simulation's event log (victory / defeat of the local leader): the AnimNotice, YOU_WIN /
 	// YOU_LOSE and the game-over line.
+	// IFaceMainBase::do_notice: queues the AnimNotice of the IFACEMAINBASE piece `image` (TEX_ALERTS) with `text`
+	// (empty: icon only). Notices play one at a time.
+	void notice(const std::string& image, const std::string& text) { notices_.push_back({image, text}); }
 	// A game message (MessageWin::add_message, duration -1 = message_length * 45) from the simulation's event log.
 	void game_message(const std::string& text, uint32_t color, const Env& env, int ticks = -1, bool blink = false);
 	// MessageWin::add_instructions / add_feedback from the console (empty clears the instructions).
@@ -130,7 +133,7 @@ private:
 	};
 	struct Notice {
 		std::string image, text;
-		double start_ms = 0;
+		double start_ms = -1;  // set when the notice reaches the head of the queue
 	};
 	struct ObjectiveMark {
 		std::string id, text;

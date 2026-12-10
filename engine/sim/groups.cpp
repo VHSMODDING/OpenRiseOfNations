@@ -701,14 +701,6 @@ bool is_packing(const Unit& u) {
 // Type vtable +0x10c (taken as is_siege: UnitTypeData unit_flags 0x20000; also assumed by action_halt).
 bool is_siege(const Unit& u) { return (u.ptype->unit_flags & 0x20000) != 0; }
 
-// LeaderData::can_transport @6e0c60.
-int32_t leader_can_transport(const Game& g, int32_t who) {
-	const uint32_t f = g.leaders[size_t(who)].flags;
-	if (f & leaderflag::kCanTransportCiv) return 1;
-	if (f & leaderflag::kCanTransportMil) return 2;
-	return int32_t((f >> 10) & 3);
-}
-
 // UnitData::get_final_loc @608040: the target of the newest move or targeted order (newest first, up to `length`
 // orders), or the unit's position when that tcoord is invalid for it.
 void get_final_loc(Game& g, const Unit& u, int32_t* x, int32_t* y) {
@@ -742,6 +734,14 @@ void get_final_loc(Game& g, const Unit& u, int32_t* x, int32_t* y) {
 Unit* move_member(Game& g, const Group& gr, int32_t i) { return action_member(g, gr, i); }
 
 }  // namespace
+
+// LeaderData::can_transport @6e0c60.
+int32_t leader_can_transport(const Game& g, int32_t who) {
+	const uint32_t f = g.leaders[size_t(who)].flags;
+	if (f & leaderflag::kCanTransportCiv) return 1;
+	if (f & leaderflag::kCanTransportMil) return 2;
+	return int32_t((f >> 10) & 3);
+}
 
 int32_t group_get_loc(Game& g, const Group& gr, int32_t* x, int32_t* y) {
 	// GroupData::get_loc @70e030

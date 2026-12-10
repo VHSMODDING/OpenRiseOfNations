@@ -87,6 +87,8 @@ struct Leader {
 	int32_t bribes = 0;  // +0x8f4: units bribed (cast_bribe)
 	int32_t score_combat = 0, units_killed = 0, units_lost = 0, buildings_razed = 0, buildings_lost = 0;
 	int32_t frame_attacked = 0, retarget_budget = 0;
+	// Cannon times left (+0x48, Leader::init: rules cannon_times[GameInfo.cannon_times].data[0]).
+	int32_t cannon_times = 0;
 	int32_t flock_frame = 0;  // +0x7b8: frame of the last flock this leader scared up (Objects::add_flock)
 	int16_t deaths_current_frame = 0, kills_current_frame = 0, hits_current_frame = 0;
 	// Per attacking player (combat-spec 5.3, Object::do_damage @64a480): attack_stamp +0xf4, raid_stamp +0x114,
@@ -332,6 +334,7 @@ struct GameInfo {
 	// Victory settings indexes into the rules lists (scenario header 0x100..0x110): score_goal (scores), time_limit
 	// (time_limits; 8+ = custom), popwin (popwins), econwin (econwins); chairs (chairs, lobby only).
 	uint8_t score_goal = 0, time_limit = 0, popwin = 0, econwin = 0, chairs = 0;
+	uint8_t cannon_times = 0;  // rules cannon_times index (lobby only; 0 None)
 	std::array<uint32_t, 8> player_flags{};
 	GameSetup setup() const {
 		GameSetup s;
@@ -565,6 +568,9 @@ public:
 	// Game::do_frame returns at once. victory_checked = semaphore byte2 & 0x40. musical_chairs = Game.musical_chairs
 	// (frame of the last defeat / chairs elimination). docs/capture-spec.md 7.
 	bool game_over = false, victory_checked = false;
+	// TurnControl cannon time (start_cannon_time @956500 / check_cannon_time @9579e0): the leader who started the
+	// running one (-1 none) and its frame. The game speed it forces is the front end's (events 43 / 44).
+	int32_t cannon_time_who = -1, cannon_time_stamp = 0;
 	int32_t musical_chairs = 0;
 	std::vector<NukeBlast> nukes;   // nuclear blasts in progress (sim/nuke.hpp)
 	std::vector<GameEvent> events;  // tool log (see GameEvent); not simulation state

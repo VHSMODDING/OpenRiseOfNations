@@ -26,6 +26,7 @@ void apply_options(ron::Scenario& sc, const Setup::Options& o) {
 		sc.end_tech = 7;
 	}
 	if (o.rush >= 0) sc.rush_rules = o.rush;
+	if (o.cannon_times >= 0) sc.cannon_times = o.cannon_times;
 	if (o.end_age >= 0) {
 		// SetupWin::setup_game @5b3945: the combo index + 1; "Early Info Age" (7) plays as Information (7) with
 		// GameInfo.flags bit 31.

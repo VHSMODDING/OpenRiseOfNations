@@ -236,6 +236,26 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		g.events.push_back(e);
 		return;
 	}
+	case Verb::CannonTime: {
+		// TurnControl::start_cannon_time @956500 (every machine, in lockstep): one running at a time (0x11a6c feedback
+		// for the issuer), none left (0x11a80); else one charge spent, the cannon time starts (event 43: 0x11a94 for
+		// the starter, 0x11aa8 "$NAME0 ..." + notice for the others, S_CANNON_TIME_ACTIVATED, game speed 0).
+		const int32_t who = play_who;
+		if (who < 0 || who >= kNumLeaders) return;
+		if (g.cannon_time_who >= 0) {
+			game_message(g, who, 0x11a6c, kMsgFeedback, "INVALID_ORDER");
+			return;
+		}
+		Leader& L = g.leaders[size_t(who)];
+		if (L.cannon_times == 0) {
+			game_message(g, who, 0x11a80, kMsgFeedback, "INVALID_ORDER");
+			return;
+		}
+		L.cannon_times--;
+		g.cannon_time_who = who, g.cannon_time_stamp = g.frame;
+		game_notice(g, 43, who, 0);
+		return;
+	}
 	case Verb::Spline: {  // event 42: the ping path (text = packed i32 pairs), shown to the pinger's allies
 		GameEvent e;
 		e.frame = g.frame, e.kind = 42, e.who = play_who, e.text = c.text;
@@ -253,6 +273,13 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		if (c.who >= 0 && c.who < kNumLeaders && c.who == play_who) {
 			game_message(g, -1, 0xf104, kMsgRed, "", -2, -5, c.who);  // "$PLAYERNAME0 resigned." for the others
 			leader_defeat(g, c.who, 6, -1, 0);
+		}
+		return;
+	case Verb::Drop:
+		// Player::drop: "$PLAYERNAME0 dropped." (0xf0f0, RED) for the others, leave_game(7) -> Leader::defeat(7).
+		if (c.who >= 0 && c.who < kNumLeaders && c.who == play_who && (g.leaders[size_t(c.who)].flags & leaderflag::kValid)) {
+			game_message(g, -1, 0xf0f0, kMsgRed, "", -2, -5, c.who);
+			leader_defeat(g, c.who, 7, -1, 0);
 		}
 		return;
 	case Verb::Unqueue: {
@@ -721,6 +748,16 @@ bool CommandManager::issue_spline(const std::vector<std::array<int32_t, 2>>& poi
 			for (int b = 0; b < 4; b++) c.text += char(uint8_t(uint32_t(v) >> (8 * b)));
 		}
 	}
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_cannon_time() {
+	// issue_cannon_time @941260: single player says 0x166c (the front end, which knows the game is not LAN); a leader
+	// with none left sends nothing (the button is disabled then).
+	Command c;
+	c.verb = Verb::CannonTime;
+	c.num = 1;
 	local_.push_back(c);
 	return true;
 }

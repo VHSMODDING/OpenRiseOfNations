@@ -182,6 +182,10 @@ struct State {
 	int frame = 0;        // simulation frame (the clock: 900 frames per minute... 15 per second)
 	bool paused = false;
 	int speed = 2;  // 0 very slow .. 3 very fast
+	// The cannon button (IFaceMainBase::update_visibility): 0 hidden (single player or no cannon times), 1 disabled
+	// (none left or one running), 2 enabled; cannon_left = the console leader's cannon times for the clock's
+	// "  (CT: n)" (-1: cannon times off).
+	int cannon = 0, cannon_left = -1;
 	int graphic_tick = 0;  // 66 ms wall-clock ticks (blinks)
 	// Scenario highlight (ScenarioData hilite_option / hilite_object, IFaceButton::on_redraw): a command-card button whose
 	// option (plain option buttons) or object (train / research / build buttons) matches gets the rotating
@@ -301,7 +305,7 @@ private:
 	std::string help_key_at(int x, int y) const;
 	int ui_w_ = 0, ui_h_ = 0;
 	// Screen rects (UI pixels).
-	ron::IfaceRect base_, left_, mid_, right_, minimap_win_, map_, sel_win_, opt_win_, res_win_, display_btn_;
+	ron::IfaceRect base_, left_, mid_, right_, minimap_win_, map_, sel_win_, opt_win_, res_win_, display_btn_, cannon_btn_;
 	ron::IfaceRect card_[5][4];
 	std::vector<ron::IfaceRect> bar_buttons_;  // pause, advanced, ping, diplo, chat, stats (+ help, menu)
 	// Resource panel rects (window space).
@@ -334,6 +338,7 @@ enum : int {
 	kOptBuy = 57, kOptSell = 60,  // object = the good; Shift = x5 (500), Alt = all
 	kOptToggleResources = 314, kOptToggleMarket = 315, kOptToggleInfra = 316,
 	kOptToggleAdvanced = 128, kOptToggleIfaceMain = 317,
+	kOptCannonTime = 154,  // OPTION_CANNON_TIME: the bar's cannon button (LAN games with cannon times)
 	kOptDiplo = 163,  // OPTION_DIPLO: the bar's diplo button opens IFaceDiplo  // the bar's advanced_options button (player_profile.prefs bit 2)
 };
 

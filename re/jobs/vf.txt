@@ -1,2 +1,3 @@
-/private/tmp/claude-501/s/990910260287/scratchpad/vf.txt
-67dbb0-67e5e0
+re/decomp/notice/vf_asm.txt
+0067dbb0-0067dc40
+0067e57c-0067e5e0

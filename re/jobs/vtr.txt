@@ -1,0 +1,2 @@
+re/decomp/notice/vt_asm.txt
+007c4fa0-007c52c0
