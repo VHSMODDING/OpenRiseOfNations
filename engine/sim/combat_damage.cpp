@@ -939,7 +939,17 @@ int32_t take_damage(Game& g, Object& tgt, int32_t hp, int32_t frac, int32_t deat
 		deg = float(int32_t((uint64_t(find_angle(am->ex - am->sx, am->ey - am->sy)) * 360u) >> 32));  // presentation
 	}
 	const bool decoy = tu && (tu->unit_masks & umask::kDecoy);
-	// TODO(caravans): Caravans::new_danger.
+	// A land caravan captain killed outside allied territory, or by a building, flags its route as threatened
+	// (Caravans::new_danger @652464..): every caravan whose road passes nearby restarts its trade route.
+	if (tu && tu->o_up < 0 && (tu->ptype->unit_flags2 & 8) && tu->ptype->domain == kDomainGround) {
+		const int32_t tw = g.world.w(wcoord_of(tgt.x), wcoord_of(tgt.y)).who;
+		const Object* ao = (att_o >= 0 && att_who >= 0) ? g.object(att_who, att_o) : nullptr;
+		if (tw < 0 || !is_ally(g, tgt.who, tw) || (ao && is_wall(*ao))) {
+			if (tu->cara >= 0 && tgt.who >= 0 && tgt.who < 8 && size_t(tu->cara) < g.caravans[size_t(tgt.who)].size() &&
+			    (g.caravans[size_t(tgt.who)][size_t(tu->cara)].caravan_flags & 3) == 3)
+				caravans_new_danger(g, tgt.x, tgt.y, tgt.who);
+		}
+	}
 	if (is_wall(tgt)) {
 		if (tgt.who < 8) {
 			g.leaders[size_t(tgt.who)].buildings_lost++;

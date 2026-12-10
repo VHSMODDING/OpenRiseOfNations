@@ -9,6 +9,7 @@
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
+#include "sim/pathfinder.hpp"
 #include "sim/production_internal.hpp"
 #include "sim/search.hpp"
 #include "sim/spells.hpp"
@@ -326,13 +327,13 @@ int32_t caravans_init(Game& g, int32_t who, int32_t o) {
 	for (size_t i = 0; i < v.size(); i++) {
 		if (!(v[i].caravan_flags & 1)) {
 			r.cara = int16_t(i);
-			v[i] = r;
+			v[i] = std::move(r);
 			LD(g, who).caravan_mark = std::max<int32_t>(LD(g, who).caravan_mark, int32_t(i) + 1);
 			return int32_t(i);
 		}
 	}
 	r.cara = int16_t(v.size());
-	v.push_back(r);
+	v.push_back(std::move(r));
 	LD(g, who).caravan_mark = int32_t(v.size());
 	return int32_t(v.size()) - 1;
 }
@@ -340,9 +341,14 @@ int32_t caravans_init(Game& g, int32_t who, int32_t o) {
 void caravans_close(Game& g, int32_t who, int32_t slot) {
 	auto& v = g.caravans[size_t(who)];
 	if (slot < 0 || size_t(slot) >= v.size()) return;
-	v[size_t(slot)].caravan_flags &= uint8_t(~1);
-	v[size_t(slot)].who = -1;
-	v[size_t(slot)].o = -1;
+	// Caravans::close_caravan @73e350: no unit, no cities, the road and its search freed.
+	CaravanRec& r = v[size_t(slot)];
+	r.caravan_flags &= uint8_t(~1);
+	r.who = -1;
+	r.o = -1;
+	r.city2 = r.whom = r.city3 = r.whose = -1;
+	caravan_clear_temp_road(r);
+	r.road.clear();
 	while (!v.empty() && !(v.back().caravan_flags & 1)) v.pop_back();
 	LD(g, who).caravan_mark = int32_t(v.size());
 }
@@ -461,24 +467,165 @@ void add_trade_order(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t oxx, in
 }
 
 void end_trade_route(Game& g, Unit& u) {
-	// Unit::end_trade_route @5e3bd0 🟡: clear flags 2 | 4, drop the van links, recompute both cities.
-	CaravanRec* r = (u.cara >= 0 && size_t(u.cara) < g.caravans[size_t(u.who)].size()) ? &g.caravans[size_t(u.who)][size_t(u.cara)] : nullptr;
+	// Unit::end_trade_route @5e3bd0 (while playing, not while loading): UNIT_TRADE_ROUTE and the caravan's flags 2 | 4
+	// cleared, its road and road search freed; a TRADE action loses its load and leaves the van lists of both its
+	// buildings' cities (when active and valid), which recompute their trade.
+	if (g.scenario_loading) return;
+	CaravanRec* r = (u.cara >= 0 && u.who >= 0 && u.who < 8 && size_t(u.cara) < g.caravans[size_t(u.who)].size())
+	                    ? &g.caravans[size_t(u.who)][size_t(u.cara)]
+	                    : nullptr;
 	if (!r) return;
-	const int32_t c2 = r->city2, p2 = r->whom, c3 = r->city3, p3 = r->whose;
+	u.unit_masks &= ~0x200u;
 	r->caravan_flags &= uint8_t(~6);
-	auto unlink = [&](int32_t p, int32_t c) {
-		if (p < 0 || c < 0 || size_t(c) >= g.cities[size_t(p)].size()) return;
-		auto& v = g.cities[size_t(p)][size_t(c)].vans;
-		for (size_t i = 0; i < v.size(); i++)
-			if (v[i][0] == u.cara && v[i][1] == u.who) {
-				v.erase(v.begin() + std::ptrdiff_t(i));
+	caravan_clear_temp_road(*r);
+	r->road.clear();
+	if (action_type(u) != kTradeRoute) return;
+	Order* ord = update_action(g, u);
+	if (!ord) return;
+	ord->loaded = 0;
+	auto unlink = [&](int32_t o, int32_t who) {
+		if (o < 0 || who < 0 || who >= 8) return;
+		const Build* b = g.build(who, o);
+		if (!b || !b->alive() || !(b->flags & objflag::kActive) || b->city < 0) return;
+		if (size_t(b->city) >= g.cities[size_t(who)].size()) return;
+		City& c = g.cities[size_t(who)][size_t(b->city)];
+		if (!(c.city_flags & cityflag::kValid)) return;
+		for (size_t i = 0; i < c.vans.size(); i++)
+			if (c.vans[i][0] == u.cara && c.vans[i][1] == u.who) {
+				c.vans.erase(c.vans.begin() + std::ptrdiff_t(i));
 				break;
 			}
-		city_compute_trade(g, p, c);
+		city_compute_trade(g, who, b->city);
 	};
-	unlink(p2, c2);
-	unlink(p3, c3);
-	// TODO(trade): Caravan::clear_road / the stored road.
+	unlink(ord->ox, ord->whom);
+	unlink(ord->oxx, ord->whose);
+}
+
+// ---------------------------------------------------------------- roads (economy-spec 6.4)
+
+void caravan_clear_temp_road(CaravanRec& c) {
+	// Caravan::clear_temp_road @73de80
+	c.search.reset();
+	c.road_dir = c.road_gx = c.road_gy = c.road_count = 0;
+	c.making_road = 0;
+}
+
+namespace {
+
+// Caravans::reset_paths @73e060: every caravan still searching (of a valid, active leader) restarts its search.
+void caravans_reset_paths(Game& g) {
+	for (int32_t who = 0; who < 8; who++) {
+		if ((g.leaders[size_t(who)].flags & 3) != 3) continue;
+		for (int32_t i = 0; i < LD(g, who).caravan_mark && size_t(i) < g.caravans[size_t(who)].size(); i++) {
+			CaravanRec& c = g.caravans[size_t(who)][size_t(i)];
+			if ((c.caravan_flags & 1) && c.making_road) c.reset_road = 1;
+		}
+	}
+}
+
+// Caravan::restart_trade_route @73d070: the road and its search are dropped; a live unit repaths and rebuilds it
+// (trade_val is not recomputed).
+void caravan_restart_trade_route(Game& g, CaravanRec& c) {
+	c.road.clear();
+	caravan_clear_temp_road(c);
+	if (c.o < 0 || c.who < 0) return;
+	Unit* u = g.unit(c.who, c.o);
+	if (!u || !u->alive()) return;
+	repath(g, *u);
+	caravan_build_road(g, c);
+}
+
+}  // namespace
+
+int32_t caravan_build_road(Game& g, CaravanRec& c) {
+	// Caravan::build_road @73db10
+	c.road.clear();
+	auto valid_city = [&](int32_t who, int32_t ci) {
+		return who >= 0 && who < 8 && ci >= 0 && size_t(ci) < g.cities[size_t(who)].size() &&
+		       (g.cities[size_t(who)][size_t(ci)].city_flags & cityflag::kValid);
+	};
+	if (c.city2 < 0 || c.city3 < 0 || !valid_city(c.whom, c.city2) || !valid_city(c.whose, c.city3)) {
+		caravan_clear_temp_road(c);
+		return 0;
+	}
+	const int32_t ao = g.cities[size_t(c.whom)][size_t(c.city2)].o;
+	const int32_t bo = g.cities[size_t(c.whose)][size_t(c.city3)].o;
+	int32_t n;
+	if (c.making_road && !c.reset_road && c.search) {
+		n = find_road(g, c.road, ao, c.whom, bo, c.whose, c.o, c.who, true);
+	} else {
+		caravan_clear_temp_road(c);
+		c.reset_road = 0;
+		n = find_road(g, c.road, ao, c.whom, bo, c.whose, c.o, c.who, false);
+	}
+	if (n < 1) {
+		if (n < 0) return -1;
+		c.road.clear();
+		return 0;
+	}
+	// Post-processing, from the start end: land points become roads (World::set_road_at, flag 0x20); water runs keep a
+	// point (tolerance 0x180) then skip four, except near either end; the first and last points get flag 1.
+	std::vector<PathData> kept;
+	int32_t skip = 0;
+	while (!c.road.empty()) {
+		PathData p = c.road.back();
+		c.road.pop_back();
+		const int32_t tx = tcoord_of(p.x), ty = tcoord_of(p.y);
+		if ((g.world.t(tx, ty) & 0x30) == 0x20) {
+			if (skip != 0 && c.road.size() >= 5 && kept.size() >= 5) {
+				skip--;
+				continue;
+			}
+			skip = 4;
+			p.tol = 0x180;
+		} else {
+			g.world.set_road_at(tx, ty, true);
+			p.flags |= pathflag::kRoad;
+			skip = 0;
+		}
+		if (kept.empty() || c.road.empty()) p.flags |= pathflag::kFinal;
+		kept.push_back(p);
+	}
+	for (size_t i = kept.size(); i-- > 0;) c.road.push_back(kept[i]);
+	c.reset_road = 0;
+	c.making_road = 0;
+	caravans_reset_paths(g);
+	return int32_t(c.road.size());
+}
+
+void caravan_verify_road(Game& g, CaravanRec& c) {
+	// Caravan::verify_road @73d950: a road tile now blocked (TData 0x80 or occupancy 3) rebuilds the road.
+	for (const PathData& p : c.road) {
+		const uint16_t td = g.world.t(tcoord_of(p.x), tcoord_of(p.y));
+		if ((td & 0x80) || (td & 3) == 3) {
+			caravan_build_road(g, c);
+			return;
+		}
+	}
+}
+
+void caravans_new_danger(Game& g, int32_t x, int32_t y, int32_t pl) {
+	// Caravans::new_danger @73e0c0: every caravan with a route (flags 1 | 2) of pl or of a mutual ally restarts when
+	// its road passes within 0x600 of (x, y), or when it has no finished road.
+	for (int32_t who = 0; who < 8; who++) {
+		const Leader& L = g.leaders[size_t(who)];
+		if ((L.flags & 3) != 3) continue;
+		if (!(pl == who || (L.diplo[size_t(pl)] == 2 && g.leaders[size_t(pl)].diplo[size_t(who)] == 2))) continue;
+		for (int32_t i = 0; i < LD(g, who).caravan_mark && size_t(i) < g.caravans[size_t(who)].size(); i++) {
+			CaravanRec& c = g.caravans[size_t(who)][size_t(i)];
+			if ((c.caravan_flags & 3) != 3) continue;
+			bool restart = true;
+			if (!c.making_road && !c.road.empty()) {
+				restart = false;
+				for (const PathData& p : c.road)
+					if (vector_dist(p.x - x, p.y - y) < 0x601) {
+						restart = true;
+						break;
+					}
+			}
+			if (restart) caravan_restart_trade_route(g, c);
+		}
+	}
 }
 
 int32_t think_caravan(Game& g, Unit& u, bool force) {
@@ -534,11 +681,11 @@ int32_t think_caravan(Game& g, Unit& u, bool force) {
 }
 
 int32_t do_trade(Game& g, Unit& u, Order& ord) {
-	// Unit::do_trade @5ed270 (economy-spec 6.3). TODO(trade, economy-spec 6.4): Caravan::build_road and the road
-	// movement; without a road the caravan heads to the building it is not testing (the original's quirk), so a
-	// route never completes until roads are ported.
+	// Unit::do_trade @5ed270 (economy-spec 6.3): without a road the caravan heads to the building it is not testing
+	// (the original's quirk); with one it walks the road, whose stored orientation toggles at every call.
 	unit_set_anim(g, u, kCharDefault, 0, 1);
-	if (u.cara < 0) return 0;
+	if (u.cara < 0 || u.who < 0 || u.who >= 8 || size_t(u.cara) >= g.caravans[size_t(u.who)].size()) return 0;
+	if (g.caravans[size_t(u.who)][size_t(u.cara)].making_road) return 0;  // the search goes on in Unit::work
 	const int32_t pa = ord.whom;
 	int32_t a_o = ord.ox;
 	auto fail = [&]() {
@@ -625,10 +772,12 @@ int32_t do_trade(Game& g, Unit& u, Order& ord) {
 		ord.started = 1;
 		city_compute_trade(g, lpa, la);
 		city_compute_trade(g, lpb, lb);
-		// Caravan::build_road: TODO(trade) -> treated as "still searching" (< 0): walk toward A.
-		const City& ac = g.cities[size_t(lpa)][size_t(la)];
-		add_move_order(g, u, ac.x, ac.y, 1, false, kQueueFirst, false, -1, -1);
-		return 0;
+		if (caravan_build_road(g, r) < 0) {
+			// Still searching (or no road): walk toward A meanwhile.
+			const City& ac = g.cities[size_t(lpa)][size_t(la)];
+			add_move_order(g, u, ac.x, ac.y, 1, false, kQueueFirst, false, -1, -1);
+			return 0;
+		}
 	}
 	int32_t target_o = a_o, target_who = pa;
 	if (ord.loaded) {
@@ -651,6 +800,44 @@ int32_t do_trade(Game& g, Unit& u, Order& ord) {
 			ord.loaded = 1;
 			if (!(u.unit_masks & umask::kDecoy)) city_new_caravan(g, pb, cb, pa, ca);
 		}
+	}
+	CaravanRec& cr = g.caravans[size_t(u.who)][size_t(u.cara)];
+	if (!cr.road.empty()) {
+		// The road, its nearer end on top, becomes the unit's path; points within a tcoord of the previous one move
+		// sideways into a lane (x += dy / 3, y += dx / -3, from the original points); the top is popped and the far
+		// end is the pathed move's goal; a top in another region than the unit gets flag 4. The stored road is then
+		// inverted, so the next call walks it back.
+		const PathData& lo = cr.road.front();
+		const PathData& hi = cr.road.back();
+		if (vector_dist(lo.x - u.x, lo.y - u.y) < vector_dist(hi.x - u.x, hi.y - u.y))
+			std::reverse(cr.road.begin(), cr.road.end());
+		u.path = cr.road;
+		if (!u.path.empty()) {
+			int32_t px = u.path[0].x, py = u.path[0].y;
+			for (size_t i = 1; i < u.path.size(); i++) {
+				const int32_t cx = u.path[i].x, cy = u.path[i].y;
+				const int32_t dy = cy - py, dx = cx - px;
+				if (iabs(dy) <= 0xc0 && iabs(dx) <= 0xc0) {
+					u.path[i].x += dy / 3;
+					u.path[i].y += dx / -3;
+				}
+				px = cx;
+				py = cy;
+			}
+		}
+		const PathData popped = u.path.back();
+		u.path.pop_back();
+		// (a one-point road leaves the stale popped entry in list[0] in the original)
+		const PathData far = u.path.empty() ? popped : u.path.front();
+		add_move_order(g, u, far.x, far.y, 1, true, kQueueFirst, false, -1, -1);
+		if (!u.path.empty()) {
+			const PathData top = u.path.back();
+			if (g.world.get_tregion(tcoord_of(top.x), tcoord_of(top.y)) != g.world.get_tregion(tcoord_of(u.x), tcoord_of(u.y))) {
+				u.path.back().flags |= pathflag::kTransport;
+			}
+		}
+		std::reverse(cr.road.begin(), cr.road.end());
+		return 0;
 	}
 	const Build* T = g.build(target_who, target_o);
 	if (!T) return fail();

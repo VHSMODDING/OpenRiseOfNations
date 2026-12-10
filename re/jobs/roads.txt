@@ -1,0 +1,15 @@
+re/decomp/roads
+Caravan::.*
+Caravans::.*
+PathFinder::find_road.*
+PathFinder::astar_caravan_road
+PathFinder::calc_road_cost
+PathFinder::valid_roadcoord
+Unit::do_trade
+Unit::end_trade_route
+Unit::work
+World::set_road_at
+PathFinder::kill_lists
+PathFinder::insert_open
+PathFinder::.*open.*
+PathFinder::.*closed.*

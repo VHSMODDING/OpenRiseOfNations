@@ -383,12 +383,17 @@ struct FarmRec {
 	std::array<std::array<uint8_t, 4>, 4> status{};  // [x][y] 0 bare, 1 growing, 2 ripe, 3 harvested
 };
 
-// A land caravan's route record (Caravan, 0x50; economy-spec 6.1). The road (Stack<PathData>) and the sliced road
-// search are TODO (caravans walk without roads; economy-spec 6.4).
+// A land caravan's route record (Caravan, 0x50; economy-spec 6.1, 6.4): the cities, the road (Stack<PathData>
+// +0x10, top = the end nearest the caravan) and the time-sliced road search (making_road +0x20, reset_road +0x24, the
+// search trees +0x28..+0x30, dir0 +0x34, goal +0x38 / +0x3c, expansions +0x40; movement-spec 12.2).
 struct CaravanRec {
 	int16_t city2 = -1, whom = -1, city3 = -1, whose = -1, cara = -1, o = -1;
 	uint8_t caravan_flags = 0;  // 1 in use, 2 route assigned, 4 a round trip completed
 	int8_t who = -1;
+	std::vector<PathData> road;
+	int32_t making_road = 0, reset_road = 0;
+	std::unique_ptr<SavedSearch, SavedSearchDel> search;
+	int32_t road_dir = 0, road_gx = 0, road_gy = 0, road_count = 0;
 };
 
 // An active spell on a caster (ActiveSpell, 12 bytes; Caster's Array<ActiveSpell>): type, start frame, end frame.

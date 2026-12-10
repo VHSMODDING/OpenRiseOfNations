@@ -17,6 +17,8 @@
 
 namespace ron::sim {
 
+struct CaravanRec;
+
 class Game;
 struct Group;
 struct Leader;
@@ -228,6 +230,11 @@ void add_trade_order(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t oxx, in
 int32_t do_trade(Game& g, Unit& u, Order& o);     // Unit::do_trade @5ed270
 int32_t think_caravan(Game& g, Unit& u, bool force);  // Unit::think_caravan @5f5650
 void end_trade_route(Game& g, Unit& u);          // Unit::end_trade_route @5e3bd0
+// Roads of the caravans (economy-spec 6.4).
+void caravan_clear_temp_road(CaravanRec& c);           // Caravan::clear_temp_road @73de80: frees the sliced search
+int32_t caravan_build_road(Game& g, CaravanRec& c);    // Caravan::build_road @73db10: < 0 still searching / failed
+void caravan_verify_road(Game& g, CaravanRec& c);      // Caravan::verify_road @73d950
+void caravans_new_danger(Game& g, int32_t x, int32_t y, int32_t pl);  // Caravans::new_danger @73e0c0
 void group_action_trade(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t oxx, int32_t whose, QueuePos q);
 
 // ---------------------------------------------------------------- views (sim/view.hpp)

@@ -77,6 +77,12 @@ int32_t calc_cost(Game& g, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32
 bool valid_ucoord(Game& g, Unit& u, int32_t x, int32_t y, uint32_t key);
 bool valid_tcoord(Game& g, const Unit& u, int32_t tx, int32_t ty);
 bool valid_wcoord(Game& g, const Unit& u, int32_t x, int32_t y, int32_t depth, int32_t gx, int32_t gy);
+// PathFinder::find_road @688a40 (resume = find_road_restore @685950): a road from building (so, sp) to (dO, dp),
+// for the caravan of unit (uo, up) when uo >= 0 (8-connected, time-sliced into its Caravan record) or for a building
+// road (uo < 0: 4-connected). Pushes the road points (top = next to the start) and returns their count; -1 on failure
+// or while a caravan's search is still running (movement-spec 12).
+int32_t find_road(Game& g, std::vector<PathData>& stack, int32_t so, int32_t sp, int32_t dO, int32_t dp, int32_t uo,
+                  int32_t up, bool resume);
 // PathFinder::kill_lists @687ae0: empties the pathfinder's own trees.
 void kill_lists(PathFinder& pf);
 

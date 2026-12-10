@@ -426,7 +426,9 @@ void resolve_unit_collision(Game& g, Unit& u, int32_t x, int32_t y) {
 		// TODO(gather): a GATHER action whose target is an active wall-type building covering my tile ->
 		// kill_current_order, return.
 	} else if (act) {
-		if (order_is_targeted(act->type)) {
+		// Action vtable +0x18 is is_attack (AttackOrder / StrafeOrder / GroupAttackOrder / the attack-ground orders;
+		// a folded `return 0` elsewhere, TradeOrder included), then +0x3c get_target_order.
+		if (order_is_attack(act->type) && order_is_targeted(act->type)) {
 			if (act->ox == bo && act->whom == bw) {
 				// B is my target. vtable +0x2c of the current order: true for GroupMoveOrder, false for MoveOrder.
 				Order* cur = update_order(u);

@@ -1,0 +1,7 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/road_callers.txt
+1
+Caravan::verify_road
+Caravans::new_danger
+Caravan::restart_trade_route
+Caravan::build_road
+Caravan::process

@@ -10,6 +10,9 @@
 #include <utility>
 
 #include "sim/compass.hpp"
+#include "sim/fog.hpp"
+#include "sim/guys.hpp"
+#include "sim/placement.hpp"
 #include "sim/game.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
@@ -26,6 +29,7 @@ struct PathNode {
 	int32_t length = 0, estimate = 0, value = 0, timeout = 0;
 	uint32_t metric = 0;  // cell index (the BRTree keys are unsigned)
 	uint8_t transport = 0, building = 0;
+	int16_t z_val = 0;  // road searches: the tile height, negated on a road (calc_road_cost)
 	PathNode* parent = nullptr;
 };
 
@@ -981,6 +985,245 @@ int32_t find_upath_restore(Game& g, std::vector<PathData>& stack, int32_t who, i
 	const int32_t r = find_upath_body(g, stack, u.x, u.y, who, o, false);
 	pf.saving = 0;
 	return r;
+}
+
+// ---------------------------------------------------------------- roads (movement-spec 12)
+
+namespace {
+
+// The road endpoint of a building (find_road step 1): a city's centre tile, else the far corner of its footprint.
+bool road_end(const Game& g, int32_t o, int32_t who, int32_t* tx, int32_t* ty) {
+	const Object* b = g.object(who, o);
+	if (!b || !b->ptype) return false;
+	if (is_city_type(*b->ptype)) {
+		*tx = tcoord_of(b->x);
+		*ty = tcoord_of(b->y);
+	} else {
+		const Footprint f = footprint(*b->ptype, b->x, b->y);
+		*tx = f.x0 + f.w - 1;
+		*ty = f.y0 + f.h - 1;
+	}
+	return true;
+}
+
+// WallData::covers_tile @6439b0 for a city (BuildTypeData::is_city) building (o, who).
+bool city_covers(const Game& g, int32_t o, int32_t who, int32_t tx, int32_t ty) {
+	const Object* b = g.object(who, o);
+	if (!b || !b->ptype || !is_city_type(*b->ptype)) return false;
+	const Footprint f = footprint(*b->ptype, b->x, b->y);
+	return f.x0 <= tx && tx < f.x0 + f.w && f.y0 <= ty && ty < f.y0 + f.h;
+}
+
+// PathFinderData::valid_roadcoord @688740 (Coords).
+bool valid_roadcoord(const Game& g, int32_t x, int32_t y, int32_t px, int32_t py, int32_t so, int32_t sp, int32_t dO,
+                     int32_t dp) {
+	const World& w = g.world;
+	if (x < 0 || y < 0 || x >= w.tile_xs * 0xc0 || y >= w.tile_ys * 0xc0) return false;
+	const int32_t tx = tcoord_of(x), ty = tcoord_of(y);
+	const uint16_t td = w.t(tx, ty);
+	if (!g.pathfinder.can_transport && (td & 0x30) == 0x20) return false;
+	const bool occupied = (td & 3) == 3 || (td & 0x80);
+	if (((td & 0x4000) || occupied) && ((td & 0x4000) || (td & 0x30) != 0x10)) {
+		// Blocked and not a plain road: only an occupied tile of the source or destination city's footprint.
+		if (!occupied) return false;
+		if (!city_covers(g, so, sp, tx, ty) && !city_covers(g, dO, dp, tx, ty)) return false;
+	}
+	if (px == x || py == y) return true;
+	return valid_roadcoord(g, x, py, px, py, so, sp, dO, dp) || valid_roadcoord(g, px, y, px, py, so, sp, dO, dp);
+}
+
+// PathFinder::calc_road_cost @686300: one game_random draw per call.
+int32_t calc_road_cost(Game& g, PathNode& n, int32_t sp, int32_t dp, int32_t d) {
+	const PathFinder& pf = g.pathfinder;
+	const World& w = g.world;
+	int32_t r = g.rnd_draw(20);
+	int32_t cost = r + pf.road_base_val;
+	const int32_t tx = tcoord_of(n.x), ty = tcoord_of(n.y);
+	const uint16_t td = w.t(tx, ty);
+	const uint16_t kind = td & 0x30;
+	if (kind == 0x20) {
+		if (pf.avoid_sea) cost += pf.road_avoid_sea;
+		else if ((w.t(tcoord_of(n.parent->x), tcoord_of(n.parent->y)) & 0x30) != 0x20) cost += pf.road_cross_coast;
+		n.z_val = 0;
+	} else {
+		bool friendly = false;
+		const WData& wd = w.w(tx >> 2, ty >> 2);
+		if (wd.who < 0) {
+			cost += pf.road_noone;
+		} else {
+			const int32_t o = wd.who;
+			const bool mutual = sp == o || (g.leaders[size_t(o)].diplo[size_t(sp)] == 2 &&
+			                                g.leaders[size_t(sp)].diplo[size_t(o)] == 2);
+			if (mutual && is_ally(g, o, dp)) friendly = true;
+			else cost += pf.road_enemy;
+		}
+		if ((td & 0x6000) == 0x2000 && kind != 0x10) cost += pf.road_bad_path;
+		if (wd.flags & 8) cost += pf.road_river * 2, r += pf.road_river * 2;
+		if (td & 0x800) cost += pf.road_river, r += pf.road_river;
+		int16_t z = int16_t(find_tcoord_z(g, tx, ty, 0));
+		if (z < 1) z = 0;
+		n.z_val = z;
+		const int16_t pz = n.parent->z_val;
+		int32_t m = iabs(int32_t(z) - iabs(int32_t(pz)));
+		if (m > pf.road_z_max) m = pf.road_z_max;
+		r += m * 3;
+		cost += m * 3;
+		if (kind == 0x10) {
+			// On a road: a friendly road keeps only half of the draw-free part after a road step, else a small toll.
+			if (friendly) cost = pz < 0 ? (cost - r) / 2 : cost + pf.road_bad_path / 8;
+			else cost = pz < 0 ? cost - r : cost + pf.road_bad_path * 4;
+			n.z_val = int16_t(-z);
+		} else {
+			cost += friendly ? pf.road_bad_path / 8 : pf.road_bad_path * 4;
+		}
+	}
+	if (!was_seen(g, tx >> 1, ty >> 1, sp)) cost *= 2;
+	if (d & 1) cost = (cost * 7) / 5;
+	return cost;
+}
+
+// Moves the three search trees (open, refs, closed) and their nodes from `from` into `to` (emptied first); the
+// valid cache and block snapshot of each side stay where they are (astar_caravan_road's slice / resume).
+void take_trees(SavedSearch& to, SavedSearch* from) {
+	to.open.clear();
+	to.refs.clear();
+	to.closed.clear();
+	to.nodes.clear();
+	to.seq = 0;
+	if (!from) return;
+	to.open = std::move(from->open);
+	to.refs = std::move(from->refs);
+	to.closed = std::move(from->closed);
+	to.nodes = std::move(from->nodes);
+	to.seq = from->seq;
+	from->open.clear();
+	from->refs.clear();
+	from->closed.clear();
+	from->nodes.clear();
+	from->seq = 0;
+}
+
+// PathFinder::astar_caravan_road @685990: 1 found (the road pushed, from the goal's parent back to the node after the
+// start, tiles without TData 0x4000), 0 no road, -1 sliced (a caravan's search is stored in its record) or a
+// building road over budget.
+int32_t astar_caravan_road(Game& g, std::vector<PathData>& stack, int32_t so, int32_t sp, int32_t dO, int32_t dp,
+                           int32_t cara, int32_t cpl) {
+	PathFinder& pf = g.pathfinder;
+	const World& w = g.world;
+	CaravanRec* C = cara >= 0 && cpl >= 0 && cpl < 8 && size_t(cara) < g.caravans[size_t(cpl)].size()
+	                    ? &g.caravans[size_t(cpl)][size_t(cara)]
+	                    : nullptr;
+	const bool ortho = cara < 0;
+	int32_t dir0, gx, gy;
+	SavedSearch* L;
+	if (!C || !C->making_road) {
+		const PathData st = pop(stack);
+		const PathData gl = pop(stack);
+		gx = gl.x;
+		gy = gl.y;
+		L = &own_lists(pf);
+		PathNode n;
+		n.x = st.x;
+		n.y = st.y;
+		n.metric = uint32_t(w.tile_xs * tcoord_of(st.y) + tcoord_of(st.x));
+		n.length = 0;
+		n.timeout = 1;
+		n.estimate = n.value = (vector_dist(st.x - gx, st.y - gy) * 60) / 192;
+		n.z_val = int16_t(find_tcoord_z(g, tcoord_of(st.x), tcoord_of(st.y), 0));
+		L->insert_open(L->new_node(n));
+		const int32_t dx = st.x - gx, dy = st.y - gy;
+		if (iabs(dy) < iabs(dx)) dir0 = (gx < st.x ? 4 : 0) + 3;
+		else dir0 = gy < st.y ? 1 : 5;
+	} else {
+		// Resume: the pathfinder's open / refs / closed trees are freed and the caravan's adopted (its valid cache and
+		// block snapshot stay), then the direction and the goal.
+		L = &own_lists(pf);
+		take_trees(*L, C->search.get());
+		C->search.reset();
+		dir0 = C->road_dir;
+		gx = C->road_gx;
+		gy = C->road_gy;
+		C->making_road = 0;
+	}
+	int32_t count = 0;
+	while (!L->open.empty()) {
+		PathNode* P = L->first_open_node();
+		const bool at_goal = iabs(P->x - gx) + iabs(P->y - gy) < 1;
+		if (at_goal && count < 0xc80) {
+			for (PathNode* q = P->parent; q && q->parent; q = q->parent)
+				if (!(w.t(tcoord_of(q->x), tcoord_of(q->y)) & 0x4000)) stack.push_back(PathData{q->x, q->y, 0x60, 0});
+			return 1;
+		}
+		if (at_goal || count > 0xc7f) {
+			// Time slice: building roads give up; a caravan keeps the search for its next build_road.
+			if (!C) return -1;
+			L->insert_open(P);
+			C->making_road = 1;
+			C->search.reset(new SavedSearch());
+			take_trees(*C->search, L);
+			C->road_dir = dir0;
+			C->road_gx = gx;
+			C->road_gy = gy;
+			C->road_count = count;
+			return -1;
+		}
+		for (int32_t k = 1; k <= 8; k++) {
+			int32_t d = dir0 + k;
+			if (d > 8) d -= 8;
+			if (ortho && (d & 1)) continue;
+			PathNode N;
+			N.x = move_x[d] * 0xc0 + P->x;
+			N.y = move_y[d] * 0xc0 + P->y;
+			N.metric = uint32_t(int32_t(P->metric) + w.tile_xs * move_y[d] + move_x[d]);
+			if (!valid_roadcoord(g, N.x, N.y, P->x, P->y, so, sp, dO, dp)) continue;
+			count++;
+			N.parent = P;
+			int32_t c = calc_road_cost(g, N, sp, dp, d);
+			if (N.x == gx && N.y == gy) c /= 2;
+			N.length = P->length + c;
+			if (L->closed.count(N.metric)) continue;
+			SavedSearch::OpenKey key;
+			if (const PathNode* dup = L->find_open(N.metric, &key)) {
+				if (dup->length <= N.length) continue;
+				L->open.erase(key);
+				L->refs.erase(N.metric);
+			}
+			// Heuristic: building roads |N - G| x 60 / 384; caravans vector_dist(N.x - gx, -gy) x 40 / 16 (the y term
+			// ignores N, as the original).
+			const int32_t h = ortho ? (vector_dist(N.x - gx, N.y - gy) * 60) / 384 : (vector_dist(N.x - gx, -gy) * 40) / 16;
+			N.estimate = h;
+			N.value = N.length + h;
+			N.timeout = P->timeout + 1;
+			L->insert_open(L->new_node(N));
+		}
+		L->closed[P->metric] = P;
+	}
+	return 0;
+}
+
+}  // namespace
+
+int32_t find_road(Game& g, std::vector<PathData>& stack, int32_t so, int32_t sp, int32_t dO, int32_t dp, int32_t uo,
+                  int32_t up, bool resume) {
+	PathFinder& pf = g.pathfinder;
+	const World& w = g.world;
+	int32_t sx, sy, gx, gy;
+	if (!road_end(g, so, sp, &sx, &sy) || !road_end(g, dO, dp, &gx, &gy)) return -1;
+	if (!resume) {
+		if (gx < 0 || gy < 0 || gx >= w.tile_xs || gy >= w.tile_ys || sx < 0 || sy < 0 || sx >= w.tile_xs ||
+		    sy >= w.tile_ys || (sx == gx && sy == gy))
+			return -1;
+		stack.push_back(PathData{gx * 0xc0 + 0x60, gy * 0xc0 + 0x60, 0x60, 0});
+		stack.push_back(PathData{sx * 0xc0 + 0x60, sy * 0xc0 + 0x60, 0x60, 0});
+	}
+	pf.avoid_land = 0;
+	pf.avoid_sea = w.w(sx >> 2, sy >> 2).region == w.w(gx >> 2, gy >> 2).region;
+	const Unit* u = uo >= 0 ? g.unit(up, uo) : nullptr;
+	pf.can_transport = u && unit_can_transport(*u);
+	const int32_t cara = u ? u->cara : -1;
+	const int32_t r = astar_caravan_road(g, stack, so, sp, dO, dp, cara, up);
+	kill_lists(pf);
+	return r < 0 ? -1 : int32_t(stack.size());
 }
 
 }  // namespace ron::sim

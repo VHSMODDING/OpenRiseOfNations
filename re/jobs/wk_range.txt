@@ -1,0 +1,2 @@
+/private/tmp/claude-501/s/805299336519/scratchpad/wk.asm
+0060d260-0060d340

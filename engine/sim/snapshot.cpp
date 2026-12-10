@@ -28,6 +28,7 @@ void io(Ar& a, Leader& l) {
 	blob(a, l, l.name, l.oil_patches, l.new_rares, l.prod_script, l.oil_wells, l.mil_trainers);
 }
 void io(Ar& a, City& c) { blob(a, c, c.vans, c.name); }
+void io(Ar& a, CaravanRec& c) { blob(a, c, c.road, c.search); }
 void io(Ar& a, PlacedRange& r) { blob(a, r, r.solid, r.tiles); }
 void io(Ar& a, HeroRec& h) { blob(a, h, h.spells); }
 void io(Ar& a, NukeBlast& n) { blob(a, n, n.damaged); }
