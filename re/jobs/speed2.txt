@@ -1,0 +1,3 @@
+re/decomp/speedstats
+ScenarioFuncSet::is_zoomed_in$
+ScenarioFuncSet::is_zoomed_out$

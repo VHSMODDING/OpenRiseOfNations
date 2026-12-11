@@ -185,6 +185,7 @@ void walk(Ar& a, Game& g) {
 	M(g.game_over);
 	M(g.victory_checked);
 	M(g.musical_chairs);
+	M(g.player_speed);
 	M(g.nukes);
 	M(g.pop_warned);
 	M(g.caravan_warned);

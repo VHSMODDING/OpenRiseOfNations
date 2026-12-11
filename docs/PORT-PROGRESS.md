@@ -269,9 +269,9 @@ Liste soldée le 2026-12-10 (voir le journal) ; la dernière (alerte 2683 du hé
      Dialoguer / ac allié / ac tous, colonne chat_state 0/1/2 = normal / destinataire de « Dialoguer » / ignoré),
      titres (Diplomatie / Négocier), boutons exiger / tribut affichant les montants (on_button_redraw), titres de
      draw_titles, verrou des équipes 0xe740, war_blocked, say_no_war (0x5f00 / 0x5f14 / 0x5f28, corrigé le 2026-12-05). Fenêtre de fin de partie (EndGameWin), écran de statistiques
-     (AchieveWin : onglet Partie, 6 tableaux, 6 graphiques) et nubs (misc_point) faits le 2026-12-10. Restent (approximations
-     notées) : événements de bataille et de nuke de la chronologie (Leader::process_event_frame, Ammo::do_damage non
-     journalisés), seuil exact du zoom des stats de vitesse, compteurs de vitesse synchronisés (locaux ici).
+     (AchieveWin : onglet Partie, 6 tableaux, 6 graphiques) et nubs (misc_point) faits le 2026-12-10. Chronologie complète
+     (batailles, nukes, minuteries de victoire) et compteurs de vitesse synchronisés (commande PLAYER_SPEED) faits le
+     2026-12-11 : l'interface est terminée.
 2. **Carte de commandes** : terminée le 2026-12-03 (patrouille QUEUE_LAST, tir au sol des avions, emballage /
    déballage de l'artillerie, messages « hors de portée » / « territoire allié »). Historique : GUARD, FOLLOW, ATTACK_GROUND et ADVANCE faits (2026-12-02). Transformation en barge
    simulée (2026-12-02). Boutons TRANSPORT / DISEMBARK et barge de marines faits
@@ -1276,7 +1276,7 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   depuis `g.events` (1 cité capturée / perdue, 2 défaite → resigned / disconnected / eliminated, 3 victoire, 22 cité
   fondée / merveille), légende check / uncheck cliquable (display_who).
 - Stats de vitesse (`_playerSpeed`) : clics (minicarte / carte principale), raccourcis, groupes formés / activés,
-  images zoomées (seuil approché : niveau ≥ 5).
+  images zoomées (niveau ≥ 5, confirmé le 2026-12-11 dans Game::do_frame : niveaux 5 et 6).
 - Menu : Statistiques de jeu (menu et fin de partie) ouvre AchieveWin ; Fermer / Entrée / Échap reviennent à la
   fenêtre d'origine. Crochet de test `RON_GAME_MENU=5 [RON_ACHIEVE_TAB=n]`.
 - Nubs : `drawMiscPoints` (GraphicWinXML::draw_points @519550, re/jobs/points.txt) — n-ième IFACETEX misc_point (ref
@@ -1610,3 +1610,46 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     système de tutoriel est absent du port ;
   - blocage de la graine 3 (ci-dessus) ;
   - TODO(handicap) dans costs.cpp.
+
+### 2026-12-11 — Handicap, stats de vitesse synchronisées, chronologie des batailles
+
+- Handicap (`engine/sim/econ_income.cpp`) : `get_handicap` complet (LeaderData::get_handicap @6da740) :
+  - en multijoueur, data[0] de l'entrée `handicaps` du lobby ;
+  - en solo, l'index est décalé selon la difficulté : +10 (très facile) et +5 (facile) pour les humains, +10
+    (difficile) et +16 (très difficile) pour l'ordinateur ;
+  - `get_gather_handicap` et le territoire l'utilisent (l'ancien `get_handicap_mp` de territory.cpp est retiré).
+- `train_time` (ObjectData::train_time @6508c0) : les deux TODO(handicap) sont soldés :
+  - en multijoueur, ×(200 - handicap) / 200 sur la formation des unités et sur la recherche ;
+  - Président (0x163) près du producteur : / (thepresident_unit_build_speed + 100).
+- Stats de vitesse synchronisées, comme l'original :
+  - nouvelle commande PLAYER_SPEED (opcode 79 = 'O', CommandManager::issue_player_speed @943100) ;
+  - huit compteurs u8 (`_playerSpeed`, Player::accum_*), envoyés quand frame & 7 == siège local, puis remis à zéro ;
+  - CommandPackage::process_player_speed @943730 les ajoute à `Game::player_speed` (par chef, sauvé dans
+    l'instantané) ;
+  - AchieveWin onglet 6 affiche les totaux synchronisés de chaque joueur, et non plus seulement ceux du joueur local.
+- Seuil du zoom confirmé (Game::do_frame : niveaux 5 et 6 = zoomé ; ScenarioFuncSet::is_zoomed_in teste > 5).
+- Chronologie (`leader_process_event_frame`, Leader::process_event_frame @6ec180, étape 18 de do_frame) :
+  - toutes les 50 images : totaux et moyennes lissées ×100 (u16) des morts, victimes, coups portés et reçus ;
+  - bataille gagnée ou perdue quand (âge + 1) × 125 ≤ morts + victimes, avec un écart d'au moins âge × 10 + 20 et
+    au plus une bataille toutes les 1800 images ;
+  - nouvel événement 47 (Achieve::add_event) : batailles (0 / 1), explosion nucléaire (7, Ammo::do_damage),
+    minuteries de victoire des merveilles et du territoire (8 / 9, GameDaemon::process_victory) ;
+  - la chronologie d'AchieveWin affiche ces icônes.
+- Musique : l'humeur du JukeBox suit les combats du joueur local (`leader_music_mood`, la partie JukeBox de
+  process_event_frame : économique sous 300, victoire / défaite au-delà de 600 selon coups portés - reçus et le
+  score ±200).
+- Correction : Object::do_damage ajoutait aussi les coups au compteur +0xa5c de la cible ; l'original met ceux-ci
+  dans +0xa5e (coups reçus, `hits_taken_current_frame`). Ces compteurs n'étaient jamais remis à zéro : c'est fait par
+  process_event_frame.
+- `ron-sim` affiche en fin de partie les événements 47 et les totaux de bataille de chaque chef.
+- Vérifications :
+  - europe f3000 `4cf6f800a9f7828a` identique à HEAD 8a61630 avant les compteurs de bataille (handicap et stats de
+    vitesse sans effet en solo) ; cegeneral3 `7ec7410a2afabfb9` inchangé ;
+  - tut1 avec 30 hoplites contre 30 (`--spawn`) : défaite de Boadicée et victoire de Rome à f200 ; instantané à
+    f150 en pleine bataille identique ; déterminisme OK ;
+  - cemicrowars, 40 fusiliers contre 40 : pic de 442 sous le seuil de 750 de l'âge 5, donc pas d'événement,
+    conforme à la formule ;
+  - ronmap : l'onglet Vitesse affiche 44 % zoomé (400 images sur 900) ; sauvegarde à f880 rechargée par
+    instantané et par rejeu : 45 % dans les deux cas ;
+  - les empreintes changent à partir de ce lot (nouveaux champs du Leader parcourus, +0xa5e séparé) : europe f9000
+    `17fd6c199710545d`.

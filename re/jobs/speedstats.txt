@@ -1,0 +1,5 @@
+re/decomp/speedstats
+CommandManager::issue_player_speed$
+CommandPackage::process_player_speed$
+Leader::process_event_frame$
+Achieve::add_event$

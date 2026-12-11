@@ -62,6 +62,7 @@ void leader_gather(Game& g, int32_t who);
 void leader_calc_gather(Game& g, int32_t who, int32_t* out);
 void leader_calc_resource_caps(Game& g, int32_t who);  // Leader::calc_resource_caps @6ce900
 void leader_do_gather(Game& g, int32_t who);           // Leader::do_gather @6ce450
+int32_t get_handicap(const Game& g, int32_t who);         // LeaderData::get_handicap @6da740
 int32_t get_gather_handicap(const Game& g, int32_t who);  // LeaderData::get_gather_handicap @6d66a0
 // LeaderData::calc_resource_bonuses @6db030 (leader-wide multipliers; also on 8.8 multiplier arrays).
 void calc_resource_bonuses(const Game& g, int32_t who, int32_t* out);

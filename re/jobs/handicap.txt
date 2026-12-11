@@ -1,0 +1,3 @@
+re/decomp/handicap
+LeaderData::get_handicap$
+LeaderData::get_gather_handicap$

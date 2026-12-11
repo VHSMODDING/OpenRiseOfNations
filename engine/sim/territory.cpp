@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "sim/territory.hpp"
+#include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/production_internal.hpp"
 #include "sim/rules_xml.hpp"
@@ -52,15 +53,6 @@ int32_t shrink(int32_t d) {
 	if (d < 9) d = imul(d, 2) / 3;
 	if (d < 5) d = d / 2;
 	return d;
-}
-
-// LeaderData::get_handicap @6da740, multiplayer branch only (the territory pass calls it only for human seats with
-// semaphore byte0 & 4): the lobby handicap's rules category data[0] (handicaps entry +0x3c).
-int32_t get_handicap_mp(const Game& g, int32_t who) {
-	const int32_t h = g.leaders[size_t(who)].handicap;
-	const CategoryList* cl = g.rules ? g.rules->category_list("handicaps") : nullptr;
-	if (!cl || h < 0 || size_t(h) >= cl->items.size()) return 0;
-	return cl->items[size_t(h)].data[0];
 }
 
 // Per-leader terms computed once per call (the original's eight stack arrays).
@@ -179,7 +171,7 @@ int32_t compute_reg_territory(Game& g, int32_t r, int32_t full) {
 			t.bonus += imul(K("russian_borders_per_age"), civic) + rb;
 			t.city_range += imul((rb != 0 ? 1 : 0) + civic, lim_civic);
 		}
-		const int32_t h = ((L.flags & leaderflag::kHuman) && g.multiplayer) ? get_handicap_mp(g, p) : 0;
+		const int32_t h = ((L.flags & leaderflag::kHuman) && g.multiplayer) ? get_handicap(g, p) : 0;
 		t.bonus += (h + 15) / 25;
 		t.fort_range = imul(t.fort_level, lim_city) + t.city_range;
 	}

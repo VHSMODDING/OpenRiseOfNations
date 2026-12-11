@@ -2424,7 +2424,8 @@ q = v / 16;  hp_int = q / 16;  frac = q % 16       // C truncation; 1/16-hp rema
 ```
 
 Then leader bookkeeping (all walked LeaderData, so part of the checksum): `hits_current_frame` (+0xa5c) of
-attacker and target += 1, or 5 when the attacker is siege and the target a building; if owners differ:
+the attacker and `hits_taken_current_frame` (+0xa5e) of the target's owner (`whom`) += 1, or 5 when the attacker is
+siege and the target a building (Leader::process_event_frame folds and zeroes them every 50 frames); if owners differ:
 `leaders[att.who].treaties[whom] |= 2` and `leaders[whom].treaties[att.who] |= 2` (LeaderData +0x94, the
 "has attacked" bit), and the target owner's stamps `attack_stamp` / `raid_stamp` / `capital_stamp` / `ally_stamp`
 (+0xf4 / +0x114 / +0x134 / +0x154, indexed by the attacker's player) and the city +0x14/+0x18 stamps are set with

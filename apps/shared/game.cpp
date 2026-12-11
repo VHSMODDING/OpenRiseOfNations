@@ -4,6 +4,7 @@
 
 #include <ctime>
 #include "assets/strings.hpp"
+#include "sim/capture.hpp"
 #include "sim/ai.hpp"
 #include "sim/economy.hpp"
 #include "sim/groups.hpp"
@@ -936,6 +937,12 @@ void MapRenderer::stepSimulation(int frames) {
 			_timeMs += kSimFrameMs;  // the virtual clock: graphic ticks advance with the frames
 			cameraStep(kSimFrameMs);
 		}
+		// Game::do_frame @591ef0: the seat whose turn it is (frame & 7) sends its speed counters.
+		if ((_game->frame & 7) == localPlayer() && !_game->game_over) {
+			_cm.play = _cm.play_who = localPlayer();
+			_cm.issue_player_speed(_playerSpeed);
+			_playerSpeed.fill(0);
+		}
 		_cm.process_turn(*_game);
 		if (g_lan) {
 			const int32_t f = _game->frame;
@@ -954,10 +961,14 @@ void MapRenderer::stepSimulation(int frames) {
 		fillScriptInput();
 		_game->do_frame();
 		recordAchieve();
+		// Leader::process_event_frame's JukeBox part (every 50 frames, the console leader).
+		if (_audio && (_game->frame - 1) % 50 == 0) {
+			static const char* const kMoods[4] = {nullptr, "economic", "winning", "losing"};
+			if (const char* m = kMoods[ron::sim::leader_music_mood(*_game, localPlayer())]) _audio->set_music_mood(m);
+		}
 		if (_game->heights_changes != _heightsSeen) refreshTerrainHeights();
-		// Player speed: frames spent zoomed in (the default level and closer) or out. Approximation: the original
-		// syncs Player::synced_frames_zoomed_in / _out; the threshold is not read yet.
-		(_zoom >= 5 ? _playerSpeed.frames_zoomed_in : _playerSpeed.frames_zoomed_out)++;
+		// Game::do_frame: zoom levels 5 and 6 count as zoomed in, the others as zoomed out.
+		_playerSpeed[_zoom >= 5 ? kZoomedIn : kZoomedOut]++;
 		consumeScript();
 		_prevView = std::move(_curView);
 		indexPrevView();
@@ -2851,7 +2862,7 @@ void MapRenderer::handleKey(const KeyEvent& event) {
 		return;
 	}
 	if (handleGroupKey(event)) {
-		_playerSpeed.hotkeys++;
+		_playerSpeed[kHotkeys]++;
 		updateTitle();
 		return;
 	}
@@ -2870,7 +2881,7 @@ void MapRenderer::handleKey(const KeyEvent& event) {
 		return;
 	}
 	if (handleHotkey(event)) {
-		_playerSpeed.hotkeys++;
+		_playerSpeed[kHotkeys]++;
 		updateTitle();
 		return;
 	}
@@ -5515,15 +5526,15 @@ void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t 
 		return;
 	}
 	if (_sviewOn && modalMouse_up(p, false)) return;
-	_playerSpeed.clicks++;  // Achieve player speed: every click in the game, the minimap ones and the main map ones apart
+	_playerSpeed[kClicks]++;  // Achieve player speed: every click in the game, the minimap ones and the main map ones apart
 	if (hudVisible() && _hud.captures(int(p.x), int(p.y))) {
 		_hudPress = true;
 		const hud::Action a = _hud.mouse_down(int(p.x), int(p.y), right, _hudState);
-		if (a.kind == hud::ActionKind::MinimapLook || a.kind == hud::ActionKind::MinimapOrder) _playerSpeed.minimap_clicks++;
+		if (a.kind == hud::ActionKind::MinimapLook || a.kind == hud::ActionKind::MinimapOrder) _playerSpeed[kMinimapClicks]++;
 		handleHudAction_modifiers(a, m);
 		return;
 	}
-	_playerSpeed.mainmap_clicks++;
+	_playerSpeed[kMainmapClicks]++;
 	if (_pingPick) {  // Options::picked_spot: PING at the released point, or a ping path when dragged (right cancels)
 		if (right) {
 			_pingPick = false, _pingPath.clear();
@@ -5766,7 +5777,7 @@ bool MapRenderer::handleGroupKey(const KeyEvent& e) {
 		g = ControlGroup{};
 	} else if (ctrl) {
 		g = ControlGroup{};
-		_playerSpeed.groups_formed++;
+		_playerSpeed[kGroupsFormed]++;
 		if (_selected.empty() && _selectedBuilds.empty()) g.bookmark = true, g.at = _lookAt, g.zoom = _zoom;
 		else g.units = _selected, g.builds = _selectedBuilds;
 	} else if (pres() && pres()->hotkey_selection_disabled) {
@@ -5774,7 +5785,7 @@ bool MapRenderer::handleGroupKey(const KeyEvent& e) {
 	} else if (g.bookmark) {
 		_lookAt = g.at, _zoom = g.zoom;
 	} else if (!g.units.empty() || !g.builds.empty()) {
-		_playerSpeed.groups_activated++;
+		_playerSpeed[kGroupsActivated]++;
 		auto alive_units = [&] {
 			std::vector<std::pair<int32_t, int32_t>> v;
 			for (const auto& k : g.units) {
