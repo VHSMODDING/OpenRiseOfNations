@@ -277,6 +277,7 @@ public:
 	CtwBattle battle;
 	int32_t cur_espionage_level = 0, no_gov_hero = 0;
 	std::string battle_info_text;  // battle_override's advice text (the attack mouse-over)
+	std::vector<std::string> tileset_names;  // tilesets.xml in order (TileSet::available_tilesets; node tileset index)
 	// valid_tribes: LinkList<int,short> of the AI tribes still to play this round (ordered by a random metric),
 	// with its current node.
 	std::vector<std::pair<int32_t, int16_t>> valid_tribes;

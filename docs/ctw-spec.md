@@ -280,3 +280,40 @@ and no stalls:
 - custom scenarios fought (Granicus, Nile, Riches of Persia);
 - campaign ends: game_end 2 (capital lost), 1 (allied victory), 3 (last round).
 
+### 4.5 The tactical game (build_conquest_game @797c40)
+
+`net::ctw_battle_setup(g)` (engine/net/ctw_setup.cpp) turns g.battle into a skirmish `net::Setup`, so that every
+front end loads it like any game (`apply_setup`, `ctw_apply_battle_header`, `apply_game_options`, `Game::load`).
+
+- **Map.** The style's custom map (map_style 8: an install .scx, `.\conquest\...` made install-relative), else
+  one of ours from mapstyles CONQUESTMAP (CONQUESTMAPSEA over a sea link: the game's map types 0x18 / 0x19).
+  - Its tileset is the territory's (node `to`; `from` for map_style 5), the `random:` path's 7th field.
+  - Its size is rules mapsizes[map_size], Small when the battle keeps the setting.
+  - Its seed is the campaign seed (Map::new_map's).
+  - **Approximation:** the game builds the map with Map::new_map, which also places cities by map_style
+    (no city / player city / enemy city, build_empire with start_who / start_capital). Ours places every player's
+    start the same way (start_town).
+- **Players.** Battle slot k = scenario player k, peer 0 plays slot 0, tribes as set up (a barbarian slot plays
+  barbarian_tribe).
+  - Teams become diplomacy (setup_scenario_diplo: same team allied, else war). A custom map of a non-default style
+    keeps its own diplomacy, as the game skips setup_scenario_diplo then.
+- **Rules.**
+  - Through Setup::Options: resources, reveal, rush, start age, end age, elimination, victory, wonderwin, popwin.
+  - Through `ctw_apply_battle_header`: team style, game rules, score goal, time limit, econwin.
+
+`ron-ctw-check --attack --tactical N --play M` builds the first N battles of each campaign and lets the AI play
+300 frames of each. On seed 2, 6 battles per campaign (30 tactical games), with no failure:
+- the custom scenarios load: Thrace, Halicarnassus, Latium, Montenotte, Lodi, Mantua, Malta, Andes;
+- the generated maps use the territories' tilesets: jungle, arctic, steppe, tropical, Dirty.
+
+Still to do (3c continued), the layer the game adds after the map:
+- setup_scenario_bonuses (the leader's cards and national techs);
+- setup_scenario_rares (rare_conquest);
+- the WMD techs 0x26f..0x274 lost between non-allies;
+- reveal_buildings;
+- setup_reinforcements (arrival times drawn from the campaign Random, then the armies' arrival);
+- barbarians (Tribe::set_barbarian with the continent);
+- the style's setup / runtime scripts;
+- the battle ScriptHost's ctw_* natives on the campaign;
+- reading CtwBattleResult back from the game.
+
