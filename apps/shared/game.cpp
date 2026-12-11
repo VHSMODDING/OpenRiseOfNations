@@ -817,6 +817,8 @@ bool MapRenderer::placeUnit_x_y_angle_team(const std::string& name, float x, flo
 }
 
 // Units: translate(L) * rotate_z(angle) * scale(s, -s, s), s = unit scale x guy_scale (GuyOut::draw).
+// The cull mode is not flipped for this mirrored basis: D3D culls in screen space whatever the world matrix, so the
+// original's CULL CCW applies as is. Flipped, open meshes lost their outer faces (ship hulls, gun shields, wheels).
 void MapRenderer::drawUnitGraphic_anim_ms_x_y_angle_team_encoder(int graphic, int anim, double ms, float x, float y, float deg, int team, rg::Encoder& enc) {
 	drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(graphic, anim, ms, x, y, deg, team, 1, enc);
 }
@@ -842,7 +844,7 @@ void MapRenderer::drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(int graph
 		world = simd_mul(world, simd_mul(Rr, Rp));
 	}
 	const uint8_t* tc = kUnitTeamColors[std::clamp(team, 0, 8)];  // TeamColor::get_unit
-	_units.draw(enc, graphic, anim, ms, world, simd_make_float4(tc[0], tc[1], tc[2], 255) / 255.0f, true);
+	_units.draw(enc, graphic, anim, ms, world, simd_make_float4(tc[0], tc[1], tc[2], 255) / 255.0f, false);
 }
 
 void MapRenderer::encodeUnits(rg::Encoder& enc) {
@@ -862,7 +864,7 @@ void MapRenderer::encodeUnits(rg::Encoder& enc) {
 		                                    simd_make_float4(0, std::sin(pt), std::cos(pt), 0), simd_make_float4(0, 0, 0, 1));
 		const simd_float4x4 S = simd_matrix(simd_make_float4(s, 0, 0, 0), simd_make_float4(0, -s, 0, 0), simd_make_float4(0, 0, s, 0),
 		                                    simd_make_float4(0, 0, 0, 1));
-		_units.draw_ammo(enc, sh.ammo, _timeMs, simd_mul(T, simd_mul(R, simd_mul(P, S))), true);
+		_units.draw_ammo(enc, sh.ammo, _timeMs, simd_mul(T, simd_mul(R, simd_mul(P, S))), false);
 
 	}
 }
@@ -7503,7 +7505,7 @@ bool MapRenderer::modalMouse_up(Pt p, bool up) {
 // ScenarioData::draw_components @00997920: each add_flag is the ScenarioFlag piece (first_flag_piece + 2) at the tile
 // centre on the terrain, scale (3, -3, 3), angle 45, leader 0's colour, its "Banner Wave" clock offset by the position
 // ((frame + y * 17 + x * 13) % frames) * 67 ms. The banner is single-sided: with this matrix (the units' mirrored
-// basis) it faces the camera only with the cull mode left unflipped (checked by snapshot; the units flip).
+// basis) it faces the camera only with the cull mode left unflipped (checked by snapshot), as the units and projectiles.
 void MapRenderer::encodeFlags(rg::Encoder& enc) {
 	const ron::sim::ScriptPresentation* p = pres();
 	if (!p || p->flags.empty()) return;
