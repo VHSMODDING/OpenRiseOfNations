@@ -291,7 +291,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares ; reste 3c arrivée des renforts, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
+   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares, interface 2D (4) et sauvegardes par journal (5) ; reste : arrivée des renforts (géométrie de la carte), carte 3D, cartes stratégiques jouées depuis la carte, fenêtre de diplomatie du joueur). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1463,3 +1463,34 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - les chefs IA tiennent de 1 à 14 cartes.
 - Reste 3c : placement et arrivée des renforts (find_reinforcement_loc, merveille 0x211), armées de départ en plus
   (build_units), lecture des merveilles et villes. Puis 4 (interface) et 5 (sauvegardes).
+
+### 2026-12-11 — Conquête du monde (CtW), étapes 4 et 5 : interface et sauvegardes
+
+- Interface (`apps/shared/ctw_win.*`, `docs/ctw-spec.md` section 5). Le bouton « Conquer the World Campaigns »
+  ouvre la fenêtre CtW, qui propose :
+  - le choix de la campagne, de la nation et de la difficulté, et les campagnes sauvegardées ;
+  - la carte en 2D : la texture de sélection des pays (`<carte>.png`) recolorée par propriétaire, avec armées,
+    capitales, noms et liens d'attaque ;
+  - un panneau : tour, âge, tribut, attaque, cartes tactiques, fin de tour, sauvegarde ;
+  - les nouvelles.
+- Déroulement : `FrontEnd::tick`, appelé par App::frame hors du dessin, suit l'ordre de ConquestWin::exec. Les
+  popups synchrones de la campagne sont des dialogues modaux joués dans une boucle d'événements imbriquée.
+- Bataille : `App::startCtwBattle` construit le jeu tactique depuis `net::ctw_battle_setup`. Les crochets CtW de
+  MapRenderer::init passent par `g_ctw`. Au retour, `App::finishCtwBattle` lit `ctw_read_battle` et rouvre la
+  campagne.
+- Offres de l'IA au joueur : l'offre est gardée dans `CtwGame::offer`, et `ctw_player_answer_offer` l'accepte ou la
+  refuse. Avant, elle était perdue.
+- Sauvegardes (`engine/sim/ctw_journal.*`, section 6). La campagne ne tire que de son propre Random, donc une
+  sauvegarde est un journal : options de départ, décisions du joueur et réponses aux popups. Au chargement,
+  `ctw_replay` rejoue le tout, avec l'IA pas à pas entre deux décisions.
+  - Fichier texte `RONCTW 1` dans le dossier des sauvegardes, en `.ronctw`.
+  - Écrit par le bouton, puis après chaque bataille.
+  - Le format de ConquestSaveGame de l'original n'est pas lu.
+- `ron-ctw-check --play` enregistre son journal, l'écrit, le relit, le rejoue et compare les deux campagnes. Son
+  IA avance maintenant pas à pas, s'arrêtant aux mêmes points de décision que l'interface.
+- Captures : `ronmap <jeu> --menu ctw --snapshot x.png` montre l'écran de choix ; avec `RON_CTW_CAMPAIGN=<n>`, la
+  campagne n démarre et sa carte s'affiche. En mode capture, les fenêtres modales prennent leur premier bouton et
+  écrivent leur texte sur stderr (aucune entrée ne viendrait les fermer).
+- Reste : placement et arrivée des renforts (ils dépendent de la géométrie de la carte de campagne,
+  ConquestCountries), carte 3D, cartes stratégiques jouées depuis la carte, achats de cartes, fenêtre de diplomatie
+  ouverte par le joueur.

@@ -38,8 +38,8 @@ constexpr uint32_t kWhite = 0xFFFFFFFF, kBlack = 0xFF000000;
 const uint32_t kLabel = rgb(212, 212, 212), kSecondary = rgb(189, 205, 216), kButtonShadow = rgb(64, 64, 64);
 
 const char* const kDifficulty[6] = {"Easiest", "Easy", "Moderate", "Tough", "Tougher", "Toughest"};
-const char* const kScreenNames[9] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods", "load", "options", "credits"};
-constexpr int kOptionsScreen = 7, kCreditsScreen = 8;
+const char* const kScreenNames[10] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods", "load", "options", "credits", "ctw"};
+constexpr int kOptionsScreen = 7, kCreditsScreen = 8, kCtwScreen = 9;
 constexpr int kModsScreen = 5;
 constexpr int kSetupScreen = 4;
 constexpr int kSetupCell = 1000;  // + row * 8 + cell
@@ -308,6 +308,10 @@ void FrontEnd::showScreen(const std::string& name) {
 		showCredits();
 		return;
 	}
+	if (name == "ctw") {
+		showCtw();
+		return;
+	}
 	Screen s = kMain;
 	for (int i = 0; i < 4; i++) {
 		if (name == kScreenNames[i]) s = Screen(i);
@@ -449,7 +453,8 @@ void FrontEnd::menuAction(const std::string& name) {
 		showMods();
 	} else if (name == "credits") showCredits();
 	else if (name == "about") showAbout();
-	else if (name == "ctw" || name == "editor" || name == "skilltest" || name == "script_ide" || name == "solo_recorded" ||
+	else if (name == "ctw") showCtw();
+	else if (name == "editor" || name == "skilltest" || name == "script_ide" || name == "solo_recorded" ||
 	         name == "mp_recorded" || name == "steamqm" || name == "steamleaderboards" || name == "gamespy")
 		openDialog(tr("This feature is not available yet in OpenRiseOfNations."), {tr("OK")}, [](int, const std::string&) {});
 	else if (name == "back") {
@@ -970,7 +975,9 @@ void FrontEnd::renderInto(int dw, int dh, const rg::Output& out, Sz points) {
 	else if (_screen == kSetupScreen) drawSetup(L);
 	else if (int(_screen) == kOptionsScreen) drawOptions();
 	else if (int(_screen) == kCreditsScreen) drawCredits();
-	else drawList(L);
+	else if (int(_screen) == kCtwScreen) {
+		if (_ctwWin) _ctwWin->draw(_uiW, _uiH);
+	} else drawList(L);
 	drawPopup();
 	_ui.encode(dw, dh);
 }
@@ -1102,6 +1109,40 @@ void FrontEnd::keyOptions(const KeyEvent& e) {
 	if (_opts) _opts->key(e);
 }
 
+// ---------------------------------------------------------------- Conquer the World (ctw_win.hpp)
+
+void FrontEnd::showCtw() {
+	CtwSession* s = host ? host->frontEndCtwSession() : nullptr;
+	if (!s) {
+		showError("Conquer the World could not be loaded from this install.");
+		return;
+	}
+	_ctwWin = std::make_unique<CtwWin>();
+	if (!_ctwWin->init(*this, _ui, *s)) {
+		_ctwWin.reset();
+		showError("The campaign's map could not be read.");
+		return;
+	}
+	_ctwWin->onClose = [this]() { _ctwClose = true; };  // tick closes it: the call comes from inside the window
+	_ctwWin->onBattle = [this]() {
+		if (host) host->frontEndCtwBattle();
+	};
+	if (_screen != Screen(kCtwScreen) && _pageTag != "") _listPage = _pageTag, _listButton = "ctw";
+	_popup = Popup{};
+	_screen = Screen(kCtwScreen);
+}
+
+void FrontEnd::tick() {
+	if (_ctwClose) {
+		_ctwClose = false;
+		_ctwWin.reset();
+		_listPage = "SOLO", _listButton = "ctw";
+		backToPage();
+		return;
+	}
+	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) _ctwWin->tick();
+}
+
 // ---------------------------------------------------------------- credits (credits.xml CREDITSWIN)
 
 void FrontEnd::showCredits() {
@@ -1203,6 +1244,11 @@ void FrontEnd::stepSetupCell(int row, int cell, int d) {
 }
 
 void FrontEnd::mouseDownRight(Pt p) {
+	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) {
+		const Pt c = canvas(p);
+		_ctwWin->mouseDown(int(c.x) + _ox, int(c.y) + _oy, true);
+		return;
+	}
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		const Pt c = canvas(p);
 		_opts->mouseDown(int(c.x) + _ox, int(c.y) + _oy, true);
@@ -1521,6 +1567,7 @@ int FrontEnd::hit(Pt c) {
 	}
 	if (int(_screen) == kOptionsScreen) return hitOptions(x, y);
 	if (int(_screen) == kCreditsScreen) return kBack;
+	if (int(_screen) == kCtwScreen) return kNone;
 	if (_screen == kSetupScreen) {
 		layoutSetup();
 		const SetupGeo& G = _setupGeo;
@@ -1596,6 +1643,10 @@ void FrontEnd::mouseMoved(Pt p) {
 		_opts->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
 		return;
 	}
+	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) {
+		_ctwWin->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
+		return;
+	}
 	int h = hit(_mouse);
 	// The help box also explains disabled buttons.
 	if (_screen == kMain && !_popup.open && h == kNone) {
@@ -1611,6 +1662,10 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 	_mouse = canvas(p);
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		_opts->mouseDown(int(_mouse.x) + _ox, int(_mouse.y) + _oy, false);
+		return;
+	}
+	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) {
+		_ctwWin->mouseDown(int(_mouse.x) + _ox, int(_mouse.y) + _oy, false);
 		return;
 	}
 	const int h = hit(_mouse);
@@ -1643,6 +1698,10 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 
 void FrontEnd::mouseDragged(Pt p) {
 	_mouse = canvas(p);
+	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) {
+		_ctwWin->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
+		return;
+	}
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		_opts->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
 		return;
@@ -1659,6 +1718,7 @@ void FrontEnd::mouseDragged(Pt p) {
 
 void FrontEnd::mouseUp(Pt p) {
 	_mouse = canvas(p);
+	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) return;
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		_opts->mouseUp(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
 		return;
@@ -1673,6 +1733,13 @@ void FrontEnd::mouseUp(Pt p) {
 }
 
 void FrontEnd::scrollWheel_at(double dy, Pt p) {
+	if (int(_screen) == kCtwScreen) {
+		if (_ctwWin && !_popup.open) {
+			const Pt c = canvas(p);
+			_ctwWin->scroll(int(c.x) + _ox, int(c.y) + _oy, dy);
+		}
+		return;
+	}
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		const Pt c = canvas(p);
 		_opts->scroll(int(c.x) + _ox, int(c.y) + _oy, dy);
@@ -1813,6 +1880,10 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	}
 	if (int(_screen) == kOptionsScreen) {
 		keyOptions(e);
+		return;
+	}
+	if (int(_screen) == kCtwScreen) {
+		if (_ctwWin) _ctwWin->key(e);
 		return;
 	}
 	if (int(_screen) == kCreditsScreen) {

@@ -13,7 +13,9 @@
 #include "assets/mods.hpp"
 #include "launcher.hpp"
 #include "mapgen/mapgen.hpp"
+#include "net/ctw_setup.hpp"
 #include "net/lan.hpp"
+#include "sim/ctw_tactical.hpp"
 #include "setup_screen.hpp"
 #include "sim/rules.hpp"
 #include "sim/rules_xml.hpp"
@@ -208,14 +210,14 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 		} else if (a == "--menu") {
 			o.menu = true;
 			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load",
-			                                      "options", "credits", "solo", "multi", "tools"};
+			                                      "options", "credits", "solo", "multi", "tools", "ctw"};
 			for (const char* s : screens) {
 				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
 			}
 		} else if (a.rfind("-psn_", 0) == 0) {
 			continue;  // Finder's process serial number
 		} else if (a.rfind("--", 0) == 0) {
-			std::printf("usage: %s [game-dir] [--menu [main|tutorials|skirmish|scenarios|quit-popup|mods]] [--snapshot out.png [--size WxH]]\n"
+			std::printf("usage: %s [game-dir] [--menu [main|tutorials|skirmish|scenarios|quit-popup|mods|ctw]] [--snapshot out.png [--size WxH]]\n"
 			            "       %s [game-dir] <scenario.scx | random:...> [options]   (see apps/shared/app.hpp)\n",
 			            argv[0], argv[0]);
 			return a == "--help" ? 0 : 2;
@@ -402,6 +404,7 @@ int App::snapshot(const AppOptions& o) {
 		menu_->showScreen(o.menu_screen.empty() || o.menu_screen == "setup" ? (o.menu_screen == "setup" ? "skirmish" : "main")
 		                                                                      : o.menu_screen);
 		if (o.menu_screen == "mods") menu_->showMods();
+		if (o.menu_screen == "ctw" && std::getenv("RON_CTW_CAMPAIGN")) menu_->ctwTestStart(std::atoi(std::getenv("RON_CTW_CAMPAIGN")));
 		if (o.menu_screen == "setup")
 			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx",
 			          std::getenv("RON_SETUP_PEERS") ? std::atoi(std::getenv("RON_SETUP_PEERS")) : 2, 2,
@@ -689,6 +692,66 @@ void App::frontEndPlay(const std::string& scenario, int difficulty) {
 	          });
 }
 
+// ---------------------------------------------------------------- Conquer the World
+
+CtwSession* App::frontEndCtwSession() {
+	if (!ctw_) {
+		auto s = std::make_unique<CtwSession>();
+		std::string err;
+		if (!s->load(dir_, &err)) {
+			std::fprintf(stderr, "ctw: %s\n", err.c_str());
+			return nullptr;
+		}
+		ctw_ = std::move(s);
+	}
+	return ctw_.get();
+}
+
+// ConquestWin's battle: Game::run_solo -> Setup::build_game with the campaign's setup (net::ctw_battle_setup), the
+// campaign's layer added by MapRenderer::init through g_ctw.
+void App::startCtwBattle() {
+	if (!ctw_ || !ctw_->game || !ctw_->battle_pending) return;
+	ron::sim::CtwGame& g = *ctw_->game;
+	ctw_->battle_pending = false;
+	std::string err;
+	try {
+		g_setup = ron::net::ctw_battle_setup(g);
+	} catch (const std::exception& e) {
+		err = e.what();
+	}
+	if (err.empty()) {
+		g_lan.reset();
+		g_ctw = &g;
+		ctw_->in_battle = true;
+		startGame(g_setup.scenario, g.difficulty, g.seed);
+	}
+	if (!game_) {  // not started: the battle counts as lost, and the campaign goes on
+		std::fprintf(stderr, "ctw: the battle could not be started%s%s\n", err.empty() ? "" : ": ", err.c_str());
+		g_ctw = nullptr;
+		g_setup = ron::net::Setup();
+		ctw_->in_battle = false;
+		const ron::sim::CtwOp op = ron::sim::ctw_battle_op(g, ron::sim::CtwBattleResult());
+		ctw_->journal.ops.push_back(op);
+		ron::sim::ctw_apply_op(g, op);
+	}
+}
+
+// ConquestGame::process_results then ConquestWin::exec(1): the battle's outcome read from the game, then the map.
+void App::finishCtwBattle() {
+	ron::sim::CtwGame& g = *ctw_->game;
+	ron::sim::CtwBattleResult r;
+	if (game_ && game_->simGame()) r = ron::sim::ctw_read_battle(*game_->simGame(), g);
+	ctw_->in_battle = false;
+	g_ctw = nullptr;
+	g_setup = ron::net::Setup();
+	game_.reset();
+	const ron::sim::CtwOp op = ron::sim::ctw_battle_op(g, r);
+	ctw_->journal.ops.push_back(op);
+	ron::sim::ctw_apply_op(g, op);
+	ctw_->autosave();
+	showMenu("ctw");
+}
+
 // ---------------------------------------------------------------- LAN lobby
 
 std::string App::lobbyText() const {
@@ -866,9 +929,15 @@ void App::frame() {
 		displayApplied_ = true;
 		if (prefs::get_int("Fullscreen", 0)) shell_->set_fullscreen(true);
 	}
+	if (menu_ && !nested_) menu_->tick();  // the campaign's step (its popups run nested frames)
+	if (ctwBattleStart_ && !nested_) {
+		ctwBattleStart_ = false;
+		startCtwBattle();
+	}
 	if (returnToMenu_ && !nested_) {
 		returnToMenu_ = false;
-		showMenu("main");
+		if (ctw_ && ctw_->in_battle) finishCtwBattle();
+		else showMenu("main");
 	}
 	lanTick();
 	drawFrame();

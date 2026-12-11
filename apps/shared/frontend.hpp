@@ -13,6 +13,7 @@
 #include "assets/mods.hpp"
 #include "assets/strings.hpp"
 #include "audio.hpp"
+#include "ctw_win.hpp"
 #include "launcher.hpp"
 #include "optionswin.hpp"
 #include "setup_screen.hpp"
@@ -41,6 +42,9 @@ struct FrontEndHost {
 	virtual void frontEndDisplayChanged() {}
 	// "Load Game": resume the saved game at this path (savegame.hpp).
 	virtual void frontEndLoad(const std::string& path) { (void)path; }
+	// Conquer the World: the app's campaign (null when unavailable), and its battle set up (session->battle_pending).
+	virtual CtwSession* frontEndCtwSession() { return nullptr; }
+	virtual void frontEndCtwBattle() {}
 };
 
 namespace fe {
@@ -177,6 +181,15 @@ public:
 	void showCredits();
 	void drawCredits();
 	void showAbout();
+	// Conquer the World (ctw_win.hpp): the campaign's window, and its step between frames (the app calls tick
+	// outside any drawing, since the campaign's popups run nested frames).
+	void showCtw();
+	void tick();
+	void ctwTestStart(int entry) {
+		if (_ctwWin) _ctwWin->testStart(entry);
+	}
+	int originX() const { return _ox; }
+	int originY() const { return _oy; }
 
 private:
 	std::string _dir;
@@ -222,6 +235,8 @@ private:
 		std::string value;
 	} _popup;
 	std::unique_ptr<OptionsWin> _opts;  // Options & Profiles
+	std::unique_ptr<CtwWin> _ctwWin;    // Conquer the World
+	bool _ctwClose = false;
 	// The game setup screen (kSetupScreen).
 	struct SetupGeo {
 		const ron::XmlElement *pw = nullptr, *rw = nullptr;  // PLAYERSWINSOLO / MP, RULESWIN

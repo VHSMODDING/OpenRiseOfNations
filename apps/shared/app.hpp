@@ -148,6 +148,8 @@ public:
 	void frontEndChooseModsFolder() override;
 	void frontEndLanguageChanged() override;
 	void frontEndDisplayChanged() override;
+	CtwSession* frontEndCtwSession() override;
+	void frontEndCtwBattle() override { ctwBattleStart_ = true; }
 
 	const std::string& dir() const { return dir_; }
 
@@ -167,6 +169,8 @@ private:
 	                                  const ron::net::Setup::Options&)> done);
 	void lanTick();
 	std::unique_ptr<MapRenderer> makeGame(const AppOptions& o, bool headless, std::string* err);
+	void startCtwBattle();   // the campaign's battle (g.battle), played as a game
+	void finishCtwBattle();  // its outcome back to the campaign, then the campaign's window
 
 	Shell* shell_;
 	std::string dir_;
@@ -177,4 +181,6 @@ private:
 	std::string lobbyScenario_;
 	std::string lobbyLoad_;  // a save the LAN host resumes (Load Game while hosting)
 	int lobbyDifficulty_ = 2;
+	std::unique_ptr<CtwSession> ctw_;  // the Conquer the World campaign (outlives the menus and its battles)
+	bool ctwBattleStart_ = false;
 };

@@ -56,7 +56,9 @@
 #include "audio.hpp"
 #include "sim/script_ui.hpp"
 #include "renderer.hpp"
+#include "net/ctw_setup.hpp"
 #include "net/lan.hpp"
+#include "sim/ctw_tactical.hpp"
 #include "net/setup.hpp"
 #include "mapgen/mapgen.hpp"
 #include "ui.hpp"
@@ -150,6 +152,9 @@ static int64_t sim_key(int32_t who, int32_t o, int32_t guy = 0) { return (int64_
 extern int g_difficulty;
 extern std::unique_ptr<ron::net::Lan> g_lan;
 extern ron::net::Setup g_setup;
+// The Conquer the World campaign whose battle the next game is (sim/ctw_tactical.hpp hooks in MapRenderer::init).
+namespace ron::sim { class CtwGame; }
+extern ron::sim::CtwGame* g_ctw;
 // The app's nested event loop for modal script popups: handles pending input, draws one frame; false when quitting.
 extern std::function<bool()> g_pump_frame;
 using ron::net::apply_setup;
@@ -544,6 +549,9 @@ private:
 	std::unique_ptr<ron::sim::Rules> _simRules;
 	std::unique_ptr<ron::sim::AssetAnimSource> _art;  // animation lengths and graphics pieces (docs/anim-spec.md)
 	std::unique_ptr<ron::sim::Game> _game;
+public:
+	ron::sim::Game* simGame() { return _game.get(); }
+private:
 	std::unordered_map<int32_t, int> _pieceGraphic;    // gpiece -> unit graphic (-1: unknown)
 	ron::sim::CommandManager _cm;
 	std::vector<ron::sim::Command> _netLocal;  // LAN: issued since the last submit

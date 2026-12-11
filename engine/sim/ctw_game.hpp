@@ -289,6 +289,7 @@ public:
 	std::vector<CtwReinforcement> reinforcements;  // setup_reinforcements (ConquestGame::reinforcements)
 	int32_t cur_espionage_level = 0, no_gov_hero = 0;
 	std::string battle_info_text;  // battle_override's advice text (the attack mouse-over)
+	CtwDiploOffer offer;  // an AI's offer to the player, its sides swapped (win.negotiate_from: ConquestNegotiateWin)
 	std::vector<std::string> tileset_names;  // tilesets.xml in order (TileSet::available_tilesets; node tileset index)
 	// valid_tribes: LinkList<int,short> of the AI tribes still to play this round (ordered by a random metric),
 	// with its current node.
@@ -341,6 +342,8 @@ int ctw_find_available_links(CtwGame& g, int tribe);
 bool ctw_player_place_army(CtwGame& g, int node);
 // The player's army at `node` disbanded while picking_node is 7.
 bool ctw_player_remove_army(CtwGame& g, int node);
+// ConquestNegotiateWin on an AI's offer (win.negotiate_from, g.offer): accepted, its transfers and stance apply.
+void ctw_player_answer_offer(CtwGame& g, bool accept);
 // The player declines to fight the invasion (resolve_ai_strategy's "Skip attack?" path): continues the AI phase.
 void ctw_player_skip_invasion(CtwGame& g);
 
