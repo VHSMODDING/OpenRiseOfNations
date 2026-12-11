@@ -41,6 +41,7 @@ struct CtwOp {
 	std::vector<std::pair<std::string, int32_t>> stored_ints;
 	std::vector<std::pair<std::string, std::string>> stored_strs;
 	std::vector<std::vector<uint8_t>> selected;  // leaders[t].bonus_cards_selected
+	std::vector<int32_t> city_name_mark;          // the cities the battle named (City::generate_name), by tribe
 };
 
 // The Battle decision for the battle just played: its outcome and the campaign's state after it.

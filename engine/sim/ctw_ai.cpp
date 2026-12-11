@@ -608,8 +608,18 @@ void play_strategic_card(CtwGame& g, int who, int card, int target) {
 	case 0x23: {  // Talleyrand: change the stance with the target's nation
 		const int32_t o = node.owner;
 		const int32_t s = L.stances[size_t(o)];
-		const int32_t loc = s == 0 ? 0x1c20 : s == 1 ? 0x1c5c : 0x1c84;
-		const int b = popup_msg(g, loc, {tribe_name(g, o)}, "talleyrand");  // the button pressed (1..3)
+		// The popup (0x10000, S_CTW_DIPLO_MESSAGE) asks what Talleyrand does: at war 0x1c20 with Ally / Cancel, at peace
+		// 0x1c5c with Pick a fight! / Ally / Cancel, allied 0x1c84 with Pick a fight! / Cancel. (A vassal's stance 3
+		// has no text of its own and no button in the original; the port shows 0x1c84 with Cancel.)
+		CtwPopup pop;
+		pop.loc = s == 0 ? 0x1c20 : s == 1 ? 0x1c5c : 0x1c84;
+		pop.args = {tribe_name(g, o)};
+		pop.kind = "talleyrand";
+		if (s == 0) pop.buttons = {0x1c34, 0x1c48};
+		else if (s == 1) pop.buttons = {0x1c70, 0x1c34, 0x1c48};
+		else if (s == 2) pop.buttons = {0x1c70, 0x1c48};
+		else pop.buttons = {0x1c48};
+		const int b = popup(g, pop);  // the button pressed (1..3)
 		bool cancelled = false;
 		if (b == 1) {
 			if (s == 0) set_ally(g, who, o, true);

@@ -1001,7 +1001,8 @@ void install_query_funcs(ScriptHost& h) {
 		return make_int(1);
 	});
 	// ConquestGame reads. A battle started on its own (no campaign) has an uninitialized ConquestGame: cur_round and
-	// cur_age 0, map_id "", the tribute / times-played lookups -1. TODO(ctw): the strategic layer.
+	// cur_age 0, map_id "", the tribute / times-played lookups -1. A CtW battle replaces them with the campaign's
+	// (ctw_install_battle_natives, sim/ctw_script.cpp).
 	def("get_turn", [](NativeCall&) { return make_int(0); });              // @9e67c0 conquest_game->cur_round
 	def("get_age", [](NativeCall&) { return make_int(0); });               // @9e67d0 conquest_game->cur_age
 	def("get_ctw_campaign", [](NativeCall&) { return make_string(U16()); });  // @9e82d0 "" unless initialized

@@ -6511,6 +6511,18 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		// (2689 raided, 2690 scout, 2691 attacked) only when the attacker is not allied with the victim.
 		// TODO(ui): the ping (-10) / ANNOUNCE_CIRCLE and the S_* sounds.
 		const int m = ev.value;
+		if (m == 2683) {  // CtW: the campaign's hero in danger (the hero's name; do_notice in RED; S_YOUR_CAPITAL_ATTACKED)
+			if (ev.who != me) return {};
+			std::string text = loc.translated_at_offset(uint32_t(m) * 0x14);
+			const sim::Unit* u = _game->unit(ev.who, ev.o2);
+			const std::string name = u ? sim::to_utf8(_game->type(u->type).display_name) : std::string();
+			if (const size_t i = text.find("$GENERAL0"); i != std::string::npos) text.replace(i, 9, name);
+			color = 0xFFFFFFFF;
+			_msgX = ev.x, _msgY = ev.y;
+			_notice = "capital_under_attack_notice";
+			_msgSound = "YOUR_CAPITAL_ATTACKED";
+			return text;
+		}
 		const bool ally_line = m == 2685 || m == 2687, unit_line = m >= 2689;
 		if (ally_line ? (ev.who == me || !sim::is_ally(*_game, ev.who, me)) : ev.who != me) return {};
 		if (unit_line && sim::is_ally(*_game, ev.other, ev.who)) return {};
@@ -7266,6 +7278,25 @@ void MapRenderer::consumeScript() {
 				if (_speed != saved) _speed = saved, speedChanged();
 				if (_sviewOn) _sview.play_global("CANNON_TIME_DEACTIVATED", cb);
 				if (notifyOn(2, 0x10)) _notice = "cannon_time_notice", showNotice(line, env);
+			}
+			continue;
+		}
+		if (ev.kind == 46) {  // Unit::close in CtW: the campaign's hero is out of the battle (a popup for its owner)
+			if (ev.who == me && ev.value >= 0 && ev.value < ron::sim::kNumTypes) {
+				std::string text = locStrings().translated_at_offset(0x11e68);
+				if (const size_t i = text.find("$GENERAL0"); i != std::string::npos)
+					text.replace(i, 9, ron::sim::to_utf8(_game->type(ev.value).display_name));
+				if (_sviewOn) _sview.play_global("YOUR_CAPITAL_ATTACKED", cb);
+				ron::sim::ScriptEvent pe;  // Popup::init(0) with its OK button, run modally (BasePop::exec)
+				pe.text = text, pe.a = 1;
+				runPopupLive(pe);
+			}
+			continue;
+		}
+		if (ev.kind == 45) {  // Leader::gain_tech in CtW: the campaign's wonders act (do_notice for the console leader)
+			if (ev.who == me) {
+				const std::string line = locStrings().translated_at_offset(0xb338);
+				_notice = "wonder_notice", showNotice(line, env);
 			}
 			continue;
 		}

@@ -4,6 +4,7 @@
 
 #include "sim/capture.hpp"
 #include "sim/combat.hpp"
+#include "sim/ctw_tactical.hpp"
 #include "sim/fog.hpp"
 #include "sim/game.hpp"
 #include "sim/guys.hpp"
@@ -757,6 +758,7 @@ void leader_init_techs(Game& g, int32_t who) {
 			else l.discovered++;
 		}
 	}
+	if (g.ctw) ctw_setup_scenario_leader(g, who);  // ConquestGame::setup_scenario_leader (semaphore byte2 & 2)
 	for (int32_t c = 0; c < 4; c++) l.epoch[size_t(c)] = compute_epoch(g, who, c);
 	l.science = l.epoch[3];
 	for (int32_t b = kBuilds; b < kEndBuilds; b++) {
@@ -924,9 +926,21 @@ void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notif
 			l.discovered++;
 		}
 	}
-	// 7. CTW civic threshold (TODO(ctw): conquest wonders are not loaded; the branch runs only under ctw).
+	// 7. CTW civic threshold: the campaign's wonders (conquest_wonders) start to act. The console leader holding any
+	// gets do_notice(wonder_notice, 0xb338 "Advances in civics have activated your Wonder powers."): event 45. The
+	// Space Program reveals the enemy; the Statue of Liberty gives the ground and airbase unit lines it can
+	// (Build::activate's liberty_free_upgrades).
 	if (g.ctw && is_epoch_type(t) && T.cat == 1 && g.frame != 0 && l.epoch[1] == cst(g, "ctw_wonder_min_civics")) {
+		if (l.conquest_wonders[0] | l.conquest_wonders[1] | l.conquest_wonders[2]) game_notice(g, 45, who, 0);
 		if (has_wonder_prod(g, who, ptype::kSpaceProgram)) l.flags |= leaderflag::kRevealEnemy;
+		if (has_wonder_prod(g, who, ptype::kLiberty) && cst(g, "liberty_free_upgrades") != 0) {
+			for (int32_t u = kUnits; u < 0x192; u++) {
+				const Type& ut = g.type(u);
+				if (has_preq(g, who, u) && (ut.domain == 0 || ut.where == ptype::kAirbase) && !has_tech(g, who, u) &&
+				    type_eligible(g, who, u, 0))
+					gain_tech(g, who, u, 0, 0, false, true);
+			}
+		}
 	}
 	// 8-9.
 	std::array<bool, 6> had{};

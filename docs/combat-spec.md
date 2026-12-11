@@ -2657,7 +2657,8 @@ the Red Fort wonder (`has_wonder(534) == 2`) `rate = rate·100/(red_fort_heal + 
 `rate = (2·rate + 2)/3`; `rate >= 1`; on frames with `(o + frame) % rate == 0`, if the building produces this
 unit (`is(type.where)`) or is a city or fort (`type vslot 0xfc`) or is(TOWER 439): `repair_damage(1, 1, 1)`,
 clear UNIT_AZTEC_DAMAGE, `healing = max(healing, rate)`. On the map: ships with Citrus (good 26) heal
-1 hp every `unit_heal_rate[0]`; AIRCRAFTCARRIER (351, strict) likewise; Antipater/Wellington generals; conquest heroes;
+1 hp every `unit_heal_rate[0]`; AIRCRAFTCARRIER (351, strict) likewise; Antipater/Wellington generals; the CtW campaign hero (`hero_type`, at
+`unit_heal_rate[0]`, ctw-spec 4.6);
 Iroquois (tribe 18) idle ground units in allied territory at `iroquois_heal_rate[heal_level]`; THEMONARCH,
 napoleon-type and THECEO generals with `french_supply_heal_rate`; supply wagons (`Supplies::find_supply`) at
 `supply_heal_rate` (French +`french_supply_heal_rate`, Versailles `(v + rate)/4`); civilians/caravans/merchants/

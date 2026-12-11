@@ -13,6 +13,7 @@
 #include "sim/garrison.hpp"
 #include "sim/groups.hpp"
 #include "sim/combat_internal.hpp"
+#include "sim/ctw_game.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/guys.hpp"
@@ -507,7 +508,9 @@ namespace {
 // `whom`; q = the damage in hit points * 16 (local_28). Every stamp is walked LeaderData / CityData; the messages and
 // sounds they gate are presentation, logged as GameEvent kind 9 (value = translated string index) for the front end.
 // Returns local_30: a city (2686) or capital (2684) attack warning fired, which calls Armies::emergency for a computer
-// owner once the hit is taken (do_damage). The CtW hero "in danger" branch (2683) needs Conquer the World (not ported).
+// owner once the hit is taken (do_damage). In CtW, the campaign's hero (ConquestGame::hero_type) hit below 70% of its
+// hit points warns its owner (2683 "$GENERAL0 is in danger of being killed!") at most every 120 frames (Leader +0x200;
+// the original tests and stamps it for the console leader only, the only one that reads it).
 bool attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, int32_t q) {
 	bool emergency = false;
 	const int32_t a = att.who;
@@ -542,6 +545,17 @@ bool attack_stamps(Game& g, const Object& att, const Object& t, int32_t whom, in
 			if (const Order* o = get_action(*tu); o && o->ox >= 0 && o->whom == whom) {
 				const Object* b = obj_at(g, o->ox, o->whom);
 				if (b && is_build_active(*b) && as_build(b)->city >= 0) city_b = as_build(b);
+			}
+		} else if (g.ctw && g.ctw_campaign && tu->type == g.ctw_campaign->hero_type && f - V.ctw_hero_stamp > 0x78) {
+			const int32_t hp = obj_hits(g, *tu);
+			if (hp != 0 && ((hp - tu->damage) * 100) / hp < 0x46) {
+				// The message at the hero (WHITE, ping -10), do_notice(capital_under_attack_notice, RED) and
+				// S_YOUR_CAPITAL_ATTACKED: event 9 with o2 = the hero.
+				GameEvent e;
+				e.frame = f, e.kind = 9, e.who = whom, e.other = a, e.value = 2683, e.x = t.x, e.y = t.y;
+				e.o = 1, e.o2 = tu->o;
+				g.events.push_back(e);
+				V.ctw_hero_stamp = f;
 			}
 		}
 	}

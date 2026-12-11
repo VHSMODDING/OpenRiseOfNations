@@ -79,6 +79,8 @@ std::string ctw_journal_write(const CtwJournal& j) {
 					o << " " << sel.size();
 					for (uint8_t b : sel) o << " " << int(b);
 				}
+				o << " " << op.city_name_mark.size();
+				for (int32_t v : op.city_name_mark) o << " " << v;
 				o << "\n";
 			}
 			continue;
@@ -154,6 +156,13 @@ bool ctw_journal_read(const std::string& text, CtwJournal& j, std::string* err) 
 				}
 				op.selected.push_back(std::move(sel));
 			}
+			// (Journals written before 2026-12-11 end here.)
+			if (l >> n)
+				for (size_t i = 0; i < n && l; ++i) {
+					int32_t v = 0;
+					l >> v;
+					op.city_name_mark.push_back(v);
+				}
 		} else if (tag == "op") {
 			CtwOp op;
 			int k = 0;
@@ -249,6 +258,8 @@ int ctw_apply_op(CtwGame& g, const CtwOp& op) {
 			g.stored_ints = op.stored_ints;
 			g.stored_strs = op.stored_strs;
 			for (size_t t = 0; t < op.selected.size() && t < g.leaders.size(); ++t) g.leaders[t].bonus_cards_selected = op.selected[t];
+			for (size_t t = 0; t < op.city_name_mark.size() && t < g.city_name_mark.size(); ++t)
+				g.city_name_mark[t] = op.city_name_mark[t];
 		}
 		ctw_battle_finished(g, op.result);
 		return 0;
@@ -265,6 +276,7 @@ CtwOp ctw_battle_op(const CtwGame& g, const CtwBattleResult& r) {
 	op.stored_ints = g.stored_ints;
 	op.stored_strs = g.stored_strs;
 	for (const CtwLeader& l : g.leaders) op.selected.push_back(l.bonus_cards_selected);
+	op.city_name_mark.assign(g.city_name_mark.begin(), g.city_name_mark.end());
 	return op;
 }
 

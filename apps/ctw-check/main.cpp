@@ -21,14 +21,18 @@
 #include "sim/script_host.hpp"
 #include "sim/ctw_campaign.hpp"
 #include "sim/ctw_game.hpp"
+#include "sim/ctw_internal.hpp"
 #include "sim/ctw_journal.hpp"
+#include "sim/combat.hpp"
 #include "sim/rules.hpp"
 
 namespace {
 
 bool g_attack = false;
 int g_tactical = 0;  // --tactical N: the first N battles of each campaign are built as tactical games
-bool g_fast_reinforce = false;  // --fast-reinforce: the battle's reinforcements arrive from tick 2 (to see them placed)
+bool g_fast_reinforce = false;
+bool g_hero_test = false;
+bool g_talleyrand_test = false;  // --talleyrand-test: card 0x23 played on each stance with each button  // --hero-test: an enemy unit wounds the player's hero to 60%, then it dies (CtW hero rules)  // --fast-reinforce: the battle's reinforcements arrive from tick 2 (to see them placed)
 
 // The battle as the front end builds it (net::ctw_battle_setup, Game::load), played for 300 frames by the AI.
 void build_tactical(ron::sim::CtwGame& g) {
@@ -56,7 +60,44 @@ void build_tactical(ron::sim::CtwGame& g) {
 	if (g_fast_reinforce)
 		for (sim::CtwReinforcement& r : g.reinforcements)
 			if (r.time >= 0) r.time = 2;
-	for (int f = 0; f < 300; ++f) game->do_frame();
+	if (g_hero_test && g.hero_type >= 0) {
+		// The player's hero, hit by the first enemy unit (do_damage), then healed by the frames, then killed.
+		sim::Unit* hero = nullptr;
+		for (int32_t o = 0; o < game->objects[0].unit_mark && !hero; o++)
+			if (sim::Unit* u = game->unit(0, o); u && u->alive() && u->type == g.hero_type) hero = u;
+		sim::Unit* foe = nullptr;
+		for (int32_t w = 1; w < 8 && !foe; w++)
+			for (int32_t o = 0; o < game->objects[size_t(w)].unit_mark && !foe; o++)
+				if (sim::Unit* u = game->unit(w, o); u && u->alive() && u->ptype->attack != 0) foe = u;
+		if (hero && foe) {
+			const int32_t hp = sim::obj_hits(*game, *hero);
+			for (int i = 0; i < 200; i++) game->do_frame();  // (no warning in the first 120 frames: the stamp starts at 0)
+			sim::take_damage(*game, *hero, hp * 4 / 10 - hero->damage, 0, 0, -1, true, 0, foe->o, foe->who, false);
+			const int32_t d0 = hero->damage;
+			sim::do_damage(*game, *foe, hero->o, 0, 0, 1, -1, 0x100, false, true);
+			const int32_t d1 = hero->damage;
+			for (int i = 0; i < 400; i++) game->do_frame();
+			std::printf("        hero test: hits %d, damage %d -> %d after the hit, %d after 400 frames\n", hp, d0, d1,
+			            hero->damage);
+			sim::object_die(*game, *hero, 0, -1, 0.0f);
+		} else {
+			std::printf("        hero test: no hero (%d) or no enemy unit (%d)\n", hero != nullptr, foe != nullptr);
+		}
+	}
+	const int frames = getenv("RON_CTW_FRAMES") ? std::max(1, std::atoi(getenv("RON_CTW_FRAMES"))) : 300;
+	for (int f = 0; f < frames; ++f) game->do_frame();
+	{
+		int hero = 0, danger = 0, out = 0, powers = 0;
+		if (g.hero_type >= 0) hero = game->leaders[0].num_units[size_t(g.hero_type - sim::kUnits)];
+		for (const sim::GameEvent& e : game->events) {
+			danger += e.kind == 9 && e.value == 2683;
+			out += e.kind == 46;
+			powers += e.kind == 45;
+		}
+		if (g.hero_type >= 0 || danger || out || powers)
+			std::printf("        hero: type %d alive %d, in danger %d, out %d, wonder powers %d\n", g.hero_type, hero,
+			            danger, out, powers);
+	}
 	int placed = 0;
 	std::string places;
 	for (const sim::CtwReinforcement& r : g.reinforcements) {
@@ -97,8 +138,53 @@ void build_tactical(ron::sim::CtwGame& g) {
 		for (int32_t i = 0; i < 8; i++) std::printf(" %d", l.diplos(i));
 		int cards = 0;
 		for (uint8_t n : l.num_bonus_cards) cards += n;
-		std::printf("  units %d cities %d cards %d\n", units, l.city_num, cards);
+		const uint32_t cw = l.conquest_wonders[0] | (uint32_t(l.conquest_wonders[1]) << 8) |
+		                    (uint32_t(l.conquest_wonders[2]) << 16);
+		std::printf("  units %d cities %d cards %d flags2 %#x wonders %#x\n", units, l.city_num, cards,
+		            l.flags2 & 0x10c0u, cw);
 	}
+}
+
+// --talleyrand-test: the player plays Talleyrand (card 0x23) on a territory of another tribe, at war, at peace and
+// allied, pressing each button the popup offers; prints the stance after it and whether the card is kept.
+struct ButtonUi : ron::sim::CtwUi {
+	int button = 0, offered = 0;
+	int popup(ron::sim::CtwGame&, const ron::sim::CtwPopup& p) override {
+		if (p.buttons.empty()) return 0;
+		offered = int(p.buttons.size());
+		return button;
+	}
+};
+void talleyrand_test(const ron::sim::CtwGame& g0) {
+	using namespace ron::sim;
+	const int P = g0.player_tribe;
+	int node = -1;
+	for (size_t n = 0; n < g0.nodes.size() && node < 0; ++n)
+		if (g0.nodes[n].owner >= 0 && g0.nodes[n].owner != P) node = int(n);
+	if (P < 0 || node < 0) return;
+	const int o = g0.nodes[size_t(node)].owner;
+	std::printf("    talleyrand on %s (tribe %d):", g0.nodes[size_t(node)].name.c_str(), o);
+	for (int s = 0; s < 3; ++s) {
+		for (int b = 1; b <= 3; ++b) {
+			CtwGame g = g0;
+			ButtonUi ui;
+			ui.button = b;
+			g.ui = &ui;
+			g.leaders[size_t(P)].stances[size_t(o)] = s;
+			g.leaders[size_t(o)].stances[size_t(P)] = s;
+			CtwCard c;
+			c.type = 0x23;
+			g.leaders[size_t(P)].bonus_cards.push_back(c);
+			g.leaders[size_t(P)].bonus_cards_selected.resize(g.leaders[size_t(P)].bonus_cards.size());
+			const size_t before = g.leaders[size_t(P)].bonus_cards.size();
+			ctw::play_strategic_card(g, P, int(before - 1), node);
+			if (b > ui.offered) continue;
+			std::printf(" [%s b%d/%d -> %d%s%s]", s == 0 ? "war" : s == 1 ? "peace" : "ally", b, ui.offered,
+			            g.leaders[size_t(P)].stances[size_t(o)], g.talleyrand_diplo_tribe == o ? " one-turn" : "",
+			            g.leaders[size_t(P)].bonus_cards.size() == before ? " kept" : "");
+		}
+	}
+	std::printf("\n");
 }
 int tactical_built = 0;
 uint32_t g_rng = 1;
@@ -117,10 +203,11 @@ int act(ron::sim::CtwGame& g, ron::sim::CtwOpKind k, int a = 0, std::vector<int3
 }
 struct AutoUi : ron::sim::CtwUi {
 	int popups = 0;
-	int popup(ron::sim::CtwGame&, const ron::sim::CtwPopup&) override {
-		ron::sim::CtwOp op;
-		g_journal.ops.push_back(op);  // Popup, answer 0
-		return popups++, 0;
+	int popup(ron::sim::CtwGame&, const ron::sim::CtwPopup& p) override {
+		ron::sim::CtwOp op;  // Popup, answer 0; a popup with buttons gets one of them (1..n)
+		if (!p.buttons.empty()) op.a = 1 + rnd(int(p.buttons.size()));
+		g_journal.ops.push_back(op);
+		return popups++, op.a;
 	}
 	int pick_card(ron::sim::CtwGame&, const std::vector<ron::sim::CtwCard>&) override {
 		ron::sim::CtwOp op;
@@ -425,6 +512,10 @@ int main(int argc, char** argv) {
 		if (a == "--setup") {
 			setup = true;
 			if (i + 1 < argc && argv[i + 1][0] != '-') seed = uint32_t(std::strtoul(argv[++i], nullptr, 10));
+		} else if (a == "--talleyrand-test") {
+			g_talleyrand_test = true;
+		} else if (a == "--hero-test") {
+			g_hero_test = true;
 		} else if (a == "--fast-reinforce") {
 			g_fast_reinforce = true;
 		} else if (a == "--tactical" && i + 1 < argc) {
@@ -508,6 +599,7 @@ int main(int argc, char** argv) {
 			problems++;
 			continue;
 		}
+		if (g_talleyrand_test) talleyrand_test(g);
 		int owned = 0;
 		for (const auto& n : g.nodes) owned += n.owner >= 0;
 		std::printf("  setup seed %u: player %d (%s), %zu nodes (%d owned), %zu colonies, deck %zu, turns_no_attack %d, "

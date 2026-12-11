@@ -622,9 +622,20 @@ void leader_recapture_capital(Game& g, int32_t who) {
 }
 
 int32_t game_retake_capital(const Game& g, int32_t who) {
-	// @594530 (CTW adjustments for the Forbidden City: TODO(ctw))
+	// @594530. In CTW the Forbidden City (0x213) counts: held through the campaign (has_wonder 2) the time doubles;
+	// not held at all, it halves when the other main leader (1 for leader 0, else 0) is valid, at war with `who`
+	// and has it.
 	int32_t v = map_scaled(g, K("retake_capital"));
-	if (who >= 0) v = (LD(g, who).lost_capital_modifier * v) / 256;
+	if (who < 0) return v;
+	v = (LD(g, who).lost_capital_modifier * v) / 256;
+	if (!g.ctw) return v;
+	const int32_t h = has_wonder_bits(g, who, ptype::kForbiddenCity);
+	if (h == 2) return 2 * v;
+	if (h != 0) return v;
+	const int32_t opp = who == 0 ? 1 : 0;
+	const Leader& O = LD(g, opp);
+	if ((O.flags & leaderflag::kValid) && O.diplos(who) == 0 && has_wonder_bits(g, opp, ptype::kForbiddenCity) != 0)
+		return v / 2;
 	return v;
 }
 

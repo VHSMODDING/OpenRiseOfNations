@@ -992,10 +992,11 @@ void build_activate_full(Game& g, Build& b, bool loading, bool msg, bool count) 
 					gain_tech(g, who, t, 0, 0, true, true);
 			}
 		}
-		// Red Fort (or the CTW conquest wonder bit 14, LeaderData +0x6d75 bit 0: not loaded here).
-		if (b.type == ptype::kRedFort && K("red_fort_fortification") != 0)
+		// The Red Fort, or any wonder of a leader whose campaign holds it (conquest_wonders bit 8, +0x6d75 bit 0).
+		const bool red_fort = b.type == ptype::kRedFort || l.conquest_wonder(ptype::kRedFort);
+		if (red_fort && K("red_fort_fortification") != 0)
 			for (int32_t t = 593; t < 0x254; t++) gain_free(t, 1);
-		if (b.type == ptype::kRedFort && K("red_fort_tactics") != 0)
+		if (red_fort && K("red_fort_tactics") != 0)
 			for (int32_t t = 583; t < 0x24a; t++) gain_free(t, 1);  // END_FINALTYPES..
 		if (b.type == ptype::kTikal && K("tikal_temple_upgrades") != 0)
 			for (int32_t t = 586; t < 0x24d; t++) gain_free(t, 1);  // RELIGION..

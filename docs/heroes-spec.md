@@ -160,7 +160,9 @@ Ported 2026-12-04 (`engine/sim/plunder.cpp`):
 - `BuildData::attack` @62e610: tower (0x1b7), fort (0x1bb) or city: + general_building_attack x10 with a GENERAL
   (or graft) inside, obsidian, + antipater_garrison_attack_bonus x10 with ANTIPATER inside.
 - Not ported: `cast_assimilate` @671820 and `cast_pilfer` @673e80 (FROM None in the shipped craftrules and no
-  is_castable exception: nothing casts them), CtW heroes.
+  is_castable exception: nothing casts them).
+- The CtW campaign hero (ConquestGame::hero_type: healing, the 2683 danger warning, the popup at its death) is in
+  docs/ctw-spec.md section 4.6.
 
 ### Targeted spells (ported 2026-12-04, `engine/sim/spells.cpp`)
 

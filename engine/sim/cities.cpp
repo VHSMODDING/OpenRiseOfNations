@@ -8,6 +8,7 @@
 #include "sim/ai.hpp"
 #include "sim/capture.hpp"
 #include "sim/combat.hpp"
+#include "sim/ctw_internal.hpp"
 #include "sim/heroes.hpp"
 #include "sim/orders.hpp"
 #include "sim/fog.hpp"
@@ -113,7 +114,8 @@ int32_t has_wonder_bits(const Game& g, int32_t who, int32_t type) {
 	if (who < 0 || who >= kNumLeaders || !is_wonder_type(type)) return 0;
 	const Leader& l = LD(g, who);
 	int32_t v = 0;
-	// TODO(ctw): conquest_wonders bit (type - 526) with epoch[1] >= ctw_wonder_min_civics -> 2.
+	// The campaign's wonder (conquest_wonders, empty outside CtW), once the civic epoch reaches ctw_wonder_min_civics.
+	if (l.conquest_wonder(type) && l.epoch[1] >= K("ctw_wonder_min_civics")) v = 2;
 	const auto& W = g.wonder_records[size_t(who)];
 	for (int32_t i = 0; i < l.wonder_mark && size_t(i) < W.size(); i++) {
 		const Wonder& wr = W[size_t(i)];
@@ -224,8 +226,9 @@ bool city_ready_to_upgrade(const Game& g, int32_t who, int32_t c) {  // CityData
 	return t >= 0 && type_avail(g, who, t, 1) != 0 && city_can_upgrade(g, who, c, t);
 }
 
-// City::generate_name @735c90: the name of a new city. The Forbidden City takes its type name; a CTW conquest name
-// otherwise (non-barbarian CTW nations: TODO(ctw) ConquestGame::get_city_name, the name stays empty); else the next
+// City::generate_name @735c90: the name of a new city. The Forbidden City takes its type name; for a non-barbarian
+// CTW nation, from frame 1, ConquestGame::get_city_name (the campaign tribe's next CITIES entry; at frame 0 the name
+// stays empty, build_cities names the territories' cities); else the next
 // entry of the nation's <CITIES> list. The counter (Leader +0x40c) is shared by the leaders of one nation: the one
 // with the highest count advances. The first city of each such leader takes the entry after its rank among them;
 // later ones walk a 0x170 LFSR from (tribe + World.seed) to spread over the rest. Past the list: "<nation> <n>".
@@ -236,7 +239,11 @@ void generate_name(Game& g, int32_t who, const Build& cb, City& ct) {
 	}
 	const int32_t tribe = LD(g, who).tribe;
 	const bool tribe_ok = tribe >= 0 && size_t(tribe) < g.rules->tribes.size();
-	if (g.ctw && !(tribe_ok && g.rules->tribes[size_t(tribe)].barbarian != 0)) return;  // conquest names
+	if (g.ctw && !(tribe_ok && g.rules->tribes[size_t(tribe)].barbarian != 0)) {  // conquest names
+		if (g.frame >= 1 && g.ctw_campaign && tribe >= 0 && size_t(tribe) < g.ctw_campaign->tribes.size())
+			ct.name = ctw::get_city_name(*g.ctw_campaign, tribe);
+		return;
+	}
 	if (!tribe_ok) return;
 	const Tribe& T = g.rules->tribes[size_t(tribe)];
 	const std::string nation = to_utf8(T.name);

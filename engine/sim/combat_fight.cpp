@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "sim/ctw_game.hpp"
 #include "sim/combat_internal.hpp"
 #include "sim/heroes.hpp"
 #include "sim/spells.hpp"
@@ -1293,7 +1294,7 @@ void process_healing(Game& g, Unit& u) {
 	const int32_t who = u.who, phase = int32_t(u.o) + g.frame;
 	auto every = [&](int32_t rate) { return rate != 0 && phase % rate == 0; };
 	if (!u.on_map()) {
-		// Garrisoned in a building: unit_heal_rate[heal level], faster in a Red Fort (or with its wonder), ships in docks.
+		// Garrisoned in a building: unit_heal_rate[heal level], faster in a Red Fort (or with its CtW wonder), ships in docks.
 		int32_t cw = -1, co = u.inside_up, cwho = u.inside_up_who;
 		for (int guard = 0; guard < 64 && co >= 0; guard++) {  // ObjectData::get_inside: the outermost container
 			const Object* ob = g.object(cwho, co);
@@ -1308,7 +1309,9 @@ void process_healing(Game& g, Unit& u) {
 		const Build& b = static_cast<const Build&>(*cont);
 		static const int off = constant_offset("unit_heal_rate");
 		int32_t rate = off >= 0 ? g.rules->constants.at(uint32_t(off) + 4 * uint32_t(heal_level(g, who))) : 0;
-		if (b.type == 534 || has_wonder(g, who, 534)) rate = rate * 100 / (RON_K(g, "red_fort_heal") + 100);  // RED_FORT
+		// RED_FORT: the container is one, or the leader's campaign holds it (has_wonder == 2 exactly: the CtW bit
+		// alone; a Red Fort of its own elsewhere does not count).
+		if (b.type == 534 || has_wonder_bits(g, who, 534) == 2) rate = rate * 100 / (RON_K(g, "red_fort_heal") + 100);
 		if (u.ptype->domain == 1 && type_is(*b.ptype, 432, false)) rate = (2 * rate + 2) / 3;               // DOCK
 		rate = std::max(rate, 1);
 		if (phase % rate != 0) return;
@@ -1326,9 +1329,11 @@ void process_healing(Game& g, Unit& u) {
 	}
 	if (u.ptype->unit_flags2 & 0x40) return;  // UnitData::is_supply (UnitTypeData +0x2b8): supply wagons heal others
 	// Antipater (0x169) / Wellington (0x170) heal the units in their radius at antipater_heal_rate.
-	// TODO(combat-spec 7.2): the CTW hero (semaphore byte2 & 2, conquest_game->hero_type) at unit_heal_rate[0].
 	if (every(RON_K(g, "antipater_heal_rate")) && (has_general(g, u, 0, 0x169) >= 0 || has_general(g, u, 0, 0x170) >= 0))
 		heal_tick(g, u, RON_K(g, "antipater_heal_rate"), true);
+	// The campaign's hero in a CtW battle (conquest_game->hero_type) heals at unit_heal_rate[0].
+	if (g.ctw && g.ctw_campaign && u.type == g.ctw_campaign->hero_type && every(RON_K(g, "unit_heal_rate")))
+		heal_tick(g, u, RON_K(g, "unit_heal_rate"), false);
 	if (has_tribe_bonus(g, who, 0x12) && (u.unit_masks & umask::kBlowCover) == 0 && !unit_is_moving(u) && u.ptype->domain == 0) {
 		// Iroquois: idle ground units in allied territory.
 		static const int off = constant_offset("iroquois_heal_rate");
