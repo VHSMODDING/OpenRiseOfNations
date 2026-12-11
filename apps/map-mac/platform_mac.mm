@@ -70,6 +70,11 @@ std::string pick_folder(void* parent, const std::string& title, const std::strin
 	return p.URL.path.UTF8String;
 }
 
+bool open_url(const std::string& url) {
+	NSURL* u = [NSURL URLWithString:@(url.c_str())];
+	return u && [[NSWorkspace sharedWorkspace] openURL:u];
+}
+
 std::string exe_dir() {
 	uint32_t n = 0;
 	_NSGetExecutablePath(nullptr, &n);

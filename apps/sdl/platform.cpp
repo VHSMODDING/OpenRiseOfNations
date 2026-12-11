@@ -212,6 +212,8 @@ std::string pick_folder(void* parent, const std::string& title, const std::strin
 #endif
 }
 
+bool open_url(const std::string& url) { return SDL_OpenURL(url.c_str()) == 0; }
+
 std::string exe_dir() {
 	char* base = SDL_GetBasePath();
 	std::string p = base ? base : "./";

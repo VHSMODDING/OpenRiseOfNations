@@ -66,9 +66,10 @@ clang++ "${CXXFLAGS[@]}" -fobjc-arc -I platform/metal -I platform/common -I thir
 	-o build/ronviewer
 
 echo "Building ronmap..."
+RON_VERSION_FLAG=-DRON_VERSION=\"$(cat VERSION 2>/dev/null || echo 0.0.0)\"
 # The game app: the shell (apps/map-mac) + the code shared with the SDL edition (apps/shared, platform/common), compiled
 # as Objective-C++ against the Metal backend (platform/metal) and AVFoundation audio (platform/audio).
-clang++ "${CXXFLAGS[@]}" -fobjc-arc -I platform/metal -I platform/common -I platform/audio -I apps/shared -I third_party \
+clang++ "${CXXFLAGS[@]}" "$RON_VERSION_FLAG" -fobjc-arc -I platform/metal -I platform/common -I platform/audio -I apps/shared -I third_party \
 	"${OBJS[@]}" platform/metal/*.mm platform/audio/*.mm apps/map-mac/*.mm \
 	-x objective-c++ apps/shared/*.cpp platform/common/*.cpp -x none \
 	-framework Cocoa -framework Metal -framework MetalKit -framework QuartzCore -framework CoreText -framework AVFoundation -lz \
