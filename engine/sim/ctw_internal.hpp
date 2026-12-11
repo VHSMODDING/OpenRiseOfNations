@@ -161,6 +161,8 @@ int run_script(CtwGame& g, const std::string& name, const std::vector<std::strin
                const std::string& compile_first = std::string());
 int run_script_int(CtwGame& g, const std::string& name, int32_t arg, int32_t* ret);
 bool make_ai_offer(CtwGame& g, CtwDiploOffer& o);  // ConquestDiploOffer::make_ai_offer @742b20
+// ConquestDiploOffer::make_player_offer @742c90: diplo_response(ref offer) answers the player (false: no script).
+bool make_player_offer(CtwGame& g, CtwDiploOffer& o);
 int run_diplo_response_script(CtwGame& g, const std::string& offer, int who, int other, std::string* response,
                               int32_t* cost);  // @79b830
 void offer_transfer(CtwGame& g, CtwDiploOffer& o);     // @742610

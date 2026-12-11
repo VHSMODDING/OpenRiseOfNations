@@ -1,0 +1,2 @@
+re/decomp/ctw8/asm
+ConquestNegotiateWin::on_button_clicked

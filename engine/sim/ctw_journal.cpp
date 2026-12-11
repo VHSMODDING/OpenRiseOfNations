@@ -10,6 +10,7 @@ namespace ron::sim {
 CtwWait ctw_waiting(const CtwGame& g) {
 	if (g.game_end) return CtwWait::GameEnd;
 	if (g.win.negotiate_from >= 0) return CtwWait::Offer;
+	if (g.win.negotiate_with >= 0) return CtwWait::Negotiate;
 	if (g.win.picking_node == 1 || g.win.picking_node == 7 || g.win.picking_node == 10) return CtwWait::PickNode;
 	if (g.win.nuke_effect) return CtwWait::NukeEffect;
 	if (g.win.invade) return CtwWait::Invade;
@@ -84,6 +85,10 @@ std::string ctw_journal_write(const CtwJournal& j) {
 		}
 		o << "op " << int(op.kind) << " " << op.a << " " << op.v.size();
 		for (int32_t x : op.v) o << " " << x;
+		if (!op.s.empty()) {
+			o << " " << op.s.size();
+			for (const std::string& x : op.s) o << " " << esc(x);
+		}
 		o << "\n";
 	}
 	return o.str();
@@ -160,6 +165,15 @@ bool ctw_journal_read(const std::string& text, CtwJournal& j, std::string* err) 
 				l >> x;
 				op.v.push_back(x);
 			}
+			size_t ns = 0;
+			if (l >> ns) {
+				for (size_t i = 0; i < ns && l; ++i) {
+					l >> s;
+					op.s.push_back(unesc(s));
+				}
+			} else if (l.eof()) {
+				l.clear(std::ios::eofbit);
+			}
 			j.ops.push_back(std::move(op));
 		} else if (tag == "battle") {
 			CtwOp op;
@@ -217,6 +231,18 @@ int ctw_apply_op(CtwGame& g, const CtwOp& op) {
 		ctw_player_skip_invasion(g);
 		return 0;
 	case CtwOpKind::Offer: ctw_player_answer_offer(g, op.a != 0); return 0;
+	case CtwOpKind::Mode: return ctw_player_set_mode(g, op.a, op.v.empty() ? -1 : op.v[0]);
+	case CtwOpKind::Click: ctw_player_click(g, op.a); return 0;
+	case CtwOpKind::Drop: return ctw_player_drop_army(g, op.a, op.v.empty() ? -1 : op.v[0]);
+	case CtwOpKind::BuyCard: return ctw_player_buy_card(g) ? 1 : 0;
+	case CtwOpKind::Espionage: return ctw_player_espionage(g) ? 2 : 0;
+	case CtwOpKind::NukeKey: ctw_player_nuke_key(g); return 0;
+	case CtwOpKind::NukeLaunch: ctw_player_nuke_launch(g); return 0;
+	case CtwOpKind::Propose: {
+		CtwDiploOffer o = ctw_op_offer(op);
+		return ctw_player_propose(g, o);
+	}
+	case CtwOpKind::CloseNegotiation: ctw_player_close_negotiation(g); return 0;
 	case CtwOpKind::Battle:
 		if (op.has_state) {
 			g.random.reseed(op.random);
@@ -242,6 +268,31 @@ CtwOp ctw_battle_op(const CtwGame& g, const CtwBattleResult& r) {
 	return op;
 }
 
+CtwOp ctw_propose_op(const CtwDiploOffer& o) {
+	CtwOp op;
+	op.kind = CtwOpKind::Propose;
+	op.v = {o.tribe_trib, o.tribe2_trib};
+	op.s.push_back(o.offer_type);
+	for (const std::vector<std::string>* l : {&o.tribe_terr, &o.tribe2_terr, &o.tribe_col, &o.tribe2_col, &o.tribe_cards, &o.tribe2_cards}) {
+		op.s.push_back(std::to_string(l->size()));
+		op.s.insert(op.s.end(), l->begin(), l->end());
+	}
+	return op;
+}
+
+CtwDiploOffer ctw_op_offer(const CtwOp& op) {
+	CtwDiploOffer o;
+	if (op.v.size() >= 2) o.tribe_trib = op.v[0], o.tribe2_trib = op.v[1];
+	size_t k = 0;
+	if (k < op.s.size()) o.offer_type = op.s[k++];
+	for (std::vector<std::string>* l : {&o.tribe_terr, &o.tribe2_terr, &o.tribe_col, &o.tribe2_col, &o.tribe_cards, &o.tribe2_cards}) {
+		if (k >= op.s.size()) break;
+		const size_t n = size_t(std::strtoul(op.s[k++].c_str(), nullptr, 10));
+		for (size_t i = 0; i < n && k < op.s.size(); ++i) l->push_back(op.s[k++]);
+	}
+	return o;
+}
+
 namespace {
 
 // The journal's answers to the campaign's popups during a replay.
@@ -256,6 +307,7 @@ struct ReplayUi : CtwUi {
 	}
 	int popup(CtwGame&, const CtwPopup&) override { return take(CtwOpKind::Popup); }
 	int pick_card(CtwGame&, const std::vector<CtwCard>&) override { return take(CtwOpKind::PickCard); }
+	int pick_wonder(CtwGame&, const std::vector<int32_t>&) override { return take(CtwOpKind::PickWonder); }
 	bool skip_attack_pref(CtwGame&) override { return j->skip_attack; }
 };
 
@@ -282,7 +334,8 @@ bool ctw_replay(CtwGame& g, const GameFiles& files, const Rules& rules, const Ct
 			ctw_run_ai_phase(g, 1);
 			continue;
 		}
-		if (op.kind == CtwOpKind::Popup || op.kind == CtwOpKind::PickCard) return fail("an answer to no popup");
+		if (op.kind == CtwOpKind::Popup || op.kind == CtwOpKind::PickCard || op.kind == CtwOpKind::PickWonder)
+			return fail("an answer to no popup");
 		++next;
 		ctw_apply_op(g, op);
 	}

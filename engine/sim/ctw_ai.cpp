@@ -540,8 +540,11 @@ void play_strategic_card(CtwGame& g, int who, int card, int target) {
 	case 1: {  // a wonder
 		int32_t w = -1;
 		const std::vector<int32_t> av = find_available_wonders(g, who);
-		if (who == g.player_tribe) {
-			if (!av.empty()) w = av.front();  // ConquestWonderWin::exec (stage 4): the first available
+		if (who == g.player_tribe) {  // ConquestWonderWin::exec: the player picks one (or cancels)
+			static CtwUi defaults;
+			CtwUi* ui = g.ui ? g.ui : &defaults;
+			const int k = av.empty() ? -1 : ui->pick_wonder(g, av);
+			if (k >= 0 && size_t(k) < av.size()) w = av[size_t(k)];
 		} else if (!av.empty()) {
 			w = av[size_t(g.random.get(0, int32_t(av.size())))];
 		}
@@ -641,18 +644,3 @@ void play_strategic_card(CtwGame& g, int who, int card, int target) {
 }
 
 }  // namespace ron::sim::ctw
-
-namespace ron::sim {
-
-void ctw_player_answer_offer(CtwGame& g, bool accept) {
-	if (g.win.negotiate_from < 0) return;
-	if (accept) {
-		ctw::offer_transfer(g, g.offer);
-		ctw::offer_set_stances(g, g.offer);
-	}
-	g.log.push_back(std::string("negotiate offer ") + (accept ? "accepted" : "declined"));
-	g.win.negotiate_from = -1;
-	g.offer = CtwDiploOffer();
-}
-
-}  // namespace ron::sim

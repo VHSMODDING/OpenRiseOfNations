@@ -67,6 +67,7 @@ struct Leader {
 	// +0x6da4 rare / +0x6dcc rare_conquest: owned rare resources, bit = TypeIndex - 6 (economy: always empty so far).
 	std::array<uint8_t, 8> rare{}, rare_conquest{};
 	std::array<uint8_t, 4> conquest_racial_powers{};  // CTW racial power cards (has_tribe_bonus)
+	std::array<uint8_t, 3> ctw_wonders_started{};     // +0x6d84: CtW wonders (bit type - 0x20e) laid out in the battle
 	int32_t science = 0;   // LeaderDataEncrypt.epoch[3]: the science epoch (techs 551..557 held)
 	int32_t city_num = 0;  // cities owned (has_tribe_bonus: a nomad without a city has no bonuses)
 	// +0x125e reg_cities / +0x12de reg_forts: allied cities and forts per land region (was_seen). TODO(territory).
@@ -455,6 +456,7 @@ struct GameEvent {
 	std::array<int32_t, 6> goods{}, goods2{};
 	int32_t n_swapped = 0, n_closed = 0, n_disbanded = 0, n_units = 0;
 	std::string text;  // 41 chat, 29 the sound, 42 the ping path (i32 pairs)
+	std::string arg;   // 29: a string parameter (the string's first $NAME0), "" none
 	int32_t duration = 0;  // 29: MessageWin::add_message's duration argument (0 standard, < -1 (1 - d) / 2 lengths)
 	// 29: 0 a message line, 1 a feedback line (MessageWin::add_feedback; colour 0 = RED), 2 a text bubble only (at x / y),
 	// 3 a message line and its text bubble.

@@ -48,8 +48,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 
 ### Menus
 - Pages du menu principal identiques à topmenu.xml (bloc EE) depuis le 2026-12-10 : mêmes boutons, mêmes titres, rien
-  de grisé, logo EE du jeu (le logo du projet seulement avec `RON_PROJECT_LOGO=1`). Les fonctions absentes (CtW,
-  éditeurs, test de niveau, parties enregistrées, QuickMatch, classements) répondent par un message ; « Navigateur de
+  de grisé, logo EE du jeu (le logo du projet seulement avec `RON_PROJECT_LOGO=1`). Les fonctions absentes (éditeurs, test de niveau, parties enregistrées, QuickMatch, classements) répondent par un message ; « Navigateur de
   parties » ouvre le salon LAN. « Bataille rapide » ouvre directement la configuration (carte aléatoire), comme
   SetupWin ; les cartes Custom sont dans « Charger un scénario ». La barre « Dossier du jeu » reste.
 - Écran de configuration de partie à la mise en page de setupwin.xml depuis le 2026-12-10 (SetupWin : fenêtres
@@ -221,12 +220,12 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   exception dans is_castable) : non portés, comme inutilisables dans l'original.
 - BuildData::attack @62e610 : tours, forts et villes + general_building_attack avec un général dedans, Obsidienne,
   + antipater_garrison_attack_bonus avec Antipater en garnison.
-- Reste : héros CtW (avec le mode Conquête du monde, non porté). Cibles d'agent double de FILTER_SPELL_TARGET
+- Reste : héros CtW (le mode Conquête du monde est porté depuis le 2026-12-11, pas cette branche). Cibles d'agent double de FILTER_SPELL_TARGET
   résolues le 2026-12-10 (bâtiment actif à garnison > 0).
 
 ## Simplifications connues (TODO)
 Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
-- Alertes d'attaque : branche héros de la Conquête du monde (2683), hors périmètre tant que CtW n'est pas porté.
+- Alertes d'attaque : branche héros de la Conquête du monde (2683), non portée (CtW l'est depuis le 2026-12-11).
 
 ## Reste à faire (par priorité)
 
@@ -1491,6 +1490,58 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - Captures : `ronmap <jeu> --menu ctw --snapshot x.png` montre l'écran de choix ; avec `RON_CTW_CAMPAIGN=<n>`, la
   campagne n démarre et sa carte s'affiche. En mode capture, les fenêtres modales prennent leur premier bouton et
   écrivent leur texte sur stderr (aucune entrée ne viendrait les fermer).
-- Reste : placement et arrivée des renforts (ils dépendent de la géométrie de la carte de campagne,
-  ConquestCountries), carte 3D, cartes stratégiques jouées depuis la carte, achats de cartes, fenêtre de diplomatie
-  ouverte par le joueur.
+- Reste (fait depuis, voir l'entrée suivante) : renforts, cartes stratégiques jouées depuis la carte, achats de
+  cartes, diplomatie ouverte par le joueur. La carte 3D n'est pas portée, par choix.
+
+### 2026-12-11 — Conquête du monde (CtW) : actions du joueur, négociation, armées de bataille
+
+- Carte du joueur (`engine/sim/ctw_player.cpp`, `docs/ctw-spec.md` section 5) :
+  - modes de sélection de ConquestWin::on_left_click : carte stratégique, infrastructure, achat de territoire ou de
+    vassal, paix / alliance, déclaration de guerre, négociation, bombe ;
+  - déplacements d'armées par glisser-déposer (can_drop_army : déplacement, attaque, guerre à déclarer, accord de
+    tribut à rompre) ;
+  - boutons : achat de carte, espionnage (Guerre froide), clé et lancement nucléaires, construction de bombe ;
+  - choix de la merveille d'une carte merveille (`CtwUi::pick_wonder`).
+- Négociation (ConquestNegotiateWin) :
+  - types d'offre selon la posture ;
+  - tribut, territoires (3 au plus, hors capitale), colonies (3 au plus) et cartes de chaque côté ;
+  - réponse par le script `diplo_response` de la campagne, contre-offre acceptée ou refusée.
+- Journal : nouvelles décisions (PickWonder, Mode, Click, Drop, BuyCard, Espionage, NukeKey, NukeLaunch, Propose,
+  CloseNegotiation) ; les chaînes d'une décision suivent ses entiers, et les anciens fichiers se lisent toujours.
+- Interface (`apps/shared/ctw_win.*`) :
+  - panneau Actions / Diplomatie / Guerre froide ;
+  - fenêtre de négociation en deux colonnes ;
+  - cibles encadrées sur la carte, ordres d'armées en points verts (déplacement) ou rouges (attaque) ;
+  - erreurs en bandeau rouge ;
+  - niveaux d'infrastructure affichés seulement pendant le choix « Build up ».
+  `RON_CTW_TEST=negotiate|army|card` ouvre ces états pour les captures.
+- Armées de bataille (`engine/sim/ctw_armies.cpp`, section 4.6 de la spec) :
+  - ScenarioEditor::add_unit (`ctw_editor_add_unit`) ;
+  - armées de départ de ConquestGame::build_units : liste ARMIES de conquestrules.xml, cartes bonus 0x12..0x25
+    selon la table de sauts 0x797bf0, héros du joueur ;
+  - renforts. Leur point d'entrée est calculé sur la géométrie de la carte de campagne :
+    - coordonnées des pays × map_width / tex_width ;
+    - get_scenario_map_rect, map_to_wcoord et find_reinforcement_loc, lus dans le désassemblage ;
+    - angle_to_degrees, en entiers seuls.
+    Ils arrivent par place_reinforcements dans Game::do_frame, après les scripts. place_army choisit le bord de
+    carte avec check_edge et donne leurs unités propres aux cartes Nouveau Monde et Napoléon. Les armées de la
+    merveille 0x211 arrivent à l'époque civique voulue.
+  - Le point de départ d'un camp est sa capitale ; les cartes du portage n'ont pas les positions de départ
+    du Setup.
+- Retour de bataille : `ctw_read_battle` lit maintenant :
+  - les merveilles détruites : commencées pendant la bataille (Leader +0x6d84, posé par produce_building de l'IA)
+    et tenues par personne à la fin ;
+  - les villes liées aux territoires, sauf celles des barbares.
+- Correction : `CtwGame::map_id` était le nom du fichier. C'est le `name` de la racine (« Napoleon », « The New
+  World »), que les scripts comparent via get_ctw_campaign().
+- Vérifications :
+  - `ron-ctw-check --attack --actions` sur les graines 2, 3, 7, 11, 42, 77, 99 et 123 : toutes les campagnes
+    rejouées à l'identique ;
+  - `--tactical 3 --fast-reinforce` (graine 7) : renforts placés sur cartes générées et scénarios (montenotte,
+    lodi, mantua, yucatan, mexico), les cinq campagnes identiques au rejeu.
+- Restent :
+  - barges de transport pour une armée qui entre sur l'eau (dans mexico.scx, une armée n'apparaît pas) ;
+  - avions ;
+  - bit conquest_wonders (+0x6d74) jamais posé ;
+  - popup Talleyrand à trois boutons ;
+  - carte 3D : non portée, par choix ; la carte 2D n'enlève aucune règle.

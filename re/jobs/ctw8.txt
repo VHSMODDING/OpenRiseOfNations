@@ -1,0 +1,13 @@
+re/decomp/ctw8
+ConquestDiploWin::.*
+ConquestNegotiateWin::(confirm_offer|fill_offer|exec|init|on_button_clicked|move_selected_card|move_selected_entry|reset_card_lists|reset_controls)
+ConquestNegResults::(exec|init|on_button_clicked|reset_card_lists)
+ConquestCardWin::(can_drop_card|exec|init|on_button_clicked|on_left_click|on_spot_left_click|on_spot_left_double_click|set_cards_selected)
+ConquestSpecialCardWin::(exec|init|on_button_clicked|on_spot_left_click)
+ConquestWonderWin::(exec|init|on_button_clicked|on_left_click|on_left_double_click)
+ConquestRewardWin::(exec|init|on_button_clicked)
+ConquestGame::(adjust_stances|can_attack_player|attacked_player|setup_scenario_wonders|set_diplo_targets|build_cities|find_available_wonders|check_turns_done|get_continent_bonus)
+ConquestIFace::.*
+ConquestLeader::(pick_wonder|get_income|get_vassal_cost|is_strategic|is_tactical|draw_wonders|mouse_over_wonder|mouse_over_bonus)
+ConquestBonusCard::.*
+ConquestWin::(on_button_clicked|on_left_click|on_right_click|on_key_click|exec|set_link_mode)

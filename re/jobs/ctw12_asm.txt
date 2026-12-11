@@ -1,0 +1,6 @@
+re/decomp/ctw12/asm
+^angle_to_degrees$
+ReinforcementArmy::place_army
+ConquestGame::build_units
+ScenarioEditor::add_unit
+ConquestCountries::get_scenario_map_rect

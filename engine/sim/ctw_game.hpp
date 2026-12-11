@@ -26,6 +26,13 @@ struct CtwRules {
 	CategoryList stances, attitudes, bonus_cards, map_styles, game_cats, rankings;
 	std::array<int32_t, kCtwDifficulties> min_no_attack{};  // MIN_NO_ATTACK / DIFFICULTY<n> val (-1 absent)
 	int32_t min_arrival_time = 0, max_arrival_time = 0;     // ARMIES
+	// ARMIES / UNIT (ConquestGame::army_comp, a TypeSpec each): an army on the battle map, its units by type name (the
+	// battle's Types::get_type_index resolves them), count and least difficulty (always, for a human).
+	struct ArmyUnit {
+		std::string type;
+		int32_t num = 0, min_diff = 0;
+	};
+	std::vector<ArmyUnit> army_comp;
 	std::vector<CtwStyle> styles;  // CONQUESTSTYLES: the battle styles of a map without its own
 };
 CtwRules load_ctw_rules(const GameFiles& files, const std::string& lang_suffix = std::string());
@@ -196,7 +203,7 @@ struct CtwBattleResult {
 	int32_t bonus_amt = -1;    // ConquestStyle::get_bonus_amt: the style's bonus script run in the battle (-1 none)
 	std::string bonus_text;
 	std::vector<int32_t> wonders_destroyed;  // wonder types 0x20e..0x21e someone had and no living player has
-	bool rename_cities = false;  // the global tribe of the attacker's master is not a barbarian
+	bool rename_cities = false;  // the cities' names go to their territories (ctw_read_battle: barbarians' left out)
 	std::vector<CtwBattleCity> cities;  // by player, then city
 };
 
@@ -208,6 +215,8 @@ struct CtwUi {
 	virtual int popup(CtwGame&, const CtwPopup&) { return 0; }
 	virtual int pick_card(CtwGame&, const std::vector<CtwCard>&) { return 0; }  // ConquestPickCardWin::exec
 	virtual bool skip_attack_pref(CtwGame&) { return false; }  // prefs2 "Skip attack?" (a debug preference)
+	// ConquestWonderWin::exec: the wonder a wonder card builds (an index into `wonders`, -1 cancels).
+	virtual int pick_wonder(CtwGame&, const std::vector<int32_t>& wonders) { return wonders.empty() ? -1 : 0; }
 };
 
 // ConquestWin's state that the game logic reads and writes (the window itself is the interface, stage 4).
@@ -220,6 +229,13 @@ struct CtwWinState {
 	int32_t negotiate_from = -1;  // ConquestNegotiateWin::exec requested by an AI offer (that tribe)
 	int32_t place_armies_on_exit = 0;
 	int32_t end_screen_shown = 0, begin_turn = 0;
+	// The player's own windows. selected_card: the strategic card being played (picking_node 0); negotiate_with:
+	// ConquestNegotiateWin opened by the player (picking_node 8) with that tribe; nuke_key_on: the Cold War key.
+	int32_t selected_card = -1, negotiate_with = -1, nuke_key_on = 0;
+	int32_t dragging_piece = -1;
+	std::string negotiate_reply;  // the other side's answer to the player's last proposal (the window's text)
+	// ConquestWin::add_error: messages the interface shows for a few seconds (it drains the list).
+	std::vector<CtwPopup> errors;
 };
 
 // The strategic script offer (ScriptConquestDiploOffer, the ConquestDiploOffer script struct).
@@ -287,6 +303,12 @@ public:
 	std::vector<std::vector<CtwBattleStyle>> styles;
 	CtwBattle battle;
 	std::vector<CtwReinforcement> reinforcements;  // setup_reinforcements (ConquestGame::reinforcements)
+	int32_t reinforce_mark = 0;                     // place_reinforcements: the armies placed so far
+	// The campaign map's geometry (find_reinforcement_loc): ConquestCountries::starting_coords_ws by node, the map's
+	// world width (ConquestWin map +0xde4) and its texture width.
+	std::vector<std::array<float, 2>> coords_ws;
+	float map_width = 0;
+	int32_t map_tex_width = 0;
 	int32_t cur_espionage_level = 0, no_gov_hero = 0;
 	std::string battle_info_text;  // battle_override's advice text (the attack mouse-over)
 	CtwDiploOffer offer;  // an AI's offer to the player, its sides swapped (win.negotiate_from: ConquestNegotiateWin)
@@ -347,6 +369,53 @@ void ctw_player_answer_offer(CtwGame& g, bool accept);
 // The player declines to fight the invasion (resolve_ai_strategy's "Skip attack?" path): continues the AI phase.
 void ctw_player_skip_invasion(CtwGame& g);
 
+// ---- the player's map (docs/ctw-spec.md section 5; sim/ctw_player.cpp)
+// picking_node modes the player starts from the interface (ConquestIFace, ConquestDiploWin, ConquestWin buttons).
+enum : int32_t {
+	kCtwPickCard = 0, kCtwPickInfra = 2, kCtwPickTerritory = 3, kCtwPickVassal = 4, kCtwPickPeace = 5,
+	kCtwPickWar = 6, kCtwPickNegotiate = 8, kCtwPickNuke = 9
+};
+// Starts a mode: picking_node, then the targets (set_diplo_targets for 3..8, set_card_targets for a card: `card`
+// is the player's card index). The same mode again, or -1, ends it. Returns the number of targets.
+int ctw_player_set_mode(CtwGame& g, int mode, int card = -1);
+// ConquestGame::set_diplo_targets @7956c0 (CtwNode::card_target), ConquestGame::set_card_targets @791310.
+int ctw_set_diplo_targets(CtwGame& g, int who, int mode);
+std::vector<int32_t> ctw_card_targets(CtwGame& g, int who, int card);
+// ConquestWin::on_left_click on `node` in modes 0, 2..6, 8 and 9. Messages go to win.errors.
+void ctw_player_click(CtwGame& g, int node);
+// ConquestNode::can_drop_army @7a6540 for the player's army `piece` (pieces[player] index) onto `node`: 1 a move,
+// 2 an attack, negative a refusal (-1 not linked, -2 no link, ... -7 not at war, -8 tribute agreement).
+int ctw_can_drop_army(const CtwGame& g, int piece, int node);
+// The player drags army `piece` to `node` (ConquestWin::on_left_click / ConquestPieces::drop_piece @7ad6c0):
+// a move (done at the end of the turn, or at once with free_move), an attack (win.cur_link, attacking_piece),
+// or the army back home (`node` its own, or -1). Returns can_drop_army's answer, 0 when cancelled.
+int ctw_player_drop_army(CtwGame& g, int piece, int node);
+// The pieces of the player that may be dragged: not moved this turn (ConquestPiece +0x10).
+bool ctw_piece_can_move(const CtwGame& g, int piece);
+// ConquestIFace "random_card": buy_bonus_card (the player picks through CtwUi::pick_card).
+bool ctw_player_buy_card(CtwGame& g);
+// ConquestWin "espionage" (Cold War): pays ctw_espionage_cost after a yes, then the battle (link -1, g.battle
+// set up). True when the battle is to be played. ctw_espionage_enabled: ConquestWin::update_visibility's test.
+bool ctw_espionage_enabled(const CtwGame& g);
+bool ctw_player_espionage(CtwGame& g);
+// ConquestWin "nuke_key" / "nuke_launch" (Cold War). The key needs war with the enemy (declared after a yes);
+// the launch starts the exchange (picking_node 10).
+bool ctw_nuke_key_enabled(const CtwGame& g);
+bool ctw_nuke_launch_enabled(const CtwGame& g);
+void ctw_player_nuke_key(CtwGame& g);
+void ctw_player_nuke_launch(CtwGame& g);
+bool ctw_buy_nuke_enabled(const CtwGame& g);
+
+// ConquestNegotiateWin opened by the player (win.negotiate_with). The offer types the stance allows
+// (reset_controls: "peace", "ally", "vassal", "exchange"), the tradable territories and colonies.
+std::vector<std::string> ctw_offer_types(const CtwGame& g, int other);
+// Propose (fill_offer, confirm_offer, make_player_offer: the campaign's diplo_response script answers). Returns 1
+// accepted (transferred, the window closed), 2 a counter offer (g.offer, win.negotiate_from: answer it with
+// ctw_player_answer_offer), 0 refused (o.response says why), -1 cancelled at the confirmation.
+int ctw_player_propose(CtwGame& g, CtwDiploOffer& o);
+// The window closed without a deal (close button): ConquestNegotiateWin::exec's end.
+void ctw_player_close_negotiation(CtwGame& g);
+
 // The nuclear exchange (Cold War). While picking_node is 10 the player targets one enemy node per nuke
 // (ConquestWin::on_left_click; true when taken); ConquestGame::can_target_nuke: 0 ok, 1 the capital must be last,
 // 2 not an enemy node, 3 already targeted, -1 no node. When nuke_effect is set the interface shows the strikes,
@@ -378,10 +447,6 @@ bool ctw_player_bribe_invasion(CtwGame& g);
 // ConquestGame::process_results @798940 and ConquestWin::exec's return from the battle (ConquestWin::clear, then
 // ret_from_scen 0): the campaign takes the battle's outcome; ctw_run_ai_phase then goes on with the round.
 void ctw_battle_finished(CtwGame& g, const CtwBattleResult& r);
-// ConquestGame::setup_reinforcements @789d70, its campaign part: ten cumulative arrival times drawn from the campaign
-// Random (min / max_arrival_time), then one army per neighbour of the target held by a side and holding an army
-// (the attacker's side: available armies). build_conquest_game calls it last (sim/ctw_tactical.hpp does).
-void ctw_setup_reinforcements(CtwGame& g);
 
 // Leader queries the interface needs (ConquestLeader).
 int32_t ctw_attitude(const CtwGame& g, int who, int other);  // get_attitude @7a2e80

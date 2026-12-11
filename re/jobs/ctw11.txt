@@ -1,0 +1,9 @@
+re/decomp/ctw11
+ConquestCountries::init_countries
+ConquestWin::init_map
+ConquestMap::init
+ConquestMap::load
+ConquestCountries::get_country_x
+ConquestCountries::get_country_y
+ConquestCountries::get_map_rect
+ScenarioFuncSet::get_conquest_invasion_dir

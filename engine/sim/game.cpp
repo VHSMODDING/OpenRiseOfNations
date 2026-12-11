@@ -10,6 +10,7 @@
 #include "sim/ai.hpp"
 #include "sim/capture.hpp"
 #include "sim/combat.hpp"
+#include "sim/ctw_tactical.hpp"
 #include "sim/economy.hpp"
 #include "sim/guys.hpp"
 #include "sim/production.hpp"
@@ -551,9 +552,10 @@ void Game::do_frame() {
 	// TurnControl::do_frame returns 0 once Game::check_victory has ended the game (semaphore byte0 & 0x40).
 	if (game_over) return;
 	// 1-4 presentation; 3 PLAYER_SPEED is a seat-local command (not needed for local play).
-	// 5-6 the scenario script and the general powers script (sim/script_host.hpp). TODO(frame-spec 3): Conquer the
-	// World reinforcements.
+	// 5-6 the scenario script and the general powers script (sim/script_host.hpp), then Conquer the World's
+	// reinforcements (ConquestGame::place_reinforcements, sim/ctw_tactical.hpp).
 	if (scripts) scripts->run_frame_scripts();
+	if (ctw && ctw_campaign) ctw_place_reinforcements(*this, *ctw_campaign);
 	// 8 Leaders::process_all @6ed2a0, per ACTIVE leader 0..7 in order: the per-frame counters (pop_issues +0x7e8,
 	// retarget_budget +0x9f4), Leader::gather (economy-spec 2.2), then the CALC_WALL_STATS / CALC_UNIT_STATS
 	// recalculations (production-spec 7.7). TODO(frame-spec 4): flag 0x40000 (at war with a 0x20000 leader),
