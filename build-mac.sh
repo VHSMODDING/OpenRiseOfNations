@@ -41,6 +41,9 @@ clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/combat-check/main.cpp -lz -o build/ro
 echo "Building ron-prod-check..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/prod-check/main.cpp -lz -o build/ron-prod-check
 
+echo "Building ron-ctw-check..."
+clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/ctw-check/main.cpp -lz -o build/ron-ctw-check
+
 echo "Building ron-econ-check..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/econ-check/main.cpp -lz -o build/ron-econ-check
 
