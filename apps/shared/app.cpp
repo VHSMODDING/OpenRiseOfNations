@@ -405,6 +405,22 @@ int App::snapshot(const AppOptions& o) {
 		                                                                      : o.menu_screen);
 		if (o.menu_screen == "mods") menu_->showMods();
 		if (o.menu_screen == "ctw" && std::getenv("RON_CTW_CAMPAIGN")) menu_->ctwTestStart(std::atoi(std::getenv("RON_CTW_CAMPAIGN")));
+		if (o.menu_screen == "ctw" && ctw_ && ctw_->game && ctw_->battle_pending && std::getenv("RON_CTW_TEST") &&
+		    std::string(std::getenv("RON_CTW_TEST")).rfind("battle", 0) == 0) {  // the battle's first frame: ConquestStartWin
+			ctw_->battle_pending = false;
+			g_setup = ron::net::ctw_battle_setup(*ctw_->game);
+			g_ctw = ctw_->game.get();
+			AppOptions go = o;
+			go.menu = false, go.scenario = g_setup.scenario, go.difficulty = ctw_->game->difficulty, go.seed = ctw_->game->seed;
+			std::string err;
+			auto r = makeGame(go, true, &err);
+			if (!r) {
+				std::fprintf(stderr, "%s\n", err.c_str());
+				return 1;
+			}
+			if (std::string(std::getenv("RON_CTW_TEST")) == "battle-pointer") r->testCtwCloseObjectives();
+			return r->snapshotTo_width_height_scale(o.snapshot, o.w, o.h, o.ui_scale) ? 0 : 1;
+		}
 		if (o.menu_screen == "setup")
 			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx",
 			          std::getenv("RON_SETUP_PEERS") ? std::atoi(std::getenv("RON_SETUP_PEERS")) : 2, 2,

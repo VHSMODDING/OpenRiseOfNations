@@ -459,6 +459,7 @@ bool ctw_player_espionage(CtwGame& g) {
 	g.finished_espionage = 0;
 	g.news.clear();
 	ctw_setup_battle(g, -1);
+	ctw_battle_start_tribute(g);
 	return true;
 }
 

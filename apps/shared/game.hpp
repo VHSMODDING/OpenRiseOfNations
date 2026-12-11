@@ -53,6 +53,7 @@
 #include "sim/production.hpp"
 #include "hud.hpp"
 #include "script_view.hpp"
+#include "ctw_battle_win.hpp"
 #include "audio.hpp"
 #include "sim/script_ui.hpp"
 #include "renderer.hpp"
@@ -191,6 +192,8 @@ public:
 	void openChat(int audience);
 	void testChat(const std::string& text);
 	void testPingPath();
+	// Snapshot check (RON_CTW_TEST=battle-pointer): the objectives window closed, the hero's pointer up.
+	void testCtwCloseObjectives();
 	void drawChat();
 
 	MapRenderer() = default;
@@ -624,6 +627,8 @@ private:
 	double _drawW, _drawH;  // the drawable size of the frame being rendered
 	// Scenario scripts (docs/ui-port.md "Script UI"): the presentation consumer, audio, the seat-local input.
 	scriptview::View _sview;
+	CtwBattleWin _ctwWin;  // CtW: the Battle Objectives window and the hero / general pointers
+	bool _ctwPointerPending = false;  // the pointer follows the window once it closes
 	bool _sviewOn;
 	std::unique_ptr<ron::audio::Audio> _audio;
 	bool _headless;  // no window (snapshots, harness runs): a virtual clock of one frame per step, no audio

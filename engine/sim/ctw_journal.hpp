@@ -56,6 +56,7 @@ struct CtwJournal {
 	std::string title;     // what a load list shows
 	int32_t round = 0;     // the round when saved (for the list)
 	bool skip_attack = false;  // prefs2 "Skip attack?" (CtwUi::skip_attack_pref): it changes the AI phase's popups
+	uint32_t help_pointers_shown = 0;  // CtwGame::help_pointers_shown when saved (the interface sets it, not a decision)
 	std::vector<CtwOp> ops;
 };
 

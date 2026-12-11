@@ -177,6 +177,7 @@ struct CtwBattle {
 	int32_t num_players = 0;
 	std::vector<CtwBattlePlayer> players;  // slot 0 the player
 	std::vector<int32_t> allied_punks;     // the player's allies that support without a slot (non-default styles)
+	int32_t ally_tribute = 0;  // what each of one or two allied_punks sent instead (ctw_ally_failure_comp), else 0
 	int32_t barbarian_tribe = -1, barbarian_continent = -1;
 	int32_t tileset = -1;  // the territory's tileset (TileSet::available_tilesets index; build_conquest_game)
 	// ConquestGame::start_add_armies by start slot (start_who holds the leader indexes): card 5 adds one; the start
@@ -264,6 +265,9 @@ public:
 	std::array<int32_t, kCtwTribes> city_name_mark{};
 	int32_t return_to_node = -1;
 	int32_t allow_wrap = 0, client_state = 0, hero_type = -1, allow_vassals = 0, allow_continue = 0;
+	// ConquestGame +0x5dc help_pointers_shown (DynamicBitMask of 22): bit i = CONQUESTHELPPOINTER i of conquest.xml
+	// shown once (ConquestWin::show_help_pointer sets it even with the hints off). Only the interface reads it.
+	uint32_t help_pointers_shown = 0;
 	int32_t strategic_nukes = 0, ally_move = 0, free_move = 0, no_patriot = 0, territory_income = 0, no_oath_cards = 0;
 	int32_t starting_age = 0, ending_age = 7, starting_round = 0, scen_per_age = 0;
 	int32_t random_nations = 0, random_bonuses = 0;
@@ -436,6 +440,10 @@ bool ctw_pick_style(CtwGame& g, int category, bool water, int from, int to, int3
 // ConquestGame::setup_scenario (+ setup_scenario_rules): fills g.battle for link `link` (an available_links
 // index; the player defends when the target is the player's). Draws from the campaign Random as the game does.
 const CtwBattle& ctw_setup_battle(CtwGame& g, int link);
+// ConquestStartWin::exec @785610, when the battle starts: one or two allied_punks send ctw_ally_failure_comp tribute
+// each to the player instead of troops (battle.ally_tribute; the interface shows popup 0x3048 / 0x305c). The original
+// also pays again each time the window is reopened from the game menu (Options OPTION_OBJECTIVES): not ported.
+void ctw_battle_start_tribute(CtwGame& g);
 const CtwBattleStyle* ctw_battle_style(const CtwGame& g);  // the style of g.battle (null if none)
 
 // The player attacks available link `link` (ConquestIFace's attack button): check_overrun, demand_tribute, then the

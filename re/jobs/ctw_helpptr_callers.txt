@@ -1,0 +1,8 @@
+re/calltrees/ctw_helpptr_callers.txt
+1
+ConquestWin::show_help_pointer
+ConquestWin::hide_help_pointer
+ConquestWin::check_help_pointers
+ConquestStartWin::exec
+PointerWin::exec
+PointerWin::clear

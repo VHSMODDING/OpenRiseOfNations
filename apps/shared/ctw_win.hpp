@@ -70,6 +70,7 @@ private:
 		std::string label;
 		std::function<void()> act;
 		bool enabled = true;
+		int card = -1;  // a bonus card's button (leaders[player].bonus_cards index): the mouse over it may show a hint
 	};
 	// The campaign list (Pick mode).
 	struct Entry {
@@ -108,6 +109,26 @@ private:
 	uint32_t tribeColor(int t) const;
 	void message(const std::string& s);
 	void button(const Btn& b, bool hot);
+	// The help pointers (ctw_help.cpp): ConquestWin::check_help_pointers / show_help_pointer / hide_help_pointer and
+	// the PointerWin they open. A pointer aims at a node, the middle of two nodes (an arrow) or a panel button.
+	struct HelpTarget {
+		int node = -1, node2 = -1;
+		std::string button;  // a panel button's label (its start)
+	};
+	struct HelpEntry {
+		std::string name;  // conquest.xml CONQUESTWIN/CONQUESTHELPPOINTER, its help.xml CONQUESTHELPPOINTERS entry
+		int round = -1;    // the turn (num_turns) check_help_pointers shows it at, -1 for an event
+	};
+	void loadHelpPointers();
+	void checkHelpPointers();  // at the start of the player's turn (ConquestWin::begin_turn)
+	void showHelpPointer(int index, const HelpTarget& t, const std::string& arg = std::string());
+	void hideHelpPointer(int index);  // -1: any
+	void helpAfterOrder(int piece);  // ConquestWin::on_left_click: an army given an attack (START / BARBARIAN)
+	void helpOnArrows();             // ConquestWin::draw_links: a move or a supporting army's arrow (MOVE / SUPPORT)
+	void helpOnCard(int card);       // ConquestIFace::on_mouse_move: the mouse over a card
+	bool nodeXY(int node, int* x, int* y) const;  // the node's map coordinates (the country's centre)
+	void drawHelpPointer(int ui_w, int ui_h);
+	bool helpMouseDown(int x, int y);
 
 	FrontEnd* fe_ = nullptr;
 	ron::gfx::UiRenderer* ui_ = nullptr;
@@ -147,4 +168,12 @@ private:
 	size_t logSeen_ = 0;
 	int aiPause_ = 0;
 	bool testing_ = false;  // testStart: modals take their first button at once (snapshots have no input)
+	// The help pointer (PointerWin pointer_popup).
+	std::vector<HelpEntry> helpEntries_;
+	int helpIndex_ = -1;  // ConquestWin::last_help_index
+	bool helpVisible_ = false;
+	HelpTarget helpTarget_;
+	std::string helpText_;
+	IfaceRect helpRect_, helpClose_, helpCheck_;
+	bool helpCheckPending_ = false;  // ConquestWin::clear's begin_turn: a campaign started or loaded
 };

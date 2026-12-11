@@ -1,0 +1,8 @@
+re/decomp/ctwhelp
+PointerWin::.*
+ConquestStartWin::.*
+ConquestWin::show_help_pointer.*
+ConquestWin::hide_help_pointer.*
+ConquestWin::check_help_pointers.*
+.*::check_help_pointers.*
+.*help_pointer.*

@@ -611,6 +611,7 @@ int ctw_player_attack(CtwGame& g, int link) {
 	g.finished_espionage = 0;
 	g.news.clear();
 	ctw_setup_battle(g, link);
+	ctw_battle_start_tribute(g);
 	return 2;
 }
 
@@ -618,7 +619,16 @@ const CtwBattle& ctw_player_fight_invasion(CtwGame& g) {
 	g.win.invade = 0;
 	g.win.cur_country = g.win.cur_link = -1;
 	g.reject_bribe = 0;
-	return ctw_setup_battle(g, g.link);
+	ctw_setup_battle(g, g.link);
+	ctw_battle_start_tribute(g);
+	return g.battle;
+}
+
+void ctw_battle_start_tribute(CtwGame& g) {
+	const size_t n = g.battle.allied_punks.size();
+	if (n != 1 && n != 2) return;
+	g.battle.ally_tribute = K(g, "ctw_ally_failure_comp");
+	g.leaders[size_t(g.player_tribe)].tribute += g.battle.ally_tribute * int32_t(n);
 }
 
 bool ctw_player_bribe_invasion(CtwGame& g) {

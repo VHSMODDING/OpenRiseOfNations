@@ -114,6 +114,7 @@ public:
 	int popup_button_at(int x, int y) const;  // after a draw
 	bool goal_dialog_open() const { return goals_open_; }
 	void close_goal_dialog() { goals_open_ = false; }
+	void open_goal_dialog() { goals_open_ = true; }  // OPTION_OBJECTIVES
 	bool goal_dialog_close_at(int x, int y) const;
 	bool modal() const { return popup_open_ || goals_open_; }
 	bool game_is_over() const { return over_; }
