@@ -358,4 +358,18 @@ void finalize_grafting(Rules& r, const GameSetup& g) {
 }
 
 }  // namespace detail
+
+// Categories::init on another rules file's root (ConquestGame::init_rules_data reads conquestrules.xml this way),
+// with the same string_lookup.xml lookups.
+CategoryList load_category_list(const GameFiles& files, const XNode* root, const char* var, int count,
+                                const ustr& id, const std::string& lang_suffix) {
+	Rules scratch;
+	LoadOptions o;
+	o.lang_suffix = lang_suffix;
+	detail::Loader L(files, o, scratch);
+	const detail::LookupTable table = detail::load_string_lookup(L);
+	CategoryList list = detail::load_category_list(root, detail::CategorySpec{var, count, id.c_str()}, table);
+	return list;
+}
+
 }  // namespace ron::sim

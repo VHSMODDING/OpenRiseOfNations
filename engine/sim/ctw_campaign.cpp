@@ -86,7 +86,7 @@ CtwCampaign load_ctw_campaign(const GameFiles& files, const std::string& file) {
 	for (const XNode* e : xml::children(r, U("COLONY"))) {
 		CtwColony k;
 		k.id = attr(e, "id"), k.name = attr(e, "name"), k.owner = attr(e, "owner"), k.wonder = attr(e, "wonder");
-		k.tribute = attr_num(e, "tribute", 0), k.value = attr_num(e, "value", 0);
+		k.tribute = attr_num(e, "tribute", -1), k.value = attr_num(e, "value", 0);
 		for (const XNode* x : xml::children(e, U("RARE"))) k.rares.push_back(attr(x, "type"));
 		c.colonies.push_back(std::move(k));
 	}

@@ -1,0 +1,11 @@
+re/decomp/ctw2
+ConquestPieces::.*
+ConquestPiece::.*
+ConquestStyles::.*
+ConquestStyle::.*
+ConquestLeaders::.*
+ConquestNodes::.*
+ConquestTeamColors::.*
+ConquestWin::.*
+ConquestReinforcement.*
+Tribes::init.*

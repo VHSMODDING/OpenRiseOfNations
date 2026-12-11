@@ -214,6 +214,9 @@ struct Rules {
 // assert (85 techs, 28x8 epoch names, 50 resources, 129 buildings, 364 units, 1 item, 55 crafts, 122 bonuses,
 // 24 tribes, 9 lands).
 Rules load_rules(const GameFiles& files, const LoadOptions& opts = LoadOptions());
+// One CATEGORIES list (id) of another rules file's root, parsed like rules.xml's (count -1: as many as the file has).
+CategoryList load_category_list(const GameFiles& files, const XNode* root, const char* var, int count, const ustr& id,
+                                const std::string& lang_suffix = std::string());
 
 // Per-game finalisation (Game::init_data: Types::init_civ_masks + Types::finalize_grafting). After it the walked
 // tables equal what RecordGame::write_rules records for a game with this setup. Run it once per loaded Rules.
