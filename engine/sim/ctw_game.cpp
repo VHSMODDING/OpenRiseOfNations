@@ -516,7 +516,10 @@ void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, cons
 	};
 
 	// ---- ConquestCountries::load_country_data: CONTINENTS, the map info, then one CountryInfo per COUNTRY.
-	for (const CtwContinent& k : c.continents) g.continents.push_back(k.name);
+	for (const CtwContinent& k : c.continents) {
+		g.continents.push_back(k.name);
+		g.barbarian_files.push_back(k.barbarian_file.empty() ? "barbarians.xml" : k.barbarian_file);
+	}
 	g.map_name = c.name;
 	g.scen_per_age = c.turns_per_age > 0 ? c.turns_per_age : 2;
 	std::vector<std::string> tilesets;

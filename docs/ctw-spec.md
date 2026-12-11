@@ -320,12 +320,15 @@ Still to do (3c continued), the layer the game adds after the map:
 ### 4.6 The campaign's layer on the battle (sim/ctw_tactical.*)
 
 Order for a front end:
+0. `ctw_battle_rules` on the rules copy, then sim::start_game on it.
 1. `ctw_begin_battle`: Game::ctw and Game::ctw_campaign; script_host_load then adds general_powers.bhs.
 2. Game::load.
 3. script_host_load.
 4. `ctw_build_battle`:
    - the custom time limit (time_limit 8);
+   - setup_scenario_bonuses and setup_scenario_rares for every valid leader;
    - card 0x1b: leaders not allied both ways with its holder lose the WMD techs 0x26f..0x274 and get flags2 0x800;
+   - card 0x19: its holder's informers in the enemy buildings;
    - reveal_buildings: set_explored_show_buildings for every valid leader;
    - the battle host gets the campaign's ScenarioFuncSet natives (`ctw_install_battle_natives`):
      - the host's own builtins stay;
@@ -364,11 +367,43 @@ Known gaps:
   - setup_reinforcements, its campaign part (`ctw_setup_reinforcements`, called last as the game does): ten
     cumulative arrival times drawn from the campaign Random, then one army per neighbour of the target. The
     attacker's side needs available armies there, the defender's side an army.
+  - setup_scenario_bonuses, its effects. A card of type 0x18 held (selected or not) opens types 0x105..0x108 to
+    the tribe (TypeData tribe_mask). The switch acts on 9 types only; `card.tribe` is the card's argument:
+    - 0: racial power `tribe` (conquest_racial_powers). Tribe 9 on a custom map also tops the leader up to 2
+      Scouts (create_unit_upgrade at the style's player or ai start). Tribe 0x17 scales the food stock by
+      persians_bonus_food.
+    - 3 (Eureka): the next ctw_eureka_techs techs of library line `tribe` (0 military 0x23c, 1 civic 0x235,
+      2 commerce 0x22e, 3 science 0x227), skipping those held, never past base + 7. Line 4 does all four lines with
+      ctw_eureka_all_techs.
+    - 4: num_ctw_rate_bonuses[tribe]++.
+    - 5: one more start army (ConquestGame::start_add_armies, read by ConquestGame::build_units: not ported).
+    - 0xb: the first valid leader that is not an ally gets flags2 0x40.
+    - 0xd: the opponent's racial power.
+    - 0xe: `tribe` more of each of the 6 goods.
+    - 0x11: flags kExploreMap.
+    - 0x1f: the next two military techs; on a custom map with a start position, a Barracks, a Stable and a Siege
+      Factory placed by create_building_near (radius 0x1e).
+    Every other type only counts in num_bonus_cards; the tactical rules read that count.
+    Afterwards come the tribe powers' free library techs and despotism, which Leader::init skips in a campaign.
+    The tail runs for the player and for the parties that select; the others return before it.
+    The internal_strings offsets (0x4bdc Scout, 0x4bf0 Barracks, 0x4c04 Stable, 0x4c18 Siege Factory) count every
+    `<STRING>`, self-closed ones included.
+  - Card 0x19 (build_conquest_game): its holder's informers are planted (ObjectData +0x3a, `infiltrated`) in the
+    buildings of every leader not allied with it both ways. A building qualifies when the Informer spell (0x27f;
+    spelltypes + 0x9fc) may target it, its build_flags have 'e' (0x10) but not 'g' (0x40), and it is not a
+    Village-class city.
+  - Barbarians (`ctw_battle_rules`): ConquestGame::setup_scenario gives the barbarian slots the first tribe no
+    player uses, then Tribe::set_barbarian(continent of the target node) sets:
+    - barbarian = 1;
+    - file = "TRIBES/" + the continent's barbarian_file (conquest map CONTINENT attribute, default
+      barbarians.xml), else TRIBES/BARBARIANS.xml;
+    - UNIT_CONTINENT, BUILD_CONTINENT and BACKUP_BUILD_CONTINENT;
+    - old_name = name, and name = the file's name attribute.
+    The front end applies it to the rules it passes to Game::load, before sim::start_game, whose finalize_grafting
+    gives the barbarian tribes the grafted units. The original writes the global tribes list and never resets it,
+    so a tribe once barbarian stays so for the session. The port starts each battle from clean rules.
 - Not ported yet:
-  - the 38 card effects;
-  - the card 0x19 reveal;
   - the reinforcements' places and arrival (find_reinforcement_loc, wonder 0x211);
-  - barbarians (Tribe::set_barbarian);
   - the wonders destroyed and the cities read back for process_results;
   - the front end's flow (stage 4).
 

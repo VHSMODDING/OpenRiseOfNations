@@ -291,7 +291,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique ; reste 3c effets des cartes, arrivée des renforts, barbares, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
+   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares ; reste 3c arrivée des renforts, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1429,3 +1429,37 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - Reste : effets des 38 cartes, placement et arrivée des renforts, barbares, lecture des merveilles et villes,
     interface (4).
 
+### 2026-12-11 — Conquête du monde (CtW), étape 3c : effets des cartes tactiques
+
+- `scenario_bonuses` (`engine/sim/ctw_tactical.cpp`) applique le switch de setup_scenario_bonuses @78be90. Il n'a
+  que 9 cas, les autres types de carte n'agissant que par num_bonus_cards :
+  - pouvoir racial (0, 0xd) ;
+  - Eureka (3) : techs de bibliothèque suivantes, une ligne ou les quatre ;
+  - bonus de taux (4) ;
+  - armée de départ en plus (5 : `CtwBattle::start_add_armies`) ;
+  - drapeau 0x40 du premier non-allié (0xb) ;
+  - ressources (0xe) ;
+  - carte explorée (0x11) ;
+  - deux techs militaires et, sur carte personnalisée, caserne, écurie et atelier de siège (0x1f).
+- La carte 0x18 ouvre les types 0x105..0x108 à la tribu (tribe_mask, via `mut_rules`).
+- En fin de fonction : techs gratuites des pouvoirs de tribu, que Leader::init saute en campagne.
+- Les créations d'unités et de bâtiments passent par les natives du jeu (`call_native` : create_unit_upgrade,
+  create_building_near).
+- Chaînes int_str_array : 0x4bdc Scout, 0x4bf0 Barracks, 0x4c04 Stable, 0x4c18 Siege Factory. Pour les trouver, il
+  faut compter aussi les `<STRING/>` vides.
+- Détail : `docs/ctw-spec.md` section 4.6.
+- Carte 0x19 : les informateurs du détenteur sont infiltrés (`infiltrated`) dans les bâtiments ennemis que le sort
+  Informateur (0x27f) peut viser. Seuls comptent les bâtiments hors rayon de ville, non collecteurs et autres
+  qu'une ville.
+- Barbares : `ctw_battle_rules` applique Tribe::set_barbarian à la copie des règles passée à Game::load, avant
+  `start_game`. Le fichier de nation est celui du continent (attribut barbarian_file de la carte, mémorisé dans
+  `CtwGame::barbarian_files`), sinon BARBARIANS.xml. L'original ne remet jamais à zéro la liste globale des tribus ;
+  le port repart de règles propres à chaque bataille.
+- `ron-ctw-check` affiche les cartes de chaque chef et la tribu barbare.
+- Tests : graines 1, 2 et 7, `--attack --tactical 8 --play 60` :
+  - 114 batailles tactiques, 0 erreur de script ;
+  - 16 batailles avec barbares, dont Chimu (barbarians_sa), Comanche (barbarians_na) et Grecs
+    (alex_barbarians_europe) ;
+  - les chefs IA tiennent de 1 à 14 cartes.
+- Reste 3c : placement et arrivée des renforts (find_reinforcement_loc, merveille 0x211), armées de départ en plus
+  (build_units), lecture des merveilles et villes. Puis 4 (interface) et 5 (sauvegardes).

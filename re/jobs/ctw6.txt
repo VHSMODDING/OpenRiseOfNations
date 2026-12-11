@@ -1,0 +1,3 @@
+re/decomp/ctw
+Tribe::set_barbarian.*
+Tribe::is_barbarian.*
