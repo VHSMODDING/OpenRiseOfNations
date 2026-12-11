@@ -290,7 +290,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares, interface 2D (4) et sauvegardes par journal (5) ; reste : arrivée des renforts (géométrie de la carte), carte 3D, cartes stratégiques jouées depuis la carte, fenêtre de diplomatie du joueur). (« Règles CBP » retiré le
+   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares, interface 2D (4) et sauvegardes par journal (5) ; renforts, actions du joueur, négociation et barges des armées sur l'eau faits ; reste : avions des armées, bit conquest_wonders, popup Talleyrand, héros CtW ; carte 3D non portée par choix). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1540,8 +1540,27 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - `--tactical 3 --fast-reinforce` (graine 7) : renforts placés sur cartes générées et scénarios (montenotte,
     lodi, mantua, yucatan, mexico), les cinq campagnes identiques au rejeu.
 - Restent :
-  - barges de transport pour une armée qui entre sur l'eau (dans mexico.scx, une armée n'apparaît pas) ;
+  - barges de transport pour une armée qui entre sur l'eau : faites le 2026-12-11 (voir l'entrée suivante) ;
   - avions ;
   - bit conquest_wonders (+0x6d74) jamais posé ;
   - popup Talleyrand à trois boutons ;
   - carte 3D : non portée, par choix ; la carte 2D n'enlève aucune règle.
+
+### 2026-12-11 — Conquête du monde (CtW) : barges des armées sur l'eau
+
+- `ctw_editor_add_unit` (ScenarioEditor::add_unit @99c750, lu dans le désassemblage) : une unité terrestre posée sur
+  l'eau, pour un chef qui peut transporter (LeaderData::can_transport ; le bit 2 du sémaphore de l'éditeur n'est
+  jamais posé ici), arrive dans sa propre barge :
+  - type : current_upgrade de TRANSPORTBARGE (0x140), ou de MERCHANTFLEET (0x13e) pour une caravane ;
+  - place : find_nearby_spot du type de la barge, rayon fixe 0xc00 ;
+  - l'unité est créée au même point et entre dans la barge (go_inside) ; une caravane passe son enregistrement à
+    la barge ;
+  - seules les barges entrent dans le groupe ; pas de push_group ni de déplacement (place_army leur donne l'ordre
+    attaquer-vers).
+- Vérifications :
+  - `ron-ctw-check --setup 7 --play 400 --tactical 3 --fast-reinforce --attack --actions` : dans mexico.scx,
+    l'armée qui entre sur l'eau (0@59,15) arrive maintenant (placed 1 of 1, arrived 1) ; les cinq campagnes
+    identiques au rejeu ;
+  - `--attack --actions` sur les graines 2, 3, 11, 42, 77, 99 et 123 : toutes les campagnes identiques au rejeu.
+- Restent pour CtW : avions des armées (aérodrome / porte-avions de add_unit), bit conquest_wonders (+0x6d74),
+  popup Talleyrand, héros CtW.
