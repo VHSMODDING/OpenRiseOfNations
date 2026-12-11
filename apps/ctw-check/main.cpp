@@ -2,7 +2,9 @@
 // checks it: links to unknown countries, one-way links, tribe files, owners and colonies naming no tribe. Prints a
 // summary per map. --setup also sets each campaign up (ctw_setup_game) and prints the starting leaders.
 // --play N (implies --setup) then plays N rounds: the player always skips the attack (end_turn), places its new
-// armies on its first free territories and never fights an invasion; the AI plays its turns.
+// armies on its first free territories and never fights an invasion; the AI plays its turns. With --attack the
+// player attacks one available link each turn and fights the invasions; the battles' outcomes are drawn from a
+// local generator (60% won when attacking, 50% when defending), the campaign Random is not touched.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -17,12 +19,37 @@
 
 namespace {
 
+bool g_attack = false;
+uint32_t g_rng = 1;
+int rnd(int n) {
+	g_rng = g_rng * 1103515245u + 12345u;
+	return int((g_rng >> 16) % uint32_t(n));
+}
+
 // The player's side of --play: always skip.
 struct AutoUi : ron::sim::CtwUi {
 	int popups = 0;
 	int popup(ron::sim::CtwGame&, const ron::sim::CtwPopup&) override { return popups++, 0; }
-	bool skip_attack_pref(ron::sim::CtwGame&) override { return true; }
+	bool skip_attack_pref(ron::sim::CtwGame&) override { return !g_attack; }
 };
+
+int battles = 0, battles_won = 0;
+void fight(ron::sim::CtwGame& g, int win_pct) {
+	using namespace ron::sim;
+	const CtwBattle& b = g.battle;
+	const CtwBattleStyle* st = ctw_battle_style(g);
+	CtwBattleResult r;
+	r.victory = rnd(100) < win_pct;
+	r.ticks = 6000 + rnd(30000);
+	battles++;
+	battles_won += r.victory;
+	if (std::getenv("CTW_LOG") || std::getenv("CTW_BATTLES"))
+		std::printf("      round %d battle %s %s -> %s (%s) \"%s\": %s\n", g.cur_round, b.player_defends ? "defend" : "attack",
+		            g.nodes[size_t(b.from)].id.c_str(), g.nodes[size_t(b.to)].id.c_str(),
+		            g.nodes[size_t(b.to)].owner >= 0 ? g.tribes[size_t(g.nodes[size_t(b.to)].owner)].key.c_str() : "free",
+		            st ? st->title.c_str() : "-", r.victory ? "won" : "lost");
+	ctw_battle_finished(g, r);
+}
 
 int autoplay(ron::sim::CtwGame& g, int rounds) {
 	using namespace ron::sim;
@@ -51,6 +78,11 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 				continue;
 			}
 			if (g.win.invade) {
+				if (g_attack) {
+					ctw_player_fight_invasion(g);
+					fight(g, 50);
+					continue;
+				}
 				g.win.invade = 0;
 				ctw_player_skip_invasion(g);
 				continue;
@@ -78,6 +110,13 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 					            b.custom_time_limit, b.elimination, b.tileset,
 					            st && !st->custom_map.empty() ? (" map " + st->custom_map).c_str() : "", pl.c_str());
 				}
+				if (g_attack && !g.available_links.empty()) {
+					const int r = ctw_player_attack(g, rnd(int(g.available_links.size())));
+					if (r == 2) {
+						fight(g, 60);
+						continue;
+					}
+				}
 				if (!ctw_end_turn(g)) break;
 				continue;
 			}
@@ -104,8 +143,13 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 		std::printf("    play FAILED at round %d: %s\n", g.cur_round, e.what());
 		return 1;
 	}
-	std::printf("    play: %d rounds (round %d age %d), %d AI steps, %d popups, %d nuclear exchanges, game_end %d, log %zu\n",
+	std::printf("    play: %d rounds (round %d age %d), %d AI steps, %d popups, %d nuclear exchanges, game_end %d, log %zu",
 	            g.cur_round - start, g.cur_round, g.cur_age, steps, ui->popups, nukes, g.game_end, g.log.size());
+	if (g_attack)
+		std::printf(", %d battles (%d won), player %d territories", battles, battles_won,
+		            g.nodes_controlled(g.player_tribe, false));
+	std::printf("\n");
+	battles = battles_won = 0;
 	for (int t = 0; t < kCtwTribes; ++t) {
 		const auto& l = g.leaders[size_t(t)];
 		if (!l.valid) continue;
@@ -139,6 +183,8 @@ int main(int argc, char** argv) {
 		if (a == "--setup") {
 			setup = true;
 			if (i + 1 < argc && argv[i + 1][0] != '-') seed = uint32_t(std::strtoul(argv[++i], nullptr, 10));
+		} else if (a == "--attack") {
+			g_attack = true;
 		} else if (a == "--play" && i + 1 < argc) {
 			setup = true;
 			play = std::atoi(argv[++i]);
@@ -205,6 +251,7 @@ int main(int argc, char** argv) {
 		ron::sim::CtwGame g;
 		ron::sim::CtwSetupOptions o;
 		o.seed = seed;
+		g_rng = seed;
 		o.player_name = "Player";
 		try {
 			ron::sim::ctw_setup_game(g, files, rules, crules, c, o);

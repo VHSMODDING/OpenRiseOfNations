@@ -289,9 +289,9 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
-   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b et 3a faites le
+   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille ; reste 3b-3c batailles, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
+   bataille, issue des batailles ; reste 3c application au jeu tactique, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1359,4 +1359,27 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - `CTW_BATTLES=1 ron-ctw-check --play N` affiche une bataille par tour : scénarios propres (Granique, Montenotte,
   Amazonie), barbares, Conquête sur la carte du monde. Régression `--play 60` sur 6 graines inchangée.
   Reste : process_results (3b), application au jeu tactique (3c). Détail : `docs/ctw-spec.md` section 4.
+
+### 2026-12-11 — Conquête du monde (CtW), étape 3b : issue des batailles
+
+- `process_results` porté (`ctw_battle.cpp`) :
+  - compteurs ;
+  - cartes jouées et dépensées ;
+  - merveilles détruites ;
+  - capitales renommées par les villes de la bataille ;
+  - victoire en défense ou en attaque (conquête, vassalisation, continent, carte bonus du style) ;
+  - défaite (armageddon, défense perdue avec fin 2, attaque ratée) ;
+  - vérification des revenus.
+- API du tour :
+  - `ctw_player_attack` (bouton d'attaque : débordement, tribut, style, bataille) ;
+  - `ctw_player_fight_invasion` et `ctw_player_bribe_invasion` (ConquestInvadeWin) ;
+  - `ctw_battle_finished` (process_results puis la reprise de ConquestWin::exec : clear, ret_from_scen 0).
+- `CtwBattleResult` porte ce que le jeu tactique rendra en 3c : victoire, durée, armageddon, defeat_type, bonus
+  du script du style, merveilles, villes.
+- `ron-ctw-check --attack --play N` : le joueur attaque à chaque tour et défend les invasions, avec des issues
+  tirées hors du Random de campagne. Bilan sur 6 graines × 5 campagnes :
+  - aucun échec ni blocage ;
+  - de 5 à 58 batailles par campagne ;
+  - fins de partie obtenues : capitale perdue, victoire alliée, dernier tour.
+- Détail : `docs/ctw-spec.md` section 4.4.
 

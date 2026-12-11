@@ -10,7 +10,7 @@ Port stages:
 2. Campaign state and turns (2a setup **done 2026-12-11**; 2b scripts, turns, AI, diplomacy, cards **done 2026-12-11**): ConquestGame (0x14bc), ConquestNode (0xac), ConquestLeader (0x484), ConquestLink
    (0xa4), colonies, pieces, news; setup_conquest_game, advance_round, end_turn, AI (plan_strategy,
    run_strategy_script), diplomacy (DiploOffer, do_diplomacy), bonus cards.
-3. Battles (3a styles and battle setup **done 2026-12-11**): setup_scenario* (the tactical game from the strategic state), return_from_scen / process_results.
+3. Battles (3a styles and battle setup, 3b outcome **done 2026-12-11**): setup_scenario* (the tactical game from the strategic state), return_from_scen / process_results.
 4. Interface: ConquestWin and its windows (map, invade, negotiate, cards, news, rewards, final).
 5. Saves: ConquestSaveGame / ConquestLoadGame, autosaves.
 
@@ -216,4 +216,67 @@ Barbarian slots take the first tribe no slot uses, team 1 if opp_team_together. 
 `from`'s for map_style 5 Attacker). `CTW_BATTLES=1 ron-ctw-check --play N` prints the battle of one available link
 each round (on a copy, the setup draws from the campaign Random): the five campaigns give their custom scenarios
 (Granicus, Montenotte, Amazon...), barbarians on free land and Conquest styles on the World map.
+
+### 4.4 The battle's outcome (process_results @798940) and the flow around it
+
+Before the battle. The player's attack is ConquestIFace's attack button (`ctw_player_attack`):
+- check_overrun, then demand_tribute (the defender may pay; no battle);
+- pick_style (cat 2 against free land, else 0);
+- an overrun is resolved on the map;
+- otherwise find_num_player_cards clears the selection (the card window is the interface's), news are cleared
+  and the battle is set up.
+
+An AI invasion of the player stops the AI phase with `win.invade`. ConquestInvadeWin then offers two buttons:
+- fight (`ctw_player_fight_invasion`): the battle of `g.link`;
+- bribe (`ctw_player_bribe_invasion`): demand_tribute with bribe = 1; step_ai = 0 and the round goes on.
+
+After the battle, `ctw_battle_finished(g, CtwBattleResult)` runs process_results, then ConquestWin::exec(1)'s
+re-entry:
+- ConquestWin::clear: ret_from_scen -1, next_tribe / step_ai / post_turn_proc 0, picking_node -1;
+- then ret_from_scen 0, begin_turn 0, find_available_links(attacking_tribe, else the player), and reset_moves when
+  the round is under way;
+- ctw_run_ai_phase then goes on (resolving_player_attack drops the invader).
+
+process_results(mode: 0 played, 1 victory cheat, 2 loss cheat):
+- Always: player_scenarios++, processed_results, the style's times_played++, player_time += ticks (mode 0).
+- Espionage (link < 0): a victory raises cur_espionage_level; finished_espionage; the style's bonus card
+  {type 14, max -1, amount}; autosave.
+- Otherwise:
+  - turns_skipped = 0 unless the player defended; has_fought_barbarian against free land.
+  - Mode 0 only, before the outcome:
+    - The cards selected by both masters are counted in bonus_card_types_played and spent. The first Oath of
+      Fealty (type 0x13) stays. The loop walks the selection bits while the list shrinks, as the game does.
+    - Wonders that no living player holds any more leave their territory and the first valid leader's list.
+    - The battle's cities (flags 0x11, tied to a node) rename that node's capital_name when the target has a
+      capital name, the attacker's master is not a barbarian tribe and the city's player is not a supporter.
+- Victory, the player defended: the invasion failed (news); need_defensive_bonus; return_to_node = from.
+- Victory, the player attacked:
+  - The loser is the target's master (its owner if a vassal's capital).
+  - The only capital gives the "eliminated" news; another capital gives a popup (0x1ae0).
+  - A loser with armies loses the node (transfer_to with the army). A loser with base_armies 0 becomes a vassal:
+    retreat, set_vassal, tribute and node card, move_army; a whole continent held adds it to the leader's
+    continents and to continents_captured.
+  - The style's bonus card goes to the player, and the loser gets new armies.
+- Defeat:
+  - armageddon reached: game_end 4.
+  - Leader 0's defeat_type 10: game_end 9.
+  - The player defended: the attacker takes the node (news, transfer, new armies), process_player_armies. Losing
+    the founding capital gives game_end 2.
+  - The player attacked: the invasion failed, the defender gets ctw_def_victory_bonus. This branch returns before
+    the income check.
+- Then, if the player defended: check_income of the attacker. In cheat modes, an empty capital_name of `from`
+  takes get_city_name.
+
+`CtwBattleResult` is what the tactical game reports:
+- victory (player[0].flags & 0x100), ticks, armageddon, defeat_type;
+- the style's bonus amount: get_bonus_amt runs the style's bonus script (`int conquest name(ref string text)`,
+  e.g. battlebonus.bhs from num_units_built), which needs the battle's ScriptHost (3c);
+- wonders destroyed, cities.
+
+`ron-ctw-check --attack --play N`: the player attacks a random available link each turn and fights every invasion;
+outcomes come from a local generator (60% / 50%). Seeds 1, 2, 3, 7, 42, 1234 on the 5 campaigns have no failures
+and no stalls:
+- 5 to 58 battles per campaign, with defenses (21 on the World map, seed 2);
+- custom scenarios fought (Granicus, Nile, Riches of Persia);
+- campaign ends: game_end 2 (capital lost), 1 (allied victory), 3 (last round).
 

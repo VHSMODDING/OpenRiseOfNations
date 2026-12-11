@@ -415,4 +415,231 @@ const CtwBattle& ctw_setup_battle(CtwGame& g, int link) {
 	return b;
 }
 
+// ---------------------------------------------------------------- the outcome (process_results @798940)
+namespace ctw {
+namespace {
+
+bool contains(const std::vector<int32_t>& v, int32_t x) { return std::find(v.begin(), v.end(), x) != v.end(); }
+
+// The cards a party selected for the battle are counted as played and spent (a first Oath of Fealty, type 0x13,
+// stays). The loop walks the selection bits while the card list shrinks under it, as the game does.
+void spend_selected_cards(CtwGame& g, int who) {
+	if (who < 0) return;
+	CtwLeader& L = g.leaders[size_t(who)];
+	const size_t bits = L.bonus_cards_selected.size();
+	std::ptrdiff_t pos = 0;
+	for (size_t i = 0; i < bits; ++i, ++pos) {
+		if (!L.bonus_cards_selected[i] || pos < 0 || size_t(pos) >= L.bonus_cards.size()) continue;
+		const int32_t type = L.bonus_cards[size_t(pos)].type;
+		if (type < 0 || type >= kCtwCardTypes) continue;
+		L.bonus_card_types_played[size_t(type)]++;
+		if (type != 0x13 || L.bonus_card_types_played[0x13] != 1) {
+			L.bonus_cards.erase(L.bonus_cards.begin() + pos);
+			pos--;
+		}
+	}
+}
+
+// A wonder that no living player holds after the battle leaves the map: the first territory showing it, and the
+// first valid leader listing it.
+void remove_wonder(CtwGame& g, int32_t type) {
+	for (CtwNode& n : g.nodes) {
+		if (n.wonder != type) continue;
+		n.wonder = -1;
+		for (CtwLeader& L : g.leaders) {
+			if (!L.valid) continue;
+			auto it = std::find(L.wonders.begin(), L.wonders.end(), type);
+			if (it != L.wonders.end()) {
+				L.wonders.erase(it);
+				return;
+			}
+		}
+	}
+}
+
+void add_bonus_amt_card(CtwGame& g, int32_t amt) {
+	if (amt > 0) g.leaders[size_t(g.player_tribe)].bonus_cards.push_back({0xe, -1, amt});
+}
+
+}  // namespace
+
+void process_results(CtwGame& g, const CtwBattleResult& r) {
+	g.player_scenarios++;
+	g.processed_results = 1;
+	CtwBattleStyle* style = nullptr;
+	if (g.battle.category >= 0 && size_t(g.battle.category) < g.styles.size() && g.battle.style >= 0 &&
+	    size_t(g.battle.style) < g.styles[size_t(g.battle.category)].size())
+		style = &g.styles[size_t(g.battle.category)][size_t(g.battle.style)];
+	if (style) style->times_played++;
+	if (r.mode == 0) g.player_time += r.ticks;
+	const int32_t p = g.player_tribe;
+	if (g.link < 0) {  // espionage (the Steam achievements are left out)
+		if (r.victory) g.cur_espionage_level++;
+		g.finished_espionage = 1;
+		if (style) add_bonus_amt_card(g, r.bonus_amt);
+		save_game(g, true, true);
+		return;
+	}
+	const CtwNodeLink lk = g.alink(g.link);
+	const int32_t to = lk.to, from = lk.from;
+	const int32_t def = master(g, to);
+	if (def != p) g.turns_skipped = 0;
+	if (g.nodes[size_t(to)].owner < 0) g.has_fought_barbarian = 1;
+	bool victory = r.mode == 1;
+	if (r.mode == 0) {
+		spend_selected_cards(g, master(g, from));
+		spend_selected_cards(g, def);
+		for (int32_t w : r.wonders_destroyed) remove_wonder(g, w);
+		for (const CtwBattleCity& c : r.cities) {
+			const bool supporter = g.link >= 0 && contains(lk.supporters, c.player);
+			if (!r.rename_cities || supporter || c.node < 0 || size_t(c.node) >= g.nodes.size()) continue;
+			if (!g.nodes[size_t(to)].capital_name.empty() && g.nodes[size_t(c.node)].capital_name != c.name)
+				g.nodes[size_t(c.node)].capital_name = c.name;
+		}
+		victory = r.victory;
+	}
+	if (victory) {
+		const int32_t amt = style ? r.bonus_amt : -1;
+		g.last_battle_victory = 1;
+		if (def == p) {  // the invasion is repelled
+			news_failed_invasion(g, master(g, from), p, from, to);
+			g.need_defensive_bonus = 1;
+			g.return_to_node = from;
+		} else {
+			CtwNode& tn = g.nodes[size_t(to)];
+			int32_t loser = def;
+			if (tn.owner >= 0 && g.leaders[size_t(tn.owner)].vassal_of >= 0 && tn.is_capital()) loser = tn.owner;
+			bool only_capital = false;
+			if (loser >= 0 && is_only_capital(g, loser, to)) {
+				only_capital = true;
+			} else if (tn.is_capital() && loser >= 0) {
+				popup_msg(g, 0x1ae0, {tribe_name(g, loser)}, "capital_taken");
+			}
+			if (loser < 0 || g.leaders[size_t(loser)].base_armies != 0) {
+				news_conquest(g, p, loser, from, to, only_capital);
+				ctw_transfer_node(g, to, p, from, true, false);
+			} else {
+				if (has_army(g, to)) retreat(g, loser, to);
+				CtwLeader& P = g.leaders[size_t(p)];
+				set_vassal(g, p, loser, true);
+				P.tribute += tn.tribute;
+				if (tn.bonus_card.type >= 0) P.bonus_cards.push_back(tn.bonus_card);
+				news_conquest(g, p, loser, from, to, true);
+				move_army(g, from, to);
+				// The whole continent held: the leader's continents and continents_captured.
+				const int32_t cont = g.nodes[size_t(to)].continent;
+				bool all = true;
+				for (size_t i = 0; i < g.nodes.size() && all; ++i)
+					if (g.nodes[i].continent == cont && master(g, int(i)) != p) all = false;
+				if (all) {
+					if (!contains(P.continents, cont)) P.continents.push_back(cont);
+					if (!contains(g.continents_captured, cont)) g.continents_captured.push_back(cont);
+				}
+			}
+			add_bonus_amt_card(g, amt);
+			if (loser >= 0) game_place_new_armies(g, loser);
+			g.return_to_node = to;
+		}
+	} else {
+		if (r.armageddon) {
+			g.game_end = 4;
+			g.last_battle_victory = -1;
+			g.return_to_node = to;
+		} else if (r.player_defeat_type == 10) {
+			g.game_end = 9;
+			g.last_battle_victory = 0;
+			g.return_to_node = to;
+		} else {
+			g.last_battle_victory = 0;
+			if (def == p) {  // the player loses the territory
+				const int32_t att = master(g, from);
+				const bool oc = att >= 0 && is_only_capital(g, att, to);
+				news_conquest(g, att, p, from, to, oc);
+				ctw_transfer_node(g, to, att, from, true, false);
+				if (att >= 0) game_place_new_armies(g, att);
+				g.process_player_armies = 1;
+				const CtwNode& tn = g.nodes[size_t(to)];
+				if (tn.is_capital() && tn.founder == p) g.game_end = 2;
+				g.return_to_node = to;
+			} else {  // the invasion failed: no income check, no renaming
+				news_failed_invasion(g, p, def, from, to);
+				g.return_to_node = to;
+				if (g.nodes[size_t(to)].owner >= 0) g.leaders[size_t(def)].tribute += K(g, "ctw_def_victory_bonus");
+				return;
+			}
+		}
+	}
+	if (def == p) {
+		const int32_t att = master(g, from);
+		if (att >= 0 && g.leaders[size_t(att)].active && g.leaders[size_t(att)].valid) check_income(g, att);
+	}
+	if (r.mode != 0 && g.nodes[size_t(from)].capital_name.empty()) g.nodes[size_t(from)].capital_name = get_city_name(g, p);
+}
+
+}  // namespace ctw
+
+using namespace ctw;
+
+int ctw_player_attack(CtwGame& g, int link) {
+	if (link < 0 || size_t(link) >= g.available_links.size()) return -1;
+	const CtwNodeLink lk = g.alink(link);
+	const int32_t from = lk.from, to = lk.to, def = master(g, to);
+	const bool overrun = check_overrun(g, from, to, -1, nullptr);
+	const bool paid = demand_tribute(g, g.player_tribe, def, to, overrun, 0);
+	bool sea = false;
+	for (const CtwNodeLink& l : g.nodes[size_t(from)].links)
+		if (l.to == to && l.sea) sea = true;
+	int32_t c = -1, i = -1;
+	ctw_pick_style(g, def < 0 ? 2 : 0, sea, from, to, &c, &i);
+	if (paid) {
+		reset_moves(g, false);
+		g.win.cur_country = g.win.cur_link = -1;
+		return 0;
+	}
+	if (overrun) {
+		g.link = link;
+		resolve_overrun(g, link);
+		g.win.cur_country = g.win.cur_link = -1;
+		return 1;
+	}
+	CtwLeader& L = g.leaders[size_t(g.player_tribe)];
+	find_num_player_cards(g);
+	L.bonus_cards_selected.assign(L.bonus_cards.size(), 0);
+	g.link = link;
+	g.win.cur_country = g.win.cur_link = -1;
+	g.finished_espionage = 0;
+	g.news.clear();
+	ctw_setup_battle(g, link);
+	return 2;
+}
+
+const CtwBattle& ctw_player_fight_invasion(CtwGame& g) {
+	g.win.invade = 0;
+	g.win.cur_country = g.win.cur_link = -1;
+	g.reject_bribe = 0;
+	return ctw_setup_battle(g, g.link);
+}
+
+bool ctw_player_bribe_invasion(CtwGame& g) {
+	if (!g.win.invade || g.link < 0) return false;
+	const CtwNodeLink& lk = g.alink(g.link);
+	if (!demand_tribute(g, master(g, lk.from), master(g, lk.to), lk.to, 0, 1)) return false;
+	g.step_ai = 0;
+	g.win.invade = 0;
+	g.reject_bribe = 0;
+	return true;
+}
+
+void ctw_battle_finished(CtwGame& g, const CtwBattleResult& r) {
+	process_results(g, r);
+	// ConquestWin::exec(1): init closes the window (ConquestWin::clear), then the round goes on from the battle.
+	g.win.picking_node = -1;
+	g.win.cur_country = g.win.cur_link = -1;
+	g.next_tribe = g.step_ai = g.post_turn_proc = 0;
+	g.ret_from_scen = 0;
+	g.win.begin_turn = 0;
+	ctw_find_available_links(g, g.attacking_tribe >= 0 ? g.attacking_tribe : g.player_tribe);
+	if (!g.valid_tribes.empty()) reset_moves(g, false);
+}
+
 }  // namespace ron::sim

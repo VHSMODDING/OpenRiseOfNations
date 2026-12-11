@@ -1,0 +1,4 @@
+re/analysis/ctw_callers2.txt
+2
+ConquestStyles::pick_style$
+ConquestGame::attacked_player$
