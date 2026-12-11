@@ -9,9 +9,14 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "sim/ctw_internal.hpp"
 #include "sim/rules_xml.hpp"
 
 namespace ron::sim {
+
+using ctw::CardList;
+using ctw::get_city_name;
+using ctw::make_card_list;
 
 namespace {
 
@@ -60,23 +65,6 @@ XDoc read_ctw_xml(const GameFiles& files, std::string name, const std::string& l
 	return d;
 }
 
-// LinkList<ConquestBonusCard,int> filled by make_card_list: ordered by metric, a new card goes before the first
-// card whose metric is >= its own (else at the end); `cur` is the list's current node (the last one inserted).
-struct CardList {
-	std::vector<std::pair<CtwCard, int32_t>> items;
-	size_t cur = 0;
-	void insert(const CtwCard& c, int32_t metric) {
-		size_t at = 0;
-		while (at < items.size() && items[at].second < metric) at++;
-		items.insert(items.begin() + std::ptrdiff_t(at), {c, metric});
-		cur = at;
-	}
-	const CtwCard& current() const { return items[cur].first; }
-	void next() {
-		if (!items.empty()) cur = (cur + 1) % items.size();
-	}
-};
-
 // ConquestBonusCardTypes::is_in_deck @787bf0: with a deck, whether the card's key is in it; else data[2].
 bool card_in_deck(const CtwGame& g, int t) {
 	const Category& c = g.crules->bonus_cards.items[size_t(t)];
@@ -91,7 +79,8 @@ bool card_in_deck(const CtwGame& g, int t) {
 // ConquestBonusCard::make_card_list @788240 (ECX the list, EDX the mode, then `random` and `with_wonder`).
 // mode 0: the cards of the deck (is_in_deck); 1: the cards with data[3] (tribe cards); 2: every card, the
 // Oath of Fealty once per tribe. Each card draws its metric from the campaign Random (0..4999) when `random`.
-CardList make_card_list(CtwGame& g, int mode, bool random, bool with_wonder) {
+}  // namespace
+CardList ctw::make_card_list(CtwGame& g, int mode, bool random, bool with_wonder) {
 	CardList l;
 	const Rules& r = *g.rules;
 	auto metric = [&]() { return random ? g.random.get(0, 5000) : 0; };
@@ -130,6 +119,7 @@ CardList make_card_list(CtwGame& g, int mode, bool random, bool with_wonder) {
 	}
 	return l;
 }
+namespace {
 
 // Types::get_type_index: case-insensitive name, first match; -1 if none.
 int32_t type_index(const Rules& r, const std::string& name) {
@@ -199,7 +189,8 @@ void generate_name(CtwGame& g, int who) {
 
 // ConquestGame::get_city_name @795b10: the tribe's CITIES in order; past the end it restarts at 5 (or 0 for a
 // list of 5 or fewer) and stays there.
-std::string get_city_name(CtwGame& g, int tribe) {
+}  // namespace
+std::string ctw::get_city_name(CtwGame& g, int tribe) {
 	const CtwTribeInfo& t = g.tribes[size_t(tribe)];
 	if (t.cities.empty()) return t.name;
 	int32_t i = g.city_name_mark[size_t(tribe)]++;
@@ -210,6 +201,7 @@ std::string get_city_name(CtwGame& g, int tribe) {
 	}
 	return t.cities[size_t(i)];
 }
+namespace {
 
 // CountryInfo (0x48), what ConquestCountries::load_country_data hands to setup_conquest_game.
 struct CountryInfo {
@@ -312,8 +304,7 @@ void ctw_transfer_node(CtwGame& g, int n, int to, int army_from, bool take_card,
 	if (old_owner >= 0) {
 		old_master = g.leaders[size_t(old_owner)].vassal_of;
 		if (old_master < 0) old_master = old_owner;
-		for (const CtwPiece& p : g.pieces[size_t(old_master)])
-			if (p.node == n) g.warnings.push_back("ctw: ConquestLeader::retreat is not ported yet");
+		if (ctw::has_army(g, n)) ctw::retreat(g, old_master, n);
 	}
 	if (to >= 0 && old_owner >= 0) g.leaders[size_t(to)].nodes_won_from[size_t(old_owner)]++;
 	if ((node.flags & kCtwNodeCapital) == 0 || node.owner < 0) {
@@ -324,7 +315,7 @@ void ctw_transfer_node(CtwGame& g, int n, int to, int army_from, bool take_card,
 		node.owner = to;
 		node.flags &= ~kCtwNodeCapital;
 		if (loser.capital2 < 0 || loser.capital < 0) {
-			g.warnings.push_back("ctw: ConquestLeader::defeat is not ported yet");
+			ctw::defeat(g, old_owner, to, node.node);
 		} else {
 			if (loser.capital == node.node) loser.capital = -1;
 			if (loser.capital2 == node.node) loser.capital2 = -1;
@@ -400,7 +391,7 @@ void ctw_transfer_node(CtwGame& g, int n, int to, int army_from, bool take_card,
 			}
 		}
 	}
-	if (army_from >= 0) g.warnings.push_back("ctw: ConquestPieces::move_army is not ported yet");
+	if (army_from >= 0) ctw::move_army(g, army_from, n);
 	if (to >= 0 && !setup) g.leaders[size_t(to)].new_nodes.push_back(node.node);
 	node.level = 0;
 	node.turns_held = 0;
@@ -445,6 +436,15 @@ void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, cons
 	g.rules = &rules;
 	g.crules = &crules;
 	g.map_file = c.file;
+	g.files = &files;
+	{  // map_id (get_ctw_campaign): the map's file name without folder and extension
+		std::string m = c.file;
+		const size_t sl = m.find_last_of("/\\");
+		if (sl != std::string::npos) m = m.substr(sl + 1);
+		const size_t dot = m.rfind('.');
+		g.map_id = dot == std::string::npos ? m : m.substr(0, dot);
+	}
+	g.in_setup = 1;
 
 	// set_setupwin_data: difficulty, map, player, the random options and the seed (Random seeded with it).
 	g.difficulty = o.difficulty;
@@ -733,7 +733,14 @@ void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, cons
 	if (!c.camera_loc.empty()) g.return_to_node = g.find_node(c.camera_loc);
 	g.total_territory = int32_t(g.nodes.size());
 	ctw_assign_bonuses(g);
-	// The initialization script (initialization_script_file) runs here in the game: stage 2b.
+	g.cur_round = g.starting_round;
+	g.cur_age = g.starting_age;
+	g.num_turns = 0;
+	g.initialized = 1;
+	// The scripts: battle, post_turn, links, post_ai compiled, then initialization_script's init_script run.
+	ctw::scripts_init(g);
+	g.in_setup = 0;
+	g.news.clear();
 }
 
 }  // namespace ron::sim

@@ -1,0 +1,4 @@
+re/decomp/ll
+LinkListBase<int,short,.*>::ordered_insert
+LinkListBase<int,short,.*>::remove_current
+LinkListBase<ConquestBonusCard,int,.*>::ordered_insert

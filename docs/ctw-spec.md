@@ -7,7 +7,7 @@ as ordinary tactical games set up by BHS scripts. Sources: `re/decomp/ctw` (rule
 Port stages:
 
 1. Campaign data (this section): `engine/sim/ctw_campaign.*`, checked by `ron-ctw-check`. **Done 2026-12-11.**
-2. Campaign state and turns (2a setup **done 2026-12-11**; 2b scripts, turns, AI, diplomacy, cards): ConquestGame (0x14bc), ConquestNode (0xac), ConquestLeader (0x484), ConquestLink
+2. Campaign state and turns (2a setup **done 2026-12-11**; 2b scripts, turns, AI, diplomacy, cards **done 2026-12-11**): ConquestGame (0x14bc), ConquestNode (0xac), ConquestLeader (0x484), ConquestLink
    (0xa4), colonies, pieces, news; setup_conquest_game, advance_round, end_turn, AI (plan_strategy,
    run_strategy_script), diplomacy (DiploOffer, do_diplomacy), bonus cards.
 3. Battles: setup_scenario* (the tactical game from the strategic state), return_from_scen / process_results.
@@ -84,10 +84,96 @@ CtwCard (ConquestBonusCard: type + variant). The campaign has its own Random (Co
   army). No valid player: a random starter. turns_no_attack = min_no_attack[difficulty]; the player tribe's
   victory_conditions; BONUSCARDDECK; camera_loc -> return_to_node; assign_bonuses (territory value, base rates from
   the rare's bonus_type / bonus_num, card counts). Then the initialization script (stage 2b).
-- transfer_to @7a6a90 and add_army @7ae6a0 are ported; retreat, defeat and move_army (turn logic) are reported as
-  not ported when reached (never during setup).
+- transfer_to @7a6a90 and add_army @7ae6a0 are ported (retreat, defeat and move_army since 2b). Setup ends with
+  cur_round = starting_round, cur_age = starting_age, initialized, the scripts (section 3.6), then the news cleared.
 
 `ron-ctw-check <game> --setup [seed]`: sets every campaign up and prints the leaders. Seed 1: Alexander 18 of 26
 nodes owned (Persia 12, 5 armies), Cold War 46 / 47, Napoleon 51 / 51 (14 colonies), New World 11 / 32, World 24 / 59.
 Two cards named by the data do not exist (also in the game): "Oil Economic Boom" (Cold War, oil is not a variant)
 and "Eureka" (World; variant 4 gives " Eureka").
+
+## 3. Turns, AI, diplomacy, cards and scripts (2b)
+
+Code: `ctw_world.cpp` (ConquestNode / ConquestPieces / ConquestLeader / ConquestNews), `ctw_ai.cpp` (the AI leader),
+`ctw_turn.cpp` (ConquestGame's turn and ConquestWin::post_turn_processing without drawing), `ctw_script.cpp` (the
+strategic BigHugeScript run time). `ctw_internal.hpp` lists every ported function with its address; the apps use
+`ctw_game.hpp` only.
+
+### 3.1 The presentation seam
+
+The game blocks in `BasePop::exec`; the port asks a synchronous `CtwUi` (`popup`, `pick_card`,
+`skip_attack_pref`). Default: yes / OK, the first card, never skip. Every popup is also logged in `CtwGame::log`
+(kind, loc offset, arguments, answer). ConquestWin's state that the logic reads is `CtwWinState` (picking_node 1
+place armies, 7 remove one, 10 nuke target; invade; nuke_effect; ai_nuke; overrun; ...).
+
+### 3.2 The round
+
+- The player ends the turn with an attack (a battle, stage 3) or `ctw_end_turn` (end_turn @792700: tribute bonus
+  min((turns_skipped+1) * ctw_no_attack_bonus, cap), doubled by card 0x14; ret_from_scen = 0).
+- `ctw_post_turn_processing` (ConquestWin::post_turn_processing @775830): with no tribe pending, the player's end of
+  turn (check_elimination, check_continent_capture, process_moves, the `post_turn` script with num_turns,
+  check_income, place_new_armies); then return_from_scen @78f040 one tribe per call. The AI tribes are ordered once
+  per round by LinkList ordered_insert with (short)get(0, 0x7fff). Each tribe: resolve its attack
+  (resolve_ai_strategy @78b360) or the no-attack bonus, then play_strategic_cards, do_diplomacy, plan_strategy and
+  resolve_overrun while it plans. The list empty: assign_bonuses, post_adjust_attitudes, advance_round (ages, end
+  of campaign = game_end 3), the `post_ai` script, then the player's turn (ret_from_scen = -1, autosave).
+- `ctw_run_ai_phase` loops until the player's turn or a decision: picking_node 1 / 7 / 10, invade (an AI attacks the
+  player: the invade window, stage 4; `ctw_player_skip_invasion` meanwhile), nuke_effect, or step_ai without
+  next_tribe (the game pauses the AI until the player has placed its armies: `ctw_player_place_army` /
+  `ctw_player_remove_army` follow ConquestWin::on_left_click and set next_tribe).
+- `ctw_find_available_links` (@794d80): the `links` script (eng_name) first; returning true keeps only the links it
+  added (ctw_add_link), else the usual moves / attacks.
+
+### 3.3 The AI leader
+
+plan_strategy @79ea80 is ported as decompiled, quirks included (the enemy pass reads available_links[q] with q the
+position in its group). Then do_diplomacy @79e030 (make_ai_offer through the `diplo_offer` script, else war, peace,
+alliances; others in a random order), the card choice and use (select_tactical_cards, set_card_targets,
+play_strategic_card: every card), place_new_armies @7a1f10 and find_best_army_loc. The strategy script (`strategy`,
+eng_name) returns 1 to replace plan_strategy for that tribe.
+
+### 3.4 Diplomacy and offers
+
+Stances (0 war, 1 peace, 2 alliance), vassals (set_vassal / set_not_vassal), attitudes, costs (war, peace, ally,
+territory, cards, infrastructure, nukes) and the purchases are in ctw_world.cpp. An AI offer to the player
+(ConquestDiploOffer, game_structs.bhs struct, 16 members in declaration order) goes through the `diplo_offer`
+script; transfer @742610 clamps both tributes, moves territories (take_card for the first side), colonies and cards;
+set_stances @742490 applies offer_type (peace / ally / vassal / war). The `*_diplo.bhs` responses have the one-argument
+`diplo_response(ref ConquestDiploOffer)`: the negotiate window's (stage 4).
+
+### 3.5 The nuclear exchange (Cold War)
+
+ctw_ai_launch_nukes @a01b60 -> shall_we_play_a_game @790be0: each side's nukes (a node per nuke, owner exact), a node
+list taken last first (one get(0, 10000) per node, unused), the enemy targets per nuke: a priority target, else any
+non-capital territory, else the capital, else none (-1); its nuke count drops. The player with nukes answers
+(yes: picking_node 10, targets checked by can_target_nuke @794540: 0 ok, 1 capital not last, 2 not the enemy's,
+3 taken) or not (nuke_effect). After the strikes (draw_nuke_effect, 10 s) `ctw_finish_nuke_effect` runs
+the_only_move_is_not_to_play @791160: targets become unowned, nuked, without nukes; both sides gone = game_end 4,
+else check_allied_victory and the campaign end. Then war between the two, DEFCON 5.
+
+### 3.6 Scripts
+
+One `bhs::Runtime` per game (`CtwScripts`), as the game's global script run time. Setup compiles battle_script_file
+(cleared if it fails), post_turn, links, post_ai, then the initialization script and runs `init_script()`.
+strategy, diplo_offer and diplo_response compile on first use. Script names and arguments: `init_script()`,
+`post_turn(int num_turns)`, `links(string tribe)`, `strategy(string tribe)`, `post_ai()`,
+`diplo_offer(ref ConquestDiploOffer)`. Tribes are named by the global tribe's eng_name; territories by node id.
+The stdlib random (rand_int...) uses its own Random seeded with the campaign seed (the game's game_random has no game
+running on the strategic map). 97 ScenarioFuncSet builtins are implemented from the decompiled bodies (funcs @a01..);
+the stock strategic scripts call no other (`victory` appears only in battle scripts).
+Notes: `get_num_times_played(type, name)` counts the battles fought per style (`CtwGame::times_played`, filled by
+stage 3; 0 before), the Napoleon quests depend on it being 0, not -1. `ctw_give_territory`'s third argument is a
+string: the scripts pass 0, i.e. "0", so the card is taken. `popup_choice` with 2 buttons returns 1 for the first,
+with 3 the button index. `ctw_game_over(victory[, marginal], title, text)`: game_end 10 / 11 (+2 marginal).
+
+### 3.7 Checks
+
+`ron-ctw-check <game> [map] --setup [seed] --play N`: the player always skips (end_turn), places its armies on its
+first free territories, never fights an invasion, targets the first enemy nodes with its nukes. `CTW_LOG=1` prints
+each round's news and every popup. Seeds 1, 2, 3, 7, 42, 1234 on the 5 campaigns: no failure, no stall; Alexander,
+Napoleon, New World and Cold War reach their end (game_end 3; Cold War as the Soviets: 11, the script's defeat
+after the exchange), the World map plays 60 rounds through the 8 ages. Seen in the logs: Napoleon's Directorate
+quests, Cold War events, the client-state offer, the nuclear exchange and disarmament.
+
+Not yet (stage 3 / 4): the battles (an AI attack on the player is skipped, the player never attacks), the invade /
+negotiate / card / news windows, the taunt drawn from help.xml before an invasion (a campaign Random draw).

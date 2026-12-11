@@ -289,8 +289,9 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
-   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1 et 2a faites le
-   2026-12-11 ; reste 2b scripts / tours / IA / diplomatie / cartes, 3 batailles, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
+   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a et 2b faites le
+   2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire ; reste
+   3 batailles, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1330,3 +1331,21 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - Décompilation complémentaire `re/decomp/ctw2` (`re/jobs/ctw2.txt` : pièces, styles, leaders, nœuds, ConquestWin,
   Tribes::init). `ron-ctw-check --setup [graine]` : les 5 campagnes se mettent en place (détail dans
   docs/ctw-spec.md section 2). Pas encore : script d'initialisation, tours, IA, diplomatie (étape 2b).
+
+### 2026-12-11 — Conquête du monde (CtW), étape 2b : scripts, tours, IA, diplomatie, cartes
+
+- Nouveaux fichiers moteur : `ctw_world.cpp` (nœuds, pièces, chefs, actualités, coûts, achats, guerre / paix /
+  alliance / vassal, défaite, retraite), `ctw_ai.cpp` (plan_strategy fidèle au décompilé, bizarreries comprises,
+  do_diplomacy, cartes stratégiques et tactiques), `ctw_turn.cpp` (return_from_scen, advance_round, débordements,
+  attaque IA, revenus, élimination, continents, victoire alliée, échange nucléaire), `ctw_script.cpp` (runtime BHS
+  stratégique, 97 builtins ScenarioFuncSet, offres diplomatiques) ; `ctw_internal.hpp` liste les fonctions et
+  leurs adresses. ctw_game.cpp branche retreat / defeat / move_army et lance les scripts à la mise en place.
+- Les popups passent par `CtwUi` (synchrone, défaut oui) et sont journalisés ; l'état de ConquestWin lu par la
+  logique est `CtwWinState`. API : `ctw_end_turn`, `ctw_run_ai_phase`, `ctw_player_place_army` /
+  `remove_army` (comme on_left_click), `ctw_player_nuke_target`, `ctw_finish_nuke_effect`.
+- Corrigés en testant : `get_num_times_played` doit rendre 0 avant toute bataille (avec -1 les quêtes de Napoléon
+  retiraient les armées françaises sans en redonner) ; ctw_ai_launch_nukes porté avec shall_we_play_a_game,
+  can_target_nuke et the_only_move_is_not_to_play (le bouchon bloquait la phase IA de la Guerre froide).
+- `ron-ctw-check --play N` (joueur qui passe toujours) : graines 1, 2, 3, 7, 42, 1234 sur les 5 campagnes sans
+  échec ni blocage ; Alexandre, Napoléon, Nouveau Monde et Guerre froide vont jusqu'à leur fin, le monde 60 tours.
+  Détail : `docs/ctw-spec.md` section 3. Reste : batailles (étape 3), fenêtres (4), sauvegardes (5).
