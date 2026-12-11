@@ -239,8 +239,8 @@ int32_t army_type_index(const Game& game, const std::string& name) {
 }  // namespace
 
 // ScenarioEditor::add_unit @99c750 without the selection: `num` units of `type` for `who` near (x, y) (units,
-// 0x300 a wcoord) within `radius` (<= 0: 0xc00), into `grp` (null: a group of its own). Land units on water would
-// board a transport barge (not ported: none is made) and aircraft need an airfield or a carrier (not ported).
+// 0x300 a wcoord) within `radius` (<= 0: 0xc00), into `grp` (null: a group of its own). Land units on water come
+// in transport barges (the barges join `grp`); aircraft need an airfield or a carrier (not ported).
 // Returns the last unit made, -1 when none or when no spot is left.
 int32_t ctw_editor_add_unit(Game& game, int32_t who, int32_t type, int32_t x, int32_t y, int32_t num, Group* grp,
                             int32_t radius) {
@@ -259,7 +259,34 @@ int32_t ctw_editor_add_unit(Game& game, int32_t who, int32_t type, int32_t x, in
 	const WData& d = game.world.w(wx, wy);
 	const bool water = (d.flags & wflag::kCoast) || d.land == land::kOcean;
 	const bool fits = water ? (T.domain == 1 || T.domain == 2) : (T.domain == 0 || T.domain == 2);
-	if (!fits) return -1;  // TODO(transports): a land army on water boards a transport barge
+	if (!fits) {
+		// A land unit on water, for a leader that can transport (or the editor's semaphore bit 2, never set here):
+		// each one comes in its own barge (the current TRANSPORTBARGE, or MERCHANTFLEET for a caravan) placed within
+		// 0xc00, the unit inside it. The barges join the group; no push_group, no move (the caller orders them).
+		if (T.domain != 0 || leader_can_transport(game, who) == 0) return -1;
+		int32_t bt = current_upgrade(game, who, type_is(T, ptype::kCara, false) ? 0x13e : ptype::kTransportBarge);
+		if (bt < 0) bt = type_is(T, ptype::kCara, false) ? 0x13e : ptype::kTransportBarge;
+		int32_t last = -1;
+		for (int32_t k = 0; k < num; ++k) {
+			int32_t ox = x, oy = y;
+			if (find_nearby_spot(game, game.type(bt), x, y, &ox, &oy, 0, 0xc00, 0, 0x55555555u, kFilterNotMe, -1, -1, 1,
+			                     0, -1, 0, -1))
+				return -1;
+			const int32_t bo = init_unit(game, who, bt, ox, oy);
+			if (bo >= 0) group_add(game, gr, bo, who, 0, 0);
+			last = init_unit(game, who, type, ox, oy);
+			if (last < 0 || bo < 0) continue;
+			Unit& u = *game.unit(who, last);
+			unit_go_inside(game, u, bo, who);
+			if (type_is(*u.ptype, ptype::kCara, false)) {
+				Unit& boat = *game.unit(who, bo);
+				boat.cara = u.cara;
+				if (u.cara >= 0 && size_t(u.cara) < game.caravans[size_t(who)].size())
+					game.caravans[size_t(who)][size_t(u.cara)].o = int16_t(bo);
+			}
+		}
+		return last;
+	}
 	if (radius < 1) radius = 0xc00;
 	int32_t last = -1;
 	for (int32_t k = 0; k < num; ++k) {

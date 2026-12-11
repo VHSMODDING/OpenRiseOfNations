@@ -490,7 +490,7 @@ Known gaps:
   - The cities with flags 0x11 give their territory's capital name, except the barbarians' (each city owner's
     tribe, as in the original); rename_cities is then set.
 - Gaps:
-  - transport barges for land armies on water, and aircraft;
+  - aircraft (the airfield / carrier path of ScenarioEditor::add_unit);
   - conquest_wonders (+0x6d74) is never set, so has_wonder's 2 bit is missing; where the original fills it at
     battle setup is not found;
   - the AI's other CtW wonder fields;
@@ -498,7 +498,9 @@ Known gaps:
 - `ron-ctw-check --tactical N --fast-reinforce` brings the reinforcements in at tick 2. It prints the start
   armies' units and each army's place and destination. On seed 7, all five campaigns place them on generated
   and scripted maps: Napoleon's montenotte, lodi and mantua; The New World's yucatan; the Cold War's mexico.
-  Every replay matches. In mexico.scx one army enters on water and makes nothing (no barges).
+  Every replay matches. In mexico.scx one army enters on water: since 2026-12-11 it comes in transport barges, as
+  ScenarioEditor::add_unit does (a barge per unit, the current TRANSPORTBARGE or MERCHANTFLEET for a caravan, placed
+  within 0xc00, the unit inside; the barges join the army's group and take its attack-to order).
 
 ## 5. The interface (apps/shared/ctw_win.*)
 
