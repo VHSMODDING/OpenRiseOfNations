@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "sim/fog.hpp"
+#include "sim/economy.hpp"
 #include "sim/heroes.hpp"
 #include "sim/production_internal.hpp"
 
@@ -698,7 +699,9 @@ int32_t train_time(const Game& g, int32_t o, int32_t who, int32_t t) {
 		const int32_t cap = v * 3;
 		v += int32_t(l.num_units[size_t(t - kUnits)]) * int32_t(ty.job_extra_time) * K("unit_rate_progression");
 		v = (v < 0 || cap < 0) ? 0 : std::min(v, cap);
-		// TODO(handicap): semaphore[0] & 4 handicap mode; The President nearby (has_general, heroes not ported).
+		if (g.multiplayer) v = ((200 - get_handicap(g, who)) * v) / 200;
+		// THEPRESIDENT (0x163) near the producer.
+		if (prod && has_general(g, *prod, 0, 0x163) >= 0) v = (v * 100) / (K("thepresident_unit_build_speed") + 100);
 		const int32_t where = ty.where;
 		if (tb(g, who, 17) && ty.attack != 0 && where >= 0 && is_t(g, where, ptype::kStable))
 			v = prod::div100k(v, K("mongol_stable_speed"));
@@ -785,7 +788,7 @@ int32_t train_time(const Game& g, int32_t o, int32_t who, int32_t t) {
 		// CTW: each great thinker card (num_bonus_cards[7]) speeds research by ctw_great_thinker_time %.
 		if (g.ctw)
 			for (int32_t n = l.num_bonus_cards[7]; n > 0; --n) v = prod::div100k(v, K("ctw_great_thinker_time"));
-		// TODO(handicap): semaphore[0] & 4 handicap mode ((200 - get_handicap) / 200).
+		if (g.multiplayer) v = ((200 - get_handicap(g, who)) * v) / 200;
 		const int32_t tc = g.info.tech_cost;
 		if (tc == 0 || tc == 2) v = (2 * v) / 3;
 		else if (tc == 4 || tc == 6 || tc == 8) v = (3 * v) / 2;

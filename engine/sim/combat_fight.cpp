@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "sim/capture.hpp"
 #include "sim/ctw_game.hpp"
 #include "sim/combat_internal.hpp"
 #include "sim/heroes.hpp"
@@ -215,6 +216,7 @@ void ammo_do_damage(Game& g, Ammo& a) {
 		if (type_is(*sh->ptype, 0x13b)) {
 			// Nuke: the blast (100 -> SPLASH * 0xc0), the crater revealed to all (set_seen2: presentation), damage now.
 			g.leaders[size_t(a.who)].nukes_in_flight = std::max(0, g.leaders[size_t(a.who)].nukes_in_flight - 1);
+			achieve_add_event(g, 7, a.who);  // ACHIEVEEVENT_NUKE_EXPLOSION
 			nuke_add(g, a.ex, a.ey, 100, sh->ptype->splash_area * 0xc0, a.who, a.o);
 			nuke_do_damage(g);
 			ammo_close(a);

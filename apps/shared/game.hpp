@@ -354,11 +354,11 @@ public:
 	int _achTab = 0, _achBack = 0;
 	uint32_t _achHidden = 0;  // AchieveGraphPane::display_who, inverted (bit per player)
 	// The player-speed counters (Achieve: hotkeys, clicks, ... ; synced in the original, local here).
-	struct SpeedStats {
-		int hotkeys = 0, clicks = 0, minimap_clicks = 0, mainmap_clicks = 0, frames_zoomed_in = 0, frames_zoomed_out = 0,
-		    groups_formed = 0, groups_activated = 0;
-	};
-	SpeedStats _playerSpeed;
+	// Player::accum_* (u8, wrapping): the local seat's speed counters since the last PLAYER_SPEED command
+	// (CommandManager::issue_player_speed, sent when frame & 7 == the seat). The totals are Game::player_speed.
+	enum SpeedCounter { kZoomedIn, kZoomedOut, kClicks, kHotkeys, kMinimapClicks, kMainmapClicks, kGroupsFormed,
+		                kGroupsActivated };
+	std::array<uint8_t, 8> _playerSpeed{};
 	// Achieve::capture_data: a sample every _achRate frames (score, military, territory, resources, tech), halved at
 	// 1000 samples. UI-side: read from the sim after each frame, never written back.
 	std::vector<int32_t> _achTimes;

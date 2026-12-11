@@ -54,7 +54,12 @@ enum class Verb : uint8_t {
 	CannonTime = 77,
 	// The port's drop (Player::drop @6ede80, a network event in the original): the LAN host puts it in the first turn
 	// after a client's connection is lost, as that client's seat (`who`), so every remaining peer sees it on one frame.
-	Drop = 78
+	Drop = 78,
+	// PLAYER_SPEED (CommandManager::issue_player_speed @943100, type 'O', 9 bytes): the issuing seat's eight u8
+	// counters since the last one (zoomed-in frames, zoomed-out frames, clicks, hotkeys, minimap clicks, main map
+	// clicks, groups formed, groups activated), packed little-endian in `x` (0..3) and `y` (4..7).
+	// CommandPackage::process_player_speed @943730 adds them to Game::player_speed.
+	PlayerSpeed = 79
 };
 
 // One decoded command (the package payload of one verb).
@@ -195,6 +200,7 @@ public:
 	bool issue_chat(const std::string& text, int32_t audience);
 	bool issue_spline(const std::vector<std::array<int32_t, 2>>& points);
 	bool issue_cannon_time();
+	bool issue_player_speed(const std::array<uint8_t, 8>& accum);
 	void set_last_chat_mask(int32_t mask) {  // audience 4: the recipients' bit mask
 		if (!local_.empty() && local_.back().verb == Verb::Chat) local_.back().mask = mask;
 	}

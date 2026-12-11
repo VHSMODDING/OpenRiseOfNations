@@ -92,14 +92,21 @@ struct Leader {
 	std::string prod_script;
 	// Combat statistics and stamps (walked LeaderData; combat-spec 5.3, 5.4, 6.4). score_combat +0x44,
 	// units_killed +0x80c, units_lost +0x810, buildings_razed +0x818, buildings_lost +0x81c, frame_attacked +0xa40,
-	// deaths/kills/hits_current_frame +0xa58/+0xa5a/+0xa5c, retarget_budget +0x9f4 (zeroed every frame).
+	// retarget_budget +0x9f4 (zeroed every frame); the battle counters below.
 	int32_t bribes = 0;  // +0x8f4: units bribed (cast_bribe)
 	int32_t score_combat = 0, units_killed = 0, units_lost = 0, buildings_razed = 0, buildings_lost = 0;
 	int32_t frame_attacked = 0, retarget_budget = 0;
 	// Cannon times left (+0x48, Leader::init: rules cannon_times[GameInfo.cannon_times].data[0]).
 	int32_t cannon_times = 0;
 	int32_t flock_frame = 0;  // +0x7b8: frame of the last flock this leader scared up (Objects::add_flock)
-	int16_t deaths_current_frame = 0, kills_current_frame = 0, hits_current_frame = 0;
+	// Battle counters (Leader::process_event_frame @6ec180, every 50 frames): deaths / kills / hits dealt / hits taken
+	// since the last pass (+0xa58 / +0xa5a / +0xa5c / +0xa5e, zeroed by the pass), their running totals (+0xa60 /
+	// +0xa62 / +0xa64 / +0xa66), the smoothed x100 rates (+0xa50 deaths, +0xa52 kills, +0xa54 hits taken, +0xa56 hits
+	// dealt; u16 like the original) and the frame of the last battle event (+0xa4c).
+	int16_t deaths_current_frame = 0, kills_current_frame = 0, hits_current_frame = 0, hits_taken_current_frame = 0;
+	std::array<int16_t, 4> battle_total{};
+	std::array<uint16_t, 4> battle_avg{};
+	int32_t battle_event_stamp = 0;
 	// Per attacking player (combat-spec 5.3, Object::do_damage @64a480): attack_stamp +0xf4, raid_stamp +0x114,
 	// capital_stamp +0x134, ally_stamp +0x154, each set with a 300-frame throttle.
 	std::array<int32_t, 8> attack_stamp{}, raid_stamp{}, capital_stamp{}, ally_stamp{};
@@ -459,7 +466,10 @@ struct Heights {
 // (Group::action_alarm, once per command: who, value = 1 S_SOUND_ALARM / 0 S_ALL_CLEAR, played for the console player),
 // 29 any other MessageWin line (game_message below), 45 CtW wonder powers (Leader::gain_tech: who reached
 // ctw_wonder_min_civics with campaign wonders; do_notice "wonder_notice" with 0xb338, for the console leader), 46 CtW
-// hero out of the battle (Unit::close: who, value = the type, o, x / y; a popup 0x11e68 for the console leader).
+// hero out of the battle (Unit::close: who, value = the type, o, x / y; a popup 0x11e68 for the console leader),
+// 47 Achieve::add_event for the events no other kind carries (who, value = AchieveEventType: 0 battle victory /
+// 1 battle defeat (Leader::process_event_frame), 7 nuke explosion (Ammo::do_damage), 8 timer start / 9 timer stop
+// (GameDaemon::process_victory: wonder and territory victory clocks)).
 struct GameEvent {
 	int32_t frame = 0, kind = 0, who = -1, other = -1, o = -1, o2 = -1, value = 0;
 	int32_t x = -1, y = -1, city = -1;
@@ -587,6 +597,9 @@ public:
 	// TurnControl cannon time (start_cannon_time @956500 / check_cannon_time @9579e0): the leader who started the
 	// running one (-1 none) and its frame. The game speed it forces is the front end's (events 43 / 44).
 	int32_t cannon_time_who = -1, cannon_time_stamp = 0;
+	// GameInfo.player[].synced_* (CommandPackage::process_player_speed), per leader: zoomed-in frames, zoomed-out
+	// frames, clicks, hotkeys, minimap clicks, main map clicks, groups formed, groups activated (AchieveWin tab 6).
+	std::array<std::array<int32_t, 8>, kNumLeaders> player_speed{};
 	int32_t musical_chairs = 0;
 	std::vector<NukeBlast> nukes;   // nuclear blasts in progress (sim/nuke.hpp)
 	std::vector<GameEvent> events;  // tool log (see GameEvent); not simulation state

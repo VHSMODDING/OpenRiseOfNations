@@ -983,6 +983,7 @@ void game_daemon_process_victory(Game& g) {
 				if (I.wonderwin_timer != 0) {
 					I.wonderwin_timer = 0;
 					I.wonderwin_stamp -= g.frame;
+					achieve_add_event(g, 9, i);  // ACHIEVEEVENT_TIMER_STOP
 				}
 				continue;
 			}
@@ -996,6 +997,7 @@ void game_daemon_process_victory(Game& g) {
 				if (I.wonderwin_timer == 0) {
 					I.wonderwin_timer = 1;
 					I.wonderwin_stamp += g.frame;
+					achieve_add_event(g, 8, i);  // ACHIEVEEVENT_TIMER_START
 					if (!handled) game_message(g, -1, 0x68d8, kMsgRed, "WONDER_VICTORY_START", -1, -1, i, wonder_net(g, i), team);
 				} else if (!handled) {
 					const int32_t left = map_scaled(g, K("wonder_timer")) - (g.frame - I.wonderwin_stamp);
@@ -1026,6 +1028,7 @@ void game_daemon_process_victory(Game& g) {
 				if (I.popwin_timer != 0) {
 					I.popwin_timer = 0;
 					I.popwin_stamp -= g.frame;
+					achieve_add_event(g, 9, i);
 					// 1347 / 1346 "... (and team) no longer control(s) N% of the world." RED, S_POP_VICTORY_HALTED.
 					if (!halted)
 						game_message(g, -1, 0x693c, kMsgRed, "POP_VICTORY_HALTED", -1, -1, i, need, num_team_members(g, i, 0) >= 2 ? 1 : 0);
@@ -1042,6 +1045,7 @@ void game_daemon_process_victory(Game& g) {
 				if (I.popwin_timer == 0) {
 					I.popwin_timer = 1;
 					I.popwin_stamp += g.frame;
+					achieve_add_event(g, 8, i);
 					game_message(g, -1, 0x6964, kMsgRed, "POP_VICTORY_TIMER_BEGUN", -1, -1, i, need, team);
 				} else {
 					const int32_t left = map_scaled(g, K("popwin_timer")) - (g.frame - I.popwin_stamp);
@@ -1123,6 +1127,65 @@ bool build_capture_poll(Game& g, Build& b) {
 		}
 	}
 	return false;
+}
+
+void achieve_add_event(Game& g, int32_t type, int32_t who) {
+	GameEvent e;
+	e.frame = g.frame, e.kind = 47, e.who = who, e.value = type;
+	g.events.push_back(e);
+}
+
+void leader_process_event_frame(Game& g, int32_t who) {
+	// Leader::process_event_frame @6ec180.
+	if (g.frame % 50 != 0) return;
+	Leader& L = g.leaders[size_t(who)];
+	const int16_t cur[4] = {L.deaths_current_frame, L.kills_current_frame, L.hits_current_frame,
+	                        L.hits_taken_current_frame};
+	for (int i = 0; i < 4; i++) L.battle_total[size_t(i)] = int16_t(L.battle_total[size_t(i)] + cur[i]);
+	// The x100 rates (u16) smoothed into +0xa50 (deaths), +0xa52 (kills), +0xa56 (hits dealt), +0xa54 (hits taken):
+	// the mean with the new value, or a decay of 1/8 without one.
+	const int slot[4] = {0, 1, 3, 2};
+	for (int i = 0; i < 4; i++) {
+		const uint32_t v = uint16_t(cur[i] * 100);
+		uint16_t& avg = L.battle_avg[size_t(slot[i])];
+		avg = uint16_t(v == 0 ? (uint32_t(avg) * 7) >> 3 : (v + avg) >> 1);
+	}
+	// (The console leader's music mood is read by the front end: leader_music_mood.)
+	const int32_t deaths = L.battle_avg[0], kills = L.battle_avg[1], age = L.age;
+	if ((age + 1) * 125 <= deaths + kills && (L.battle_event_stamp == 0 || g.frame - L.battle_event_stamp > 0x707)) {
+		int32_t type = -1;
+		if (deaths >= age * 10 + 20 + kills) type = 1;       // ACHIEVEEVENT_BATTLE_DEFEAT
+		else if (kills >= age * 10 + 20 + deaths) type = 0;  // ACHIEVEEVENT_BATTLE_VICTORY
+		if (type >= 0) {
+			achieve_add_event(g, type, who);
+			L.battle_avg[0] = L.battle_avg[1] = 0xfc18;  // (u16) -1000, as the original stores it
+			L.battle_event_stamp = g.frame;
+		}
+	}
+	L.deaths_current_frame = L.kills_current_frame = L.hits_current_frame = L.hits_taken_current_frame = 0;
+}
+
+int32_t leader_music_mood(const Game& g, int32_t who) {
+	// The JukeBox part of process_event_frame: little fighting (hits dealt + taken under 300) is economic, 300..599
+	// keeps the mood, more is winning or losing on hits dealt - taken, +-200 when the leader's score is at least 4/3
+	// of (or at most 3/4 of) the best score of an enemy in combat. (LeaderData::get_team_score: the team average
+	// needs semaphore byte0 & 0x80, not modelled; the leader's own score, as score victory.)
+	if (who < 0 || who >= 8) return 0;
+	const Leader& L = g.leaders[size_t(who)];
+	const int32_t dealt = L.battle_avg[3], taken = L.battle_avg[2], sum = dealt + taken;
+	if (sum < 300) return 1;
+	if (sum < 600) return 0;
+	int32_t d = dealt - taken, best = 0;
+	for (int32_t p = 0; p < 8; p++) {
+		const Leader& P = g.leaders[size_t(p)];
+		if (!(P.flags & leaderflag::kValid) || p == who) continue;
+		if (P.diplos(who) != 0 && L.diplos(p) != 0) continue;    // not at war
+		if (P.battle_avg[3] == 0 && P.battle_avg[2] == 0) continue;  // not fighting
+		best = std::max(best, P.score);
+	}
+	if (L.score >= (best * 4) / 3) d += 200;
+	else if (L.score <= (best * 3) / 4) d -= 200;
+	return d < 0 ? 3 : 2;
 }
 
 }  // namespace ron::sim

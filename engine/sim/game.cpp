@@ -608,7 +608,10 @@ void Game::do_frame() {
 			if (l.pop_cap < game_pop_limit(*this)) game_message(*this, who, 0xc878, kMsgFeedback, "POP_LIMIT");
 		}
 	}
-	// 17-18 TODO: Achieve::capture_data, process_event_frame.
+	// 17 Achieve::capture_data: the front end samples the history after each frame (recordAchieve).
+	// 18 Leader::process_event_frame for every valid leader (the original's eight).
+	for (int32_t who = 0; who < 8; who++)
+		if (leaders[size_t(who)].flags & leaderflag::kValid) leader_process_event_frame(*this, who);
 	frame++;  // 19
 	// 20 OrdersMemManager::cycle: nothing to do (orders are values here).
 	// 21 TODO: Roads::scan_and_kill_stray_roads.

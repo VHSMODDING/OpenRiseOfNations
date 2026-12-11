@@ -1,0 +1,2 @@
+re/decomp/speedstats
+JukeBox::set_next_mood$

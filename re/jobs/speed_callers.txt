@@ -1,0 +1,3 @@
+re/decomp/speedstats/callers.txt
+2
+CommandManager::issue_player_speed$

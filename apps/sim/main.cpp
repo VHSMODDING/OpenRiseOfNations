@@ -1575,6 +1575,13 @@ RunResult run(const ron::GameFiles& files, const ron::Scenario& sc, const Rules&
 			}
 			if (n) std::printf("decoys of %d: %d units (first %d:%d)\n", w, n, w, first);
 		}
+		for (const GameEvent& e : g->events)  // Achieve::add_event (battles, nukes, victory clocks)
+			if (e.kind == 47) std::printf("achieve event %d: leader %d at frame %d\n", e.value, e.who, e.frame);
+		for (int32_t w = 0; w < 8; w++) {  // Leader::process_event_frame totals: deaths, kills, hits dealt, taken
+			const auto& t = g->leaders[size_t(w)].battle_total;
+			if (t[0] || t[1] || t[2] || t[3])
+				std::printf("battles of %d: deaths %d kills %d hits %d taken %d\n", w, t[0], t[1], t[2], t[3]);
+		}
 		std::printf("final frame %d tick %d rng %08x digest %016llx\n", g->frame, g->tick, g->rng.seed(),
 		            (unsigned long long)rr.digests.back());
 		if (fo.fog_check) {

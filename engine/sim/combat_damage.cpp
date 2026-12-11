@@ -662,7 +662,8 @@ void do_damage(Game& g, Object& att, int32_t ox, int32_t whom, uint32_t angle, i
 	// Leader bookkeeping (walked LeaderData).
 	const int32_t add = (au && type_is_siege(*att.ptype) && !t.is_unit) ? 5 : 1;
 	if (att.who >= 0 && att.who < 8) g.leaders[size_t(att.who)].hits_current_frame = int16_t(g.leaders[size_t(att.who)].hits_current_frame + add);
-	if (t.who >= 0 && t.who < 8) g.leaders[size_t(t.who)].hits_current_frame = int16_t(g.leaders[size_t(t.who)].hits_current_frame + add);
+	// (+0xa5e of the target's owner: hits taken.)
+	if (t.who >= 0 && t.who < 8) g.leaders[size_t(t.who)].hits_taken_current_frame = int16_t(g.leaders[size_t(t.who)].hits_taken_current_frame + add);
 	bool emergency = false;  // local_30
 	if (att.who != t.who && att.who >= 0 && att.who < 8 && t.who >= 0 && t.who < 8) {
 		g.leaders[size_t(att.who)].treaty(t.who) |= 2;

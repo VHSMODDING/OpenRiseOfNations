@@ -173,15 +173,15 @@ std::vector<int> MapRenderer::achieveData(int tab, int who) {
 			     L.wonders_held, L.forts_built, L.bribes, g.game_over ? int(L.flags & sim::leaderflag::kGameOver) : -1};
 			break;
 		case 6: {
-			// Player speed: the synced counters of the seats playing this leader (only the local seat is counted here).
-			const SpeedStats s = who == localPlayer() ? _playerSpeed : SpeedStats{};
+			// Player speed: the synced counters of the seats playing this leader (process_player_speed).
+			const std::array<int32_t, 8>& s = g.player_speed[size_t(who)];
+			const int zin = s[kZoomedIn], zout = s[kZoomedOut], clicks = s[kClicks], hotkeys = s[kHotkeys];
 			int mins = (L.defeat_stamp ? L.defeat_stamp : g.frame) / 900;
 			if (mins < 1) mins = 1;
-			const int zin = s.frames_zoomed_in, zout = s.frames_zoomed_out;
 			const float pin = zin + zout > 0 ? float(zin) * 100.0f / float(zin + zout) : 0.0f;
-			v = {(s.hotkeys + s.clicks) / mins, s.hotkeys, s.clicks, s.minimap_clicks, s.mainmap_clicks,
-			     s.clicks - s.mainmap_clicks - s.minimap_clicks, int(pin), int(100.0f - pin), s.groups_formed,
-			     s.groups_activated};
+			v = {(hotkeys + clicks) / mins, hotkeys, clicks, s[kMinimapClicks], s[kMainmapClicks],
+			     clicks - s[kMainmapClicks] - s[kMinimapClicks], int(pin), int(100.0f - pin), s[kGroupsFormed],
+			     s[kGroupsActivated]};
 			break;
 		}
 		default: break;
@@ -851,7 +851,7 @@ void MapRenderer::drawAchieveGraph(const ron::XmlElement& gw, int px, int py) {
 			icon(tex("age" + std::to_string(a + 2) + "_tex"), x, y);
 		}
 		// The achieve events, from the sim's event log (Achieve::add_event's callers: Leader::victory / defeat,
-		// Cities::capture_city, Build::activate; the battle and nuke events are not logged yet).
+		// Cities::capture_city, Build::activate; event 47 for the battles, nukes and victory clocks).
 		for (const sim::GameEvent& e : g.events) {
 			int kind = -1;
 			if (e.kind == 1 && e.who == w) kind = 5;
@@ -860,6 +860,7 @@ void MapRenderer::drawAchieveGraph(const ron::XmlElement& gw, int px, int py) {
 			else if (e.kind == 3 && e.who == w) kind = 10;
 			else if (e.kind == 22 && e.who == w && e.value == 1) kind = 4;
 			else if (e.kind == 22 && e.who == w && (e.value == 3 || e.value == 4)) kind = 3;
+			else if (e.kind == 47 && e.who == w && e.value >= 0 && e.value < 14) kind = e.value;
 			if (kind < 0 || (tab != 5 && kind < 10) || e.frame > _achTimes.back()) continue;
 			const auto [x, y] = pt(w, sampleAt(e.frame), laneOf(k));
 			icon(tex(kEvents[kind]), x, y);

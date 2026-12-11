@@ -895,15 +895,32 @@ void leader_calc_resource_caps(Game& g, int32_t who) {
 	}
 }
 
+int32_t get_handicap(const Game& g, int32_t who) {
+	// LeaderData::get_handicap @6da740: data[0] (+0x3c) of a handicaps entry. Multiplayer: the lobby handicap.
+	// Otherwise the difficulty shifts the index: easiest (0) +10 and easy (1) +5 for humans, hard (4) +10 and
+	// hardest (5) +16 for the computer.
+	const Leader& l = LD(g, who);
+	int32_t i = l.handicap;
+	if (!g.multiplayer) {
+		int32_t d = g.info.difficulty;
+		if (g.scripted_rules && !g.ctw && l.difficulty >= 0) d = l.difficulty;
+		const bool human = (l.flags & leaderflag::kHuman) != 0;
+		if (d == 0 && human) i += 10;
+		else if (d == 1 && human) i += 5;
+		else if (d == 4 && !human) i += 10;
+		else if (d == 5 && !human) i += 16;
+	}
+	const CategoryList* cl = g.rules ? g.rules->category_list("handicaps") : nullptr;
+	if (!cl || i < 0 || size_t(i) >= cl->items.size()) return 0;
+	return cl->items[size_t(i)].data[0];
+}
+
 int32_t get_gather_handicap(const Game& g, int32_t who) {
 	// LeaderData::get_gather_handicap @6d66a0
 	const Leader& l = LD(g, who);
 	if (l.flags & leaderflag::kHuman) {
 		if (!g.multiplayer) return 0;
-		// LeaderData::get_handicap in multiplayer: the lobby handicap's category data[0].
-		const CategoryList* cl = g.rules->category_list("handicaps");
-		if (!cl || l.handicap < 0 || size_t(l.handicap) >= cl->items.size()) return 0;
-		return cl->items[size_t(l.handicap)].data[0];
+		return get_handicap(g, who);
 	}
 	int32_t d;
 	if (g.multiplayer) {

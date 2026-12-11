@@ -46,6 +46,14 @@ int32_t game_retake_capital(const Game& g, int32_t who);  // Game::retake_capita
 // Leaders::process_all steps 4 and 5 (frame-spec 4): Leader::process_elimination @6b8a20 and the three clocks.
 void leader_process_elimination(Game& g, int32_t who);
 void leader_step_timers(Game& g, int32_t who);
+// Leader::process_event_frame @6ec180 (Game::do_frame step 18, every valid leader): every 50 frames, folds the battle
+// counters into the smoothed rates and logs a battle victory / defeat (event 47).
+void leader_process_event_frame(Game& g, int32_t who);
+// The JukeBox mood process_event_frame picks for the console leader `who` (presentation): 0 keep the current one,
+// 1 economic, 2 winning, 3 losing. Read right after a frame whose number was a multiple of 50.
+int32_t leader_music_mood(const Game& g, int32_t who);
+// Achieve::add_event @7af660 (event 47; type = AchieveEventType).
+void achieve_add_event(Game& g, int32_t type, int32_t who);
 // GameDaemon::process_victory @730ef0 (frame-spec 5 step 2).
 void game_daemon_process_victory(Game& g);
 

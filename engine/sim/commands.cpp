@@ -256,6 +256,13 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		game_notice(g, 43, who, 0);
 		return;
 	}
+	case Verb::PlayerSpeed:
+		// process_player_speed @943730: GameInfo.player[play].synced_* += the bytes. Kept per leader here; the stats
+		// screen sums the seats of a leader, which gives the same totals.
+		if (play_who >= 0 && play_who < kNumLeaders)
+			for (int i = 0; i < 8; i++)
+				g.player_speed[size_t(play_who)][size_t(i)] += int32_t((uint32_t(i < 4 ? c.x : c.y) >> (8 * (i & 3))) & 0xff);
+		return;
 	case Verb::Spline: {  // event 42: the ping path (text = packed i32 pairs), shown to the pinger's allies
 		GameEvent e;
 		e.frame = g.frame, e.kind = 42, e.who = play_who, e.text = c.text;
@@ -758,6 +765,16 @@ bool CommandManager::issue_cannon_time() {
 	Command c;
 	c.verb = Verb::CannonTime;
 	c.num = 1;
+	local_.push_back(c);
+	return true;
+}
+
+bool CommandManager::issue_player_speed(const std::array<uint8_t, 8>& accum) {
+	Command c;
+	c.verb = Verb::PlayerSpeed;
+	uint32_t lo = 0, hi = 0;
+	for (int i = 0; i < 4; i++) lo |= uint32_t(accum[size_t(i)]) << (8 * i), hi |= uint32_t(accum[size_t(i + 4)]) << (8 * i);
+	c.x = int32_t(lo), c.y = int32_t(hi);
 	local_.push_back(c);
 	return true;
 }
