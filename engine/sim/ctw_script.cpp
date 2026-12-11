@@ -221,6 +221,19 @@ bool make_ai_offer(CtwGame& g, CtwDiploOffer& o) {
 	return rt.ret_int() != 0;
 }
 
+bool make_player_offer(CtwGame& g, CtwDiploOffer& o) {
+	if (g.diplo_response_script.empty() || !g.scripts || !compile_file(g, g.diplo_response_script)) return false;
+	g.scripts->g = &g;
+	bhs::Runtime& rt = g.scripts->rt;
+	VP v = offer_value(o);
+	if (rt.run_script(W("diplo_response"), {v}) != bhs::Runtime::kOk) {
+		g.warnings.push_back("ctw: diplo_response failed");
+		return false;
+	}
+	offer_read(v, o);
+	return true;
+}
+
 // ConquestLeader::run_diplo_response_script @79b830: no stock script has the five-argument "diplo_response", so the
 // run fails and the leaders answer by themselves (1, response and cost unchanged).
 int run_diplo_response_script(CtwGame& g, const std::string& offer, int who, int other, std::string* response,

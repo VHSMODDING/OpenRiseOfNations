@@ -1,0 +1,12 @@
+re/decomp/ctw9
+ConquestNode::can_drop_army
+ConquestNode::can_stack
+ConquestGame::find_link_index
+ConquestPieces::check_mouse
+ConquestNode::get_move_army
+ConquestPieces::dangerous_attack_checks
+ConquestPieces::move_piece_to_country
+ConquestPiece::reset_moves
+ConquestGame::process_link
+ConquestLeader::get_income
+ConquestGame::check_turns_done

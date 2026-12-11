@@ -61,6 +61,7 @@ public:
 	// CtwUi: the campaign's popups.
 	int popup(ron::sim::CtwGame& g, const ron::sim::CtwPopup& p) override;
 	int pick_card(ron::sim::CtwGame& g, const std::vector<ron::sim::CtwCard>& cards) override;
+	int pick_wonder(ron::sim::CtwGame& g, const std::vector<int32_t>& wonders) override;
 
 private:
 	enum class Mode { Pick, Map };
@@ -90,6 +91,13 @@ private:
 	void clickNode(int node);
 	void attack();
 	void endTurn();
+	void setMode(int mode, int card = -1);  // a picking mode of the player (ctw_player_set_mode), journaled
+	void cancelPicking();                   // a click on the panel ends a mode and drops the army picked up
+	void drainErrors();                     // win.errors to the news and the banner
+	void drawPanel(int ui_w, int ui_h);
+	void drawNegotiation(int ui_w, int ui_h);
+	void propose();
+	void resetOffer(int other);
 	int act(ron::sim::CtwOp op);  // a decision: journaled, then applied
 	void saveCampaign(bool quiet);
 	void loadCampaign(const std::string& path);
@@ -125,7 +133,15 @@ private:
 	uint64_t texKey_ = ~0ull;
 	bool texReady_ = false;
 	IfaceRect mapRect_, panelRect_, newsRect_;
-	int sel_ = -1, link_ = -1;  // the player's selected node, the chosen available link
+	int sel_ = -1, link_ = -1;  // the player's selected node, the chosen available link (invasions, previews)
+	int piece_ = -1;            // the player's army picked up (pieces index), dropped by the next click
+	std::string error_;         // ConquestWin::add_error: the last message, shown for a while
+	int errorFrames_ = 0;
+	// ConquestNegotiateWin opened by the player: the offer being built.
+	ron::sim::CtwDiploOffer offer_;
+	int offerWith_ = -1;
+	int negScroll_[2] = {0, 0};
+	IfaceRect negRect_, negCols_[2];
 	std::vector<uint8_t> cardSel_;  // the tactical cards chosen for the next attack (bonus_cards index)
 	std::vector<std::string> news_;
 	size_t logSeen_ = 0;

@@ -1,0 +1,2 @@
+re/decomp/ctw12/asm
+LeaderData::has_wonder$

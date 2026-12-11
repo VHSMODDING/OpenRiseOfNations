@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <unordered_map>
 
@@ -191,6 +192,32 @@ void CtwWin::testStart(int entry) {
 		aiPause_ = 0;
 		tick();
 	}
+	// RON_CTW_TEST: a window to check in the snapshot ("negotiate": with the first nation offered; "army": an army
+	// picked up; "card": the first strategic card being played).
+	const char* t = std::getenv("RON_CTW_TEST");
+	if (t && s_->game && ctw_waiting(*s_->game) == CtwWait::PlayerTurn) {
+		CtwGame& g = *s_->game;
+		const std::string what = t;
+		if (what == "negotiate") {
+			setMode(kCtwPickNegotiate);
+			for (size_t n = 0; n < g.nodes.size(); ++n)
+				if (g.nodes[n].card_target > 0) {
+					clickNode(int(n));
+					break;
+				}
+		} else if (what == "army") {
+			const std::vector<CtwPiece>& mine = g.pieces[size_t(g.player_tribe)];
+			if (!mine.empty()) clickNode(mine[0].node);
+		} else if (what == "card") {
+			const CtwLeader& L = g.leaders[size_t(g.player_tribe)];
+			for (size_t i = 0; i < L.bonus_cards.size(); ++i)
+				if (g.crules->bonus_cards.items[size_t(L.bonus_cards[i].type)].data[0] != 0) {
+					setMode(kCtwPickCard, int(i));
+					break;
+				}
+			if (g.win.picking_node < 0) setMode(kCtwPickWar);
+		}
+	}
 	testing_ = false;
 }
 
@@ -363,11 +390,28 @@ int CtwWin::pick_card(CtwGame& g, const std::vector<CtwCard>& cards) {
 
 // ---------------------------------------------------------------- the campaign's steps
 
+// ConquestWonderWin: the wonder a wonder card builds.
+int CtwWin::pick_wonder(CtwGame& g, const std::vector<int32_t>& wonders) {
+	std::vector<std::string> b;
+	for (int32_t w : wonders)
+		b.push_back(w >= 0 && size_t(w) < g.rules->types.size() ? to_utf8(g.rules->types[size_t(w)].name) : std::to_string(w));
+	b.push_back("Cancel");
+	int r = modal("Choose the wonder to build.", b);
+	if (r < 0 || r >= int(wonders.size())) r = -1;
+	CtwOp op;
+	op.kind = CtwOpKind::PickWonder, op.a = r;
+	s_->journal.ops.push_back(op);
+	return r;
+}
+
 void CtwWin::tick() {
 	if (busy_ || mode_ != Mode::Map || !s_->game || s_->in_battle || s_->battle_pending) return;
 	busy_ = true;
 	CtwGame& g = *s_->game;
 	g.ui = this;
+	drainErrors();
+	if (g.ret_from_scen >= 0 || g.win.picking_node >= 0) piece_ = -1;
+	if (g.win.negotiate_with >= 0 && offerWith_ != g.win.negotiate_with) resetOffer(g.win.negotiate_with);
 	if (g.game_end) {
 		if (!g.win.end_screen_shown) {
 			g.win.end_screen_shown = 1;
@@ -400,6 +444,7 @@ void CtwWin::tick() {
 		CtwOp op;
 		op.kind = CtwOpKind::Offer, op.a = yes;
 		act(op);
+		drainErrors();
 	} else if (g.win.picking_node == 1 || g.win.picking_node == 7 || g.win.picking_node == 10) {
 		// The player clicks the map (clickNode).
 	} else if (g.win.nuke_effect) {
@@ -444,36 +489,86 @@ void CtwWin::tick() {
 
 void CtwWin::clickNode(int node) {
 	CtwGame& g = *s_->game;
-	if (node < 0 || busy_) return;
+	if (busy_ || g.win.negotiate_with >= 0 || g.win.negotiate_from >= 0) return;
 	busy_ = true;
-	if (g.win.picking_node == 1) act(op_of(CtwOpKind::PlaceArmy, node));
-	else if (g.win.picking_node == 7) act(op_of(CtwOpKind::RemoveArmy, node));
-	else if (g.win.picking_node == 10) act(op_of(CtwOpKind::NukeTarget, node));
-	else if (g.ret_from_scen < 0 && !g.game_end) {
-		int best = -1;
-		for (size_t i = 0; i < g.available_links.size(); ++i) {
-			if (g.alink(int(i)).to != node) continue;
-			if (best < 0 || g.available_links[i].first == sel_) best = int(i);
-		}
-		if (best >= 0) {
-			link_ = best;
-			sel_ = g.available_links[size_t(best)].first;
+	const int32_t mode = g.win.picking_node;
+	if (node < 0) {
+	} else if (mode == 1) {
+		act(op_of(CtwOpKind::PlaceArmy, node));
+	} else if (mode == 7) {
+		act(op_of(CtwOpKind::RemoveArmy, node));
+	} else if (mode == 10) {
+		act(op_of(CtwOpKind::NukeTarget, node));
+	} else if (g.ret_from_scen < 0 && !g.game_end && !g.win.invade) {
+		if (mode >= 0) {
+			act(op_of(CtwOpKind::Click, node));  // a card, a purchase, a proposal (ConquestWin::on_left_click)
+			if (g.win.negotiate_with >= 0) resetOffer(g.win.negotiate_with);
+		} else if (piece_ >= 0) {
+			CtwOp op = op_of(CtwOpKind::Drop, piece_);
+			op.v = {node};
+			piece_ = -1;
+			act(op);
+			if (g.win.cur_link >= 0) cardSel_.assign(g.leaders[size_t(g.player_tribe)].bonus_cards.size(), 0);
 		} else {
-			sel_ = node;
-			link_ = -1;
+			// pick up one of the player's armies there: one without orders first
+			const std::vector<CtwPiece>& mine = g.pieces[size_t(g.player_tribe)];
+			int best = -1;
+			for (size_t i = 0; i < mine.size(); ++i)
+				if (mine[i].node == node &&
+				    (best < 0 || (mine[size_t(best)].move_node >= 0 || mine[size_t(best)].attack_node >= 0)))
+					best = int(i);
+			if (best >= 0 && !ctw_piece_can_move(g, best)) {
+				const bool overrun =
+				    std::find(g.overrun_armies.begin(), g.overrun_armies.end(), best) != g.overrun_armies.end();
+				CtwPopup p;
+				p.loc = overrun ? 0x319c : 0x31b0;
+				error_ = popupText(p), errorFrames_ = 240;
+			} else {
+				piece_ = best;
+			}
 		}
 	}
 	busy_ = false;
 }
 
+void CtwWin::setMode(int mode, int card) {
+	CtwGame& g = *s_->game;
+	if (busy_) return;
+	piece_ = -1;
+	const int32_t was = g.win.picking_node;
+	CtwOp op = op_of(CtwOpKind::Mode, mode);
+	if (card >= 0) op.v = {card};
+	act(op);
+	if (mode >= 0 && mode != was && g.win.picking_node != mode) error_ = "Nothing can be chosen for this now.", errorFrames_ = 180;
+}
+
+void CtwWin::cancelPicking() {
+	piece_ = -1;
+	CtwGame& g = *s_->game;
+	const int32_t m = g.win.picking_node;
+	if (m >= 0 && m != 1 && m != 7 && m != 10) act(op_of(CtwOpKind::Mode, -1));
+}
+
+void CtwWin::drainErrors() {
+	CtwGame& g = *s_->game;
+	for (const CtwPopup& p : g.win.errors) {
+		error_ = popupText(p);
+		errorFrames_ = 240;
+		message(error_);
+	}
+	g.win.errors.clear();
+}
+
 void CtwWin::attack() {
 	CtwGame& g = *s_->game;
-	if (link_ < 0 || size_t(link_) >= g.available_links.size() || g.ret_from_scen >= 0 || busy_) return;
+	const int cl = g.win.cur_link;
+	if (cl < 0 || size_t(cl) >= g.available_links.size() || g.ret_from_scen >= 0 || busy_) return;
 	busy_ = true;
+	piece_ = -1;
 	CtwOp op;
-	op.kind = CtwOpKind::Attack, op.a = link_;
+	op.kind = CtwOpKind::Attack, op.a = cl;
 	for (uint8_t c : cardSel_) op.v.push_back(c);
-	const CtwNodeLink lk = g.alink(link_);
+	const CtwNodeLink lk = g.alink(cl);
 	const int r = act(op);
 	link_ = sel_ = -1;
 	busy_ = false;
@@ -490,6 +585,7 @@ void CtwWin::attack() {
 void CtwWin::endTurn() {
 	CtwGame& g = *s_->game;
 	if (g.ret_from_scen >= 0 || busy_) return;
+	cancelPicking();
 	busy_ = true;
 	if (act(op_of(CtwOpKind::EndTurn)) != 0) link_ = sel_ = -1;
 	busy_ = false;
@@ -703,13 +799,32 @@ void CtwWin::drawMap(int ui_w, int ui_h) {
 			ui_->fill(x0 + (x1 - x0) * u - 1.5f, y0 + (y1 - y0) * u - 1.5f, 3, 3, c);
 		}
 	};
+	const int P0 = g.player_tribe;
 	const bool myTurn = g.ret_from_scen < 0 && !g.game_end && g.win.picking_node < 0 && !g.win.invade;
-	if (myTurn) {
-		for (size_t i = 0; i < g.available_links.size(); ++i) {
+	// The player's orders: moves (green) and the attack (red); the army picked up shows where it may go.
+	if (P0 >= 0) {
+		const std::vector<CtwPiece>& mine = g.pieces[size_t(P0)];
+		for (const CtwPiece& p : mine) {
 			float x0, y0, x1, y1;
-			if (!nodeScreen(g.available_links[i].first, &x0, &y0) || !nodeScreen(g.alink(int(i)).to, &x1, &y1)) continue;
-			dots(x0, y0, x1, y1, int(i) == link_ ? argb(255, 255, 60, 40) : argb(200, 255, 220, 120));
+			if (p.move_node >= 0 && nodeScreen(p.node, &x0, &y0) && nodeScreen(p.move_node, &x1, &y1))
+				dots(x0, y0, x1, y1, argb(230, 90, 230, 110));
+			if (p.attack_node >= 0 && nodeScreen(p.node, &x0, &y0) && nodeScreen(p.attack_node, &x1, &y1))
+				dots(x0, y0, x1, y1, argb(255, 255, 60, 40));
 		}
+		if (myTurn && piece_ >= 0 && size_t(piece_) < mine.size()) {
+			const int at = mine[size_t(piece_)].node;
+			float x0, y0;
+			if (nodeScreen(at, &x0, &y0))
+				for (const CtwNodeLink& lk : g.nodes[size_t(at)].links) {
+					float x1, y1;
+					if (nodeScreen(lk.to, &x1, &y1)) dots(x0, y0, x1, y1, argb(160, 255, 220, 120));
+				}
+		}
+	}
+	if (link_ >= 0 && size_t(link_) < g.available_links.size() && g.win.invade) {
+		float x0, y0, x1, y1;
+		if (nodeScreen(g.available_links[size_t(link_)].first, &x0, &y0) && nodeScreen(g.alink(link_).to, &x1, &y1))
+			dots(x0, y0, x1, y1, argb(255, 255, 60, 40));
 	}
 	ui_->next_layer();
 	// Armies, capitals and names.
@@ -721,9 +836,20 @@ void CtwWin::drawMap(int ui_w, int ui_h) {
 		float x, y;
 		if (!nodeScreen(int(n), &x, &y)) continue;
 		const CtwNode& node = g.nodes[n];
-		const bool hl = int(n) == sel_ || (link_ >= 0 && g.alink(link_).to == int(n));
+		const bool picked = P0 >= 0 && piece_ >= 0 && size_t(piece_) < g.pieces[size_t(P0)].size() &&
+		                    g.pieces[size_t(P0)][size_t(piece_)].node == int(n);
 		if (node.is_capital()) ui_->frame(x - 9, y - 9, 18, 18, argb(255, 255, 215, 0));
-		if (hl) ui_->frame(x - 12, y - 12, 24, 24, argb(255, 255, 60, 40));
+		if (picked) ui_->frame(x - 12, y - 12, 24, 24, argb(255, 255, 230, 80));
+		if (node.card_target > 0 && g.win.picking_node >= 0) {
+			ui_->frame(x - 14, y - 14, 28, 28, argb(255, 80, 220, 255));
+			ui_->frame(x - 13, y - 13, 26, 26, argb(255, 80, 220, 255));
+		}
+		if (node.level > 0 && g.win.picking_node == kCtwPickInfra) {  // infrastructure, shown while building
+			const std::string lv = "+" + std::to_string(node.level);
+			ui_->text(f, lv, x + 10, y - 22, argb(255, 200, 230, 255), kBlack);
+		}
+		if (node.wonder >= 0) ui_->text(f, "W", x - 18, y - 22, argb(255, 255, 215, 0), kBlack);
+		if (node.nukes > 0) ui_->text(f, "N" + std::to_string(node.nukes), x + 10, y + 22, argb(255, 255, 90, 90), kBlack);
 		if (armies[n] > 0) {
 			const std::string a = std::to_string(armies[n]);
 			const int w = ui_->text_width(fm, a) + 8;
@@ -771,28 +897,55 @@ void CtwWin::drawMap(int ui_w, int ui_h) {
 		             std::to_string(g.nodes_controlled(P, false)));
 	}
 	y += 8;
+	const int32_t mode = g.win.picking_node;
 	std::string status;
 	if (g.game_end) status = "The campaign is over.";
-	else if (g.win.picking_node == 1) status = "Place an army: click one of your territories.";
-	else if (g.win.picking_node == 7) status = "Disband an army: click one of your territories.";
-	else if (g.win.picking_node == 10) status = "Choose the targets of your nuclear missiles.";
+	else if (mode == 1) status = "Place an army: click one of your territories.";
+	else if (mode == 7) status = "Disband an army: click one of your territories.";
+	else if (mode == 10) status = "Choose the targets of your nuclear missiles.";
 	else if (g.ret_from_scen >= 0) status = "The other nations are moving...";
-	else status = "Your turn: click a territory to attack, or end the turn.";
+	else if (g.win.negotiate_with >= 0) status = "Negotiating with the " + tribeName(g.win.negotiate_with) + ".";
+	else if (mode == kCtwPickCard) {
+		const CtwLeader& L = g.leaders[size_t(P)];
+		const int c = g.win.selected_card;
+		status = (c >= 0 && size_t(c) < L.bonus_cards.size() ? g.card_name(L.bonus_cards[size_t(c)], true) : std::string("Card")) +
+		         ": click a highlighted territory.";
+	} else if (mode == kCtwPickInfra) status = "Build infrastructure: click one of your territories.";
+	else if (mode == kCtwPickTerritory) status = "Buy a territory: click a highlighted territory.";
+	else if (mode == kCtwPickVassal) status = "Make a nation your vassal: click its highlighted capital.";
+	else if (mode == kCtwPickPeace) status = "Propose peace or an alliance: click a highlighted nation.";
+	else if (mode == kCtwPickWar) status = "Declare war: click a highlighted nation.";
+	else if (mode == kCtwPickNegotiate) status = "Negotiate: click the highlighted capital of a nation.";
+	else if (mode == kCtwPickNuke) status = "Build a nuclear missile: click one of your territories.";
+	else if (piece_ >= 0) status = "Click where this army goes: a territory of yours to move, an enemy's to attack, its own to stay.";
+	else status = "Your turn: click one of your armies to move it or to attack.";
 	line(f, status, argb(255, 230, 210, 150));
 	y += 6;
-	const int bw = pw, bh = 28;
+	const int bw = pw, bh = 26;
 	auto addBtn = [&](const std::string& label, std::function<void()> act, bool enabled = true) {
 		btns_.push_back({{px, px + bw, y, y + bh}, label, std::move(act), enabled});
-		y += bh + 6;
+		y += bh + 5;
 	};
-	if (myTurn && link_ >= 0 && size_t(link_) < g.available_links.size()) {
-		const CtwNodeLink& lk = g.alink(link_);
+	// two buttons side by side
+	auto addPair = [&](const std::string& l1, std::function<void()> a1, bool e1, const std::string& l2,
+	                   std::function<void()> a2, bool e2) {
+		const int hw = (bw - 6) / 2;
+		btns_.push_back({{px, px + hw, y, y + bh}, l1, std::move(a1), e1});
+		if (!l2.empty()) btns_.push_back({{px + hw + 6, px + bw, y, y + bh}, l2, std::move(a2), e2});
+		y += bh + 5;
+	};
+	const bool turn = g.ret_from_scen < 0 && !g.game_end && !g.win.invade && mode != 1 && mode != 7 && mode != 10 &&
+	                  !g.win.nuke_effect && g.win.negotiate_with < 0 && g.win.negotiate_from < 0;
+	if (turn && mode >= 0) addBtn("Cancel", [this]() { setMode(-1); });
+	const int cl = g.win.cur_link;
+	if (turn && cl >= 0 && size_t(cl) < g.available_links.size()) {
+		const CtwNodeLink& lk = g.alink(cl);
 		const int def = g.node_master(lk.to);
 		line(fm, "Attack " + nodeName(lk.to) + (def >= 0 ? " (" + tribeName(def) + ")" : std::string(" (unclaimed)")) +
-		             " from " + nodeName(g.available_links[size_t(link_)].first),
+		             " from " + nodeName(g.available_links[size_t(cl)].first),
 		     argb(255, 255, 120, 90));
 		if (!g.battle_info_text.empty()) line(f, g.battle_info_text);
-		// The tactical cards to play.
+		// The tactical cards to play (ConquestCardWin).
 		const CtwLeader& L = g.leaders[size_t(P)];
 		if (cardSel_.size() != L.bonus_cards.size()) cardSel_.assign(L.bonus_cards.size(), 0);
 		bool any = false;
@@ -819,7 +972,53 @@ void CtwWin::drawMap(int ui_w, int ui_h) {
 		}
 		addBtn("Attack!", [this]() { attack(); });
 	}
-	if (myTurn) addBtn("End Turn", [this]() { endTurn(); });
+	if (turn) addBtn(cl >= 0 ? "End Turn (no attack)" : "End Turn", [this]() { endTurn(); });
+	if (turn) {
+		y += 4;
+		line(f, "Actions", argb(255, 230, 210, 150));
+		const CtwLeader& L = g.leaders[size_t(P)];
+		const int cost = ctw_card_cost(g, P);
+		addPair("Buy a card (" + std::to_string(cost) + ")", [this]() {
+			        cancelPicking();
+			        act(op_of(CtwOpKind::BuyCard));
+		        }, cost <= L.tribute, "Build up", [this]() { setMode(kCtwPickInfra); }, true);
+		for (size_t i = 0; i < L.bonus_cards.size(); ++i) {
+			const CtwCard& c = L.bonus_cards[i];
+			if (c.type < 0 || size_t(c.type) >= g.crules->bonus_cards.items.size() ||
+			    g.crules->bonus_cards.items[size_t(c.type)].data[0] == 0)
+				continue;  // tactical
+			addBtn("Play: " + g.card_name(c, true), [this, i]() { setMode(kCtwPickCard, int(i)); },
+			       g.no_negotiation_text.empty());
+		}
+		y += 4;
+		line(f, "Diplomacy", argb(255, 230, 210, 150));
+		const bool talks = g.no_negotiation_text.empty();
+		addPair("Negotiate", [this]() { setMode(kCtwPickNegotiate); }, talks, "Peace / alliance",
+		        [this]() { setMode(kCtwPickPeace); }, true);
+		addPair("Buy territory", [this]() { setMode(kCtwPickTerritory); }, true, "Declare war",
+		        [this]() { setMode(kCtwPickWar); }, true);
+		if (g.allow_vassals) addBtn(g.client_state ? "Buy a client state" : "Buy a vassal", [this]() { setMode(kCtwPickVassal); });
+		if (!talks) line(f, g.no_negotiation_text);
+		if (g.strategic_nukes) {
+			y += 4;
+			line(f, "Nuclear arsenal  (DEFCON " + std::to_string(g.defcon_level) + ")", argb(255, 230, 210, 150));
+			addPair(g.win.nuke_key_on ? "Key turned" : "Nuclear key", [this]() {
+				        cancelPicking();
+				        act(op_of(CtwOpKind::NukeKey));
+			        }, ctw_nuke_key_enabled(g), "LAUNCH", [this]() {
+				        cancelPicking();
+				        if (modal("Launch every nuclear missile you have?", {"Launch", "Cancel"}) == 0) act(op_of(CtwOpKind::NukeLaunch));
+			        }, ctw_nuke_launch_enabled(g));
+			addPair("Build a nuke", [this]() { setMode(kCtwPickNuke); }, ctw_buy_nuke_enabled(g), "Espionage",
+			        [this]() {
+				        cancelPicking();
+				        if (act(op_of(CtwOpKind::Espionage)) == 2) {
+					        s_->battle_pending = true;
+					        if (onBattle) onBattle();
+				        }
+			        }, ctw_espionage_enabled(g));
+		}
+	}
 	y = ui_h - 88;
 	btns_.push_back({{px, px + bw, y, y + bh}, "Save Campaign", [this]() { saveCampaign(false); }});
 	y = ui_h - 50;
@@ -829,8 +1028,18 @@ void CtwWin::drawMap(int ui_w, int ui_h) {
 		                     onClose)
 			                 onClose();
 	                 }});
+	// ConquestWin::draw_errors
+	if (errorFrames_ > 0 && !error_.empty()) {
+		errorFrames_--;
+		ui_->next_layer();
+		const int w = std::min(mapRect_.w() - 20, ui_->text_width(fm, error_) + 24);
+		const float ex = float(mapRect_.l + (mapRect_.w() - w) / 2), ey = float(std::max(8, mapRect_.t + 8));
+		ui_->fill(ex, ey, float(w), 26, argb(230, 90, 20, 16));
+		ui_->text_centered(fm, error_, {int(ex), int(ex) + w, int(ey), int(ey) + 26}, kWhite, kBlack);
+	}
+	drawNegotiation(ui_w, ui_h);
 	// The territory under the mouse.
-	const int over = nodeAt(mx_, my_);
+	const int over = g.win.negotiate_with >= 0 ? -1 : nodeAt(mx_, my_);
 	if (over >= 0) {
 		const CtwNode& n = g.nodes[size_t(over)];
 		const int m = g.node_master(over);
@@ -845,12 +1054,162 @@ void CtwWin::drawMap(int ui_w, int ui_h) {
 	}
 }
 
+// ---------------------------------------------------------------- ConquestNegotiateWin (the player's)
+
+void CtwWin::resetOffer(int other) {
+	CtwGame& g = *s_->game;
+	offer_ = CtwDiploOffer();
+	offerWith_ = other;
+	negScroll_[0] = negScroll_[1] = 0;
+	const std::vector<std::string> types = ctw_offer_types(g, other);
+	offer_.offer_type = std::find(types.begin(), types.end(), "exchange") != types.end() || types.empty() ? "exchange" : types[0];
+	g.win.negotiate_reply.clear();
+}
+
+void CtwWin::propose() {
+	CtwGame& g = *s_->game;
+	if (g.win.negotiate_with < 0 || busy_) return;
+	busy_ = true;
+	CtwOp op = ctw_propose_op(offer_);
+	s_->journal.ops.push_back(op);
+	const int r = ctw_apply_op(g, op);
+	busy_ = false;
+	const std::string who = tribeName(offerWith_);
+	if (r == 1) {
+		message("The " + who + " accepted: " + g.win.negotiate_reply);
+		modal("The " + who + " accept your offer.\n\n" + g.win.negotiate_reply, {"OK"});
+		offerWith_ = -1;
+	} else if (r == 0) {
+		message("The " + who + " refused: " + g.win.negotiate_reply);
+	}
+}
+
+void CtwWin::drawNegotiation(int ui_w, int ui_h) {
+	CtwGame& g = *s_->game;
+	const int other = g.win.negotiate_with;
+	if (other < 0) return;
+	if (offerWith_ != other) resetOffer(other);
+	const int P = g.player_tribe;
+	const int W = std::min(820, ui_w - kPanelW - 40), H = std::min(600, ui_h - 60);
+	negRect_ = {(ui_w - kPanelW - W) / 2, (ui_w - kPanelW - W) / 2 + W, (ui_h - H) / 2, (ui_h - H) / 2 + H};
+	const IfaceRect& R = negRect_;
+	ui_->next_layer();
+	ui_->fill(float(R.l), float(R.t), float(R.w()), float(R.h()), argb(245, 28, 26, 24));
+	ui_->frame(float(R.l), float(R.t), float(R.w()), float(R.h()), argb(255, 160, 130, 70));
+	ui_->next_layer();
+	const int f = ui_->font(12, -1), fm = ui_->font(14, -1), fb = ui_->font(18, -1);
+	static const char* const kStance[] = {"at war", "at peace", "allied", "your vassal"};
+	const int st = g.leaders[size_t(P)].stances[size_t(other)];
+	ui_->text(fb, "Negotiate with the " + tribeName(other), float(R.l + 16), float(R.t + 12), argb(255, 240, 215, 140), kBlack);
+	ui_->text(f, std::string("You are ") + (st >= 0 && st < 4 ? kStance[st] : "?") + ".  Their tribute: " +
+	                 std::to_string(g.leaders[size_t(other)].tribute) + ", yours: " + std::to_string(g.leaders[size_t(P)].tribute),
+	          float(R.l + 16), float(R.t + 40), kWhite, kBlack);
+	// The kind of deal.
+	int x = R.l + 16, y = R.t + 62;
+	static const std::pair<const char*, const char*> kTypes[] = {
+	    {"peace", "Peace"}, {"ally", "Alliance"}, {"vassal", "Vassal"}, {"exchange", "Exchange"}};
+	for (const std::string& t : ctw_offer_types(g, other)) {
+		std::string label = t;
+		for (const auto& k : kTypes)
+			if (t == k.first) label = k.second;
+		if (t == "vassal" && g.client_state) label = "Client state";
+		if (t == offer_.offer_type) label = "> " + label + " <";
+		const int w = std::max(110, ui_->text_width(fm, label) + 24);
+		btns_.push_back({{x, x + w, y, y + 26}, label, [this, t]() { offer_.offer_type = t; }});
+		x += w + 8;
+	}
+	y += 36;
+	// What each side gives: tribute, territories, colonies, cards (fill_offer's lists).
+	const int colW = (R.w() - 48) / 2;
+	const int listTop = y, listBottom = R.b - 110;
+	for (int side = 0; side < 2; ++side) {
+		const int tribe = side == 0 ? P : other;
+		const int cx = R.l + 16 + side * (colW + 16);
+		negCols_[side] = {cx, cx + colW, listTop, listBottom};
+		int cy = listTop;
+		ui_->text(fm, side == 0 ? "You give" : "You ask for", float(cx), float(cy), argb(255, 230, 210, 150), kBlack);
+		cy += 22;
+		int& trib = side == 0 ? offer_.tribe_trib : offer_.tribe2_trib;
+		const int have = std::max(0, g.leaders[size_t(tribe)].tribute);
+		ui_->text(f, "Tribute: " + std::to_string(trib), float(cx), float(cy + 5), kWhite, kBlack);
+		int bx = cx + 110;
+		for (int d : {-50, -10, 10, 50}) {
+			const std::string l = (d > 0 ? "+" : "") + std::to_string(d);
+			btns_.push_back({{bx, bx + 46, cy, cy + 22}, l, [&trib, d, have]() { trib = std::clamp(trib + d, 0, have); }});
+			bx += 50;
+		}
+		cy += 30;
+		// the toggles, scrolled
+		struct Row {
+			std::string label;
+			std::vector<std::string>* list;
+			std::string key;
+			bool header;
+		};
+		std::vector<Row> rows;
+		std::vector<std::string>& terr = side == 0 ? offer_.tribe_terr : offer_.tribe2_terr;
+		std::vector<std::string>& cols = side == 0 ? offer_.tribe_col : offer_.tribe2_col;
+		std::vector<std::string>& cards = side == 0 ? offer_.tribe_cards : offer_.tribe2_cards;
+		rows.push_back({"Territories (3 at most)", nullptr, "", true});
+		for (const CtwNode& n : g.nodes)
+			if (n.owner == tribe && !n.is_capital()) rows.push_back({n.name, &terr, n.id, false});
+		bool anyCol = false;
+		for (const CtwColonyState& c : g.colonies)
+			if (c.owner == tribe) {
+				if (!anyCol) rows.push_back({"Colonies (3 at most)", nullptr, "", true});
+				anyCol = true;
+				rows.push_back({c.name, &cols, c.id, false});
+			}
+		const CtwLeader& L = g.leaders[size_t(tribe)];
+		if (!L.bonus_cards.empty()) rows.push_back({"Bonus cards", nullptr, "", true});
+		for (const CtwCard& c : L.bonus_cards) rows.push_back({g.card_name(c, true), &cards, g.card_name(c, false), false});
+		const int rowH = 22, visible = std::max(1, (listBottom - cy) / rowH);
+		negScroll_[side] = std::clamp(negScroll_[side], 0, std::max(0, int(rows.size()) - visible));
+		for (int i = negScroll_[side]; i < int(rows.size()) && cy + rowH <= listBottom; ++i) {
+			const Row& r = rows[size_t(i)];
+			if (r.header) {
+				ui_->text(f, r.label, float(cx), float(cy + 4), argb(255, 200, 190, 160), kBlack);
+			} else {
+				std::vector<std::string>& l = *r.list;
+				const bool on = std::find(l.begin(), l.end(), r.key) != l.end();
+				const bool capped = !on && &l != &cards && l.size() >= 3;
+				const std::string key = r.key;
+				std::vector<std::string>* lp = r.list;
+				btns_.push_back({{cx + 8, cx + colW, cy, cy + rowH - 2}, std::string(on ? "[x] " : "[ ] ") + r.label,
+				                 [lp, key]() {
+					                 auto it = std::find(lp->begin(), lp->end(), key);
+					                 if (it != lp->end()) lp->erase(it);
+					                 else lp->push_back(key);
+				                 },
+				                 !capped});
+			}
+			cy += rowH;
+		}
+		if (int(rows.size()) > visible)
+			ui_->text(f, "(scroll for more)", float(cx + colW - 110), float(listTop + 2), argb(255, 160, 150, 130), kBlack);
+	}
+	// Their answer, then the buttons.
+	int ty = R.b - 100;
+	if (!g.win.negotiate_reply.empty())
+		for (const std::string& l : wrap(*ui_, fm, "\"" + g.win.negotiate_reply + "\"", R.w() - 32)) {
+			ui_->text(fm, l, float(R.l + 16), float(ty), argb(255, 255, 230, 170), kBlack);
+			ty += 18;
+		}
+	const int by = R.b - 40;
+	btns_.push_back({{R.l + 16, R.l + 196, by, by + 28}, "Propose", [this]() { propose(); }});
+	btns_.push_back({{R.r - 196, R.r - 16, by, by + 28}, "Close", [this]() {
+		                 offerWith_ = -1;
+		                 act(op_of(CtwOpKind::CloseNegotiation));
+	                 }});
+}
+
 // ---------------------------------------------------------------- input
 
 bool CtwWin::mouseDown(int x, int y, bool right) {
 	mx_ = x, my_ = y;
 	if (right) {
 		link_ = sel_ = -1;
+		if (mode_ == Mode::Map && s_->game && !busy_) cancelPicking();
 		return true;
 	}
 	for (Btn& b : btns_)
@@ -884,7 +1243,11 @@ void CtwWin::mouseMoved(int x, int y) {
 		if (btns_[i].r.contains(x, y)) hot_ = int(i);
 }
 
-void CtwWin::scroll(int, int, double) {}
+void CtwWin::scroll(int x, int y, double notches) {
+	if (mode_ != Mode::Map || !s_->game || s_->game->win.negotiate_with < 0) return;
+	for (int side = 0; side < 2; ++side)
+		if (negCols_[side].contains(x, y)) negScroll_[side] += notches > 0 ? -2 : 2;
+}
 
 bool CtwWin::key(const KeyEvent& e) {
 	if (!e.down) return false;
@@ -893,6 +1256,7 @@ bool CtwWin::key(const KeyEvent& e) {
 			if (onClose) onClose();
 		} else {
 			link_ = sel_ = -1;
+			if (s_->game && !busy_) cancelPicking();
 		}
 		return true;
 	}

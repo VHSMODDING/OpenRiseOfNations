@@ -33,6 +33,20 @@ void ctw_begin_battle(Game& game, CtwGame& g);
 // - the style's runtime script as the scenario script, its setup script run once, then compute_all_territory.
 void ctw_build_battle(Game& game, CtwGame& g);
 
+// The campaign's armies on the battle map (ctw_armies.cpp), called by ctw_build_battle and Game::do_frame:
+// - ScenarioEditor::add_unit @99c750 (no selection): `num` units near (x, y) in units (0x300 a wcoord) within
+//   `radius` (<= 0: 0xc00), into `grp` (null: a group of its own); the last unit made or -1;
+// - ConquestGame::build_units @797200, its campaign part, for leader `who` at its capital;
+// - ConquestGame::setup_reinforcements @789d70: arrival times, the neighbours' armies and wonder 0x211's, their
+//   places from the campaign map's geometry (find_reinforcement_loc @78a3d0);
+// - ConquestGame::place_reinforcements @798880: each frame, the armies whose time has come.
+struct Group;
+int32_t ctw_editor_add_unit(Game& game, int32_t who, int32_t type, int32_t x, int32_t y, int32_t num, Group* grp,
+                            int32_t radius);
+void ctw_build_units(Game& game, CtwGame& g, int32_t who);
+void ctw_setup_reinforcements(Game& game, CtwGame& g);
+void ctw_place_reinforcements(Game& game, CtwGame& g);
+
 // ScenarioFuncSet's functions on ConquestGame in another script host (ctw_script.cpp): the host's own builtins
 // stay, but for its campaign stubs.
 void ctw_install_battle_natives(ron::bhs::Runtime& rt, CtwGame& g);
@@ -43,7 +57,8 @@ void ctw_install_battle_natives(ron::bhs::Runtime& rt, CtwGame& g);
 // - armageddon (Game::get_armageddon <= Game::armageddon);
 // - leader 0's defeat_type;
 // - the style's bonus script (get_bonus_amt), run in the battle's host.
-// Not read yet: the wonders destroyed and the cities tied to territories.
+// - the wonders destroyed: started in the battle (an AI's wonder site, Leader +0x6d84) and held by no one at its end;
+// - the cities tied to territories (City flags 0x11 and their conquest node), but the barbarians'.
 CtwBattleResult ctw_read_battle(Game& game, const CtwGame& g);
 
 }  // namespace ron::sim

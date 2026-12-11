@@ -28,6 +28,7 @@ namespace {
 
 bool g_attack = false;
 int g_tactical = 0;  // --tactical N: the first N battles of each campaign are built as tactical games
+bool g_fast_reinforce = false;  // --fast-reinforce: the battle's reinforcements arrive from tick 2 (to see them placed)
 
 // The battle as the front end builds it (net::ctw_battle_setup, Game::load), played for 300 frames by the AI.
 void build_tactical(ron::sim::CtwGame& g) {
@@ -44,8 +45,30 @@ void build_tactical(ron::sim::CtwGame& g) {
 	net::apply_game_options(*game, st);
 	game->load(*g.files, sc, rules, g.seed);
 	const sim::ScriptLoadReport rep = sim::script_host_load(*game, *g.files, st.scenario, sc);
+	auto units = [&game](int who) {
+		int n = 0;
+		for (int16_t c : game->leaders[size_t(who)].num_units) n += c;
+		return n;
+	};
+	std::array<int, 2> before{units(0), units(1)};
 	sim::ctw_build_battle(*game, g);
+	std::array<int, 2> built{units(0), units(1)};
+	if (g_fast_reinforce)
+		for (sim::CtwReinforcement& r : g.reinforcements)
+			if (r.time >= 0) r.time = 2;
 	for (int f = 0; f < 300; ++f) game->do_frame();
+	int placed = 0;
+	std::string places;
+	for (const sim::CtwReinforcement& r : g.reinforcements) {
+		placed += r.placed;
+		places += " " + std::to_string(r.who) + "@" + std::to_string(r.loc_x) + "," + std::to_string(r.loc_y) + "->" +
+		          std::to_string(r.dest_x) + "," + std::to_string(r.dest_y);
+	}
+	std::printf("        armies: units %d+%d / %d+%d at the start (campaign armies %d / %d), reinforcements placed %d of "
+	            "%zu, units now %d / %d, arrived %d %d;%s\n",
+	            before[0], built[0] - before[0], before[1], built[1] - before[1], g.battle.start_add_armies[0],
+	            g.battle.start_add_armies[1], placed, g.reinforcements.size(), units(0), units(1),
+	            game->scen.reinforcements_arrived[0], game->scen.reinforcements_arrived[1], places.c_str());
 	const sim::CtwBattleResult res = sim::ctw_read_battle(*game, g);
 	std::printf("        tactical %s: %dx%d %s, seat %d, ages %d-%d victory %d time %d elim %d, frame %d, scripts %s%s%s "
 	            "(%zu errors), victory %d bonus %d%s, reinforcements %zu (first at %ds)\n",
@@ -106,7 +129,93 @@ struct AutoUi : ron::sim::CtwUi {
 		return 0;
 	}
 	bool skip_attack_pref(ron::sim::CtwGame&) override { return !g_attack; }
+	int pick_wonder(ron::sim::CtwGame&, const std::vector<int32_t>& w) override {
+		ron::sim::CtwOp op;
+		op.kind = ron::sim::CtwOpKind::PickWonder;
+		op.a = w.empty() ? -1 : 0;
+		g_journal.ops.push_back(op);
+		return op.a;
+	}
 };
+
+// --actions: the player's map actions at random (local generator), before the turn's attack or skip.
+bool g_actions = false;
+int actions_done[16] = {};
+int random_target(const ron::sim::CtwGame& g) {
+	std::vector<int> t;
+	for (size_t n = 0; n < g.nodes.size(); ++n)
+		if (g.nodes[n].card_target > 0) t.push_back(int(n));
+	return t.empty() ? -1 : t[size_t(rnd(int(t.size())))];
+}
+bool map_actions(ron::sim::CtwGame& g) {
+	using namespace ron::sim;
+	const int P = g.player_tribe;
+	auto still = [&]() { return !g.game_end && ctw_waiting(g) == CtwWait::PlayerTurn; };
+	if (still() && rnd(3) == 0 && ctw_card_cost(g, P) <= g.leaders[size_t(P)].tribute) {
+		act(g, CtwOpKind::BuyCard);
+		actions_done[0]++;
+	}
+	const CtwLeader& L = g.leaders[size_t(P)];
+	for (size_t c = 0; c < L.bonus_cards.size() && still(); ++c) {
+		if (rnd(3) != 0) continue;
+		if (act(g, CtwOpKind::Mode, kCtwPickCard, {int32_t(c)}) > 0) {
+			const int t = random_target(g);
+			if (t >= 0) act(g, CtwOpKind::Click, t), actions_done[1]++;
+			if (g.win.picking_node == kCtwPickCard) act(g, CtwOpKind::Mode, -1);
+		}
+		break;
+	}
+	if (still() && rnd(3) == 0) {
+		act(g, CtwOpKind::Mode, kCtwPickInfra);
+		std::vector<int> own;
+		for (size_t n = 0; n < g.nodes.size(); ++n)
+			if (g.node_master(int(n)) == P) own.push_back(int(n));
+		if (!own.empty()) act(g, CtwOpKind::Click, own[size_t(rnd(int(own.size())))]), actions_done[2]++;
+		if (g.win.picking_node == kCtwPickInfra) act(g, CtwOpKind::Mode, -1);
+	}
+	static const int kModes[] = {kCtwPickTerritory, kCtwPickVassal, kCtwPickPeace, kCtwPickWar, kCtwPickNegotiate};
+	if (still() && rnd(2) == 0) {
+		const int mode = kModes[rnd(5)];
+		if (act(g, CtwOpKind::Mode, mode) > 0) {
+			const int t = random_target(g);
+			if (t >= 0) act(g, CtwOpKind::Click, t), actions_done[mode == kCtwPickNegotiate ? 7 : 3 + (mode - kCtwPickTerritory)]++;
+		}
+		if (g.win.picking_node == mode) act(g, CtwOpKind::Mode, -1);
+	}
+	if (g.win.negotiate_with >= 0) {
+		const int other = g.win.negotiate_with;
+		const std::vector<std::string> types = ctw_offer_types(g, other);
+		CtwDiploOffer o;
+		o.offer_type = types.empty() ? "exchange" : types[size_t(rnd(int(types.size())))];
+		if (rnd(2) == 0) o.tribe_trib = rnd(std::max(1, g.leaders[size_t(P)].tribute / 2));
+		const bool gift = rnd(3) == 0;  // tribute for nothing: the scripts accept it
+		if (gift) o.offer_type = "exchange", o.tribe_trib = std::max(o.tribe_trib, 1);
+		for (size_t n = 0; n < g.nodes.size() && !gift; ++n)
+			if (g.nodes[n].owner == other && !g.nodes[n].is_capital() && o.tribe2_terr.empty() && rnd(4) == 0)
+				o.tribe2_terr.push_back(g.nodes[n].id);
+		const CtwOp op = ctw_propose_op(o);
+		g_journal.ops.push_back(op);
+		const int r = ctw_apply_op(g, op);
+		actions_done[8 + std::clamp(r + 1, 0, 3)]++;
+		if (g.win.negotiate_from >= 0) act(g, CtwOpKind::Offer, rnd(2));
+		if (g.win.negotiate_with >= 0) act(g, CtwOpKind::CloseNegotiation);
+	}
+	// an army moved or sent to attack
+	const std::vector<CtwPiece>& pieces = g.pieces[size_t(P)];
+	if (still() && !pieces.empty() && rnd(2) == 0) {
+		const int p = rnd(int(pieces.size()));
+		const CtwNode& at = g.nodes[size_t(pieces[size_t(p)].node)];
+		if (!at.links.empty()) {
+			const int to = at.links[size_t(rnd(int(at.links.size())))].to;
+			if (act(g, CtwOpKind::Drop, p, {to}) > 0) actions_done[12]++;
+		}
+	}
+	if (still() && ctw_espionage_enabled(g) && rnd(4) == 0 && act(g, CtwOpKind::Espionage) == 2) {
+		actions_done[13]++;
+		return true;
+	}
+	return false;
+}
 
 int battles = 0, battles_won = 0;
 void fight(ron::sim::CtwGame& g, int win_pct) {
@@ -119,9 +228,10 @@ void fight(ron::sim::CtwGame& g, int win_pct) {
 	battles++;
 	battles_won += r.victory;
 	if (std::getenv("CTW_LOG") || std::getenv("CTW_BATTLES"))
-		std::printf("      round %d battle %s %s -> %s (%s) \"%s\": %s\n", g.cur_round, b.player_defends ? "defend" : "attack",
-		            g.nodes[size_t(b.from)].id.c_str(), g.nodes[size_t(b.to)].id.c_str(),
-		            g.nodes[size_t(b.to)].owner >= 0 ? g.tribes[size_t(g.nodes[size_t(b.to)].owner)].key.c_str() : "free",
+		std::printf("      round %d battle %s %s -> %s (%s) \"%s\": %s\n", g.cur_round,
+		            b.link < 0 ? "espionage" : b.player_defends ? "defend" : "attack",
+		            b.from >= 0 ? g.nodes[size_t(b.from)].id.c_str() : "-", b.to >= 0 ? g.nodes[size_t(b.to)].id.c_str() : "-",
+		            b.to >= 0 && g.nodes[size_t(b.to)].owner >= 0 ? g.tribes[size_t(g.nodes[size_t(b.to)].owner)].key.c_str() : "free",
 		            st ? st->title.c_str() : "-", r.victory ? "won" : "lost");
 	if (tactical_built < g_tactical) {
 		tactical_built++;
@@ -176,6 +286,10 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 				act(g, CtwOpKind::Offer, 0);
 				continue;
 			}
+			if (g.win.negotiate_with >= 0) {
+				act(g, CtwOpKind::CloseNegotiation);
+				continue;
+			}
 			if (g.win.invade) {
 				if (g_attack) {
 					act(g, CtwOpKind::Fight);
@@ -207,6 +321,20 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 					            st ? st->title.c_str() : "-", st ? st->map_style : -1, b.map_size, b.victory,
 					            b.custom_time_limit, b.elimination, b.tileset,
 					            st && !st->custom_map.empty() ? (" map " + st->custom_map).c_str() : "", pl.c_str());
+				}
+				if (g_actions) {
+					if (map_actions(g)) {
+						fight(g, 60);
+						continue;
+					}
+					if (ctw_waiting(g) != CtwWait::PlayerTurn) continue;
+				}
+				if (g_actions && g_attack && g.win.cur_link >= 0) {
+					const int r = act(g, CtwOpKind::Attack, g.win.cur_link);
+					if (r == 2) {
+						fight(g, 60);
+						continue;
+					}
 				}
 				if (g_attack && !g.available_links.empty()) {
 					const int r = act(g, CtwOpKind::Attack, rnd(int(g.available_links.size())));
@@ -254,6 +382,14 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 		std::printf(", %d battles (%d won), player %d territories", battles, battles_won,
 		            g.nodes_controlled(g.player_tribe, false));
 	std::printf("\n");
+	if (g_actions) {
+		std::printf("    actions: %d cards bought, %d cards played, %d infra, territory %d vassal %d peace %d war %d negotiate %d, "
+		            "offers cancelled %d refused %d accepted %d countered %d, %d drops, %d espionage\n",
+		            actions_done[0], actions_done[1], actions_done[2], actions_done[3], actions_done[4], actions_done[5],
+		            actions_done[6], actions_done[7], actions_done[8], actions_done[9], actions_done[10],
+		            actions_done[11], actions_done[12], actions_done[13]);
+		for (int& x : actions_done) x = 0;
+	}
 	battles = battles_won = 0;
 	tactical_built = 0;
 	for (int t = 0; t < kCtwTribes; ++t) {
@@ -289,8 +425,12 @@ int main(int argc, char** argv) {
 		if (a == "--setup") {
 			setup = true;
 			if (i + 1 < argc && argv[i + 1][0] != '-') seed = uint32_t(std::strtoul(argv[++i], nullptr, 10));
+		} else if (a == "--fast-reinforce") {
+			g_fast_reinforce = true;
 		} else if (a == "--tactical" && i + 1 < argc) {
 			g_tactical = std::atoi(argv[++i]);
+		} else if (a == "--actions") {
+			g_actions = true;
 		} else if (a == "--attack") {
 			g_attack = true;
 		} else if (a == "--play" && i + 1 < argc) {

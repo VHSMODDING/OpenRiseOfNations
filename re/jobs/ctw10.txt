@@ -1,0 +1,5 @@
+re/decomp/ctw10
+ConquestWin::update_visibility
+ConquestGame::get_nuke_tribes
+ConquestLeaders::adjust_attitudes
+ConquestNode::is_player_node

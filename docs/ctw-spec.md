@@ -402,23 +402,103 @@ Known gaps:
     The front end applies it to the rules it passes to Game::load, before sim::start_game, whose finalize_grafting
     gives the barbarian tribes the grafted units. The original writes the global tribes list and never resets it,
     so a tribe once barbarian stays so for the session. The port starts each battle from clean rules.
-- Not ported yet:
-  - the reinforcements' places and arrival (find_reinforcement_loc, wonder 0x211);
-  - the wonders destroyed and the cities read back for process_results;
+- The campaign's armies on the battle map (`sim/ctw_armies.cpp`):
+  - ScenarioEditor::add_unit @99c750 (`ctw_editor_add_unit`). It takes the leader in ECX and the type in EDX.
+    It makes `num` units near the point, with find_nearby_spot (radius 0xc00 by default, nocheck 1). It stops at
+    the first unit with no spot, then pushes a group, which moves (MOVE_TO) to the last unit.
+    Not ported: land units on a water wcoord (they board a transport barge) and aircraft (they need an airfield
+    or a carrier); both make nothing.
+  - ConquestGame::build_units @797200, its campaign part (`ctw_build_units`). ctw_build_battle runs it for each
+    valid leader, after the cards.
+    - The start point is the original's Setup start position; the port uses the leader's capital (its maps do not
+      keep start positions).
+    - start_add_armies gets one for the attacker, and one for the defender when the target holds an army. Card 5
+      adds more.
+    - In a default style, each army is the ARMIES units (conquestrules.xml UNIT type / num / min_diff; all of them
+      for a human, else down to the difficulty). The units are made one by one, each type `get_graft(current_upgrade)`,
+      then grouped, formed and jumped. On a custom map (style 8) the parties' first army comes with the map.
+    - For a tribe without gunpowder (ConquestLeader +0x340 `no_gunpowder`), a type with ObjectType mask 0x40 steps
+      back to its `from`.
+    - The selected bonus cards add their units. The jump table at 0x797bf0 gives each type's unit:
+
+      | Card | Units |
+      |---|---|
+      | 0x12 | the card's unit, upgraded, times ctw_num_bonus_elephants |
+      | 0x13 | 0x168, then 0xe7 times ctw_parmenio_cav |
+      | 0x14 | 0x169 |
+      | 0x15 | 0x16a |
+      | 0x16 | 0x16c |
+      | 0x17 | 0x16d, then the grafted horse archers (0xbb) times ctw_spitamenes_archers |
+      | 0x18 | 0x16f |
+      | 0x1c | spies (0x3a) times ctw_num_bonus_spies |
+      | 0x21 | 0x32 times the card's amount |
+      | 0x22 | 0x173 |
+      | 0x24 | 0x174, then 0x49 times schwarzenberg_commandos |
+      | 0x25 | 0x177 |
+
+    - The player's hero (hero_type) comes in a default style without no_hero.
+  - The campaign map's geometry. ConquestMap::init_land reads map_tex_width (`tex_width`, an integer) and
+    map_width (a float). It sets map_scale = map_width / tex_width; the ROOT's `map_scale` attribute is not read.
+    init_countries sets starting_coords_ws = (x, y) × map_scale for each COUNTRY. CtwGame keeps `coords_ws`,
+    `map_width` and `map_tex_width`.
+  - get_scenario_map_rect @75c3b0, its world-space form, from its disassembly. The rectangle is a square. The
+    horizontal distance may go round the map: wrap = map_width - max + min, negated when dx > 0. It is used when
+    |dx| > |wrap|.
+    - Styles 0..3 and 8 (0x75c5a9) centre the square between a and b, 1.3 × max(|dx|, |dy|) wide. Going round
+      the map shifts the centre by map_width when a is east of b.
+    - Styles 4, 6 and 7 centre it on b; style 5 centres it on a (one distance wide).
+    - The rectangle stores left, right, top and bottom in that order.
+  - map_to_wcoord @789c90 calls get_scenario_map_rect(from, to). A point left of the square moves one map width;
+    it is then scaled to the battle map (truncated).
+  - find_reinforcement_loc @78a3d0, from its disassembly:
+    - the reference country is `from` when styles 0..3 and 8 set own_side (the army is the attacker's), `to`
+      otherwise for those styles, `to` for 4, 6 and 7, and `from` for 5 (table 0x78a818);
+    - the angle is angle_to_degrees(find_angle((c - ref) × 100)). angle_to_degrees @a28e00 is integer-only; 0,
+      90, 180 and 270 are nudged by one degree;
+    - dest = map_to_wcoord(ref). The army from `from` starts there. Otherwise, with diag = (int)sqrtf(W² + H²),
+      slope = (int)(cos × diag) / (int)(sin × diag) and b = (H - y) - (int)(x × slope), each quadrant cuts the line
+      against the edges. The original uses the width for both sides.
+  - setup_reinforcements @789d70:
+    - The draws are unchanged: ten cumulative arrival times, then one army per neighbour of the target. `who` is
+      0 for the player's side and 1 for the other; each army gets its place.
+    - Default styles then add, for each valid sim leader whose tribe is not a barbarian and is a party holding
+      wonder 0x211, an army from the territory with that wonder: `who` is the sim leader, time -1. There is none
+      from the target. From the attacker's own territory, the army starts on the nearest map edge.
+  - place_reinforcements @798880 (Game::do_frame, after the frame scripts):
+    - An army arrives once tick > time. Wonder 0x211's armies (time -1) arrive when their leader's civic epoch
+      equals ctw_wonder_min_civics; the test is `==`, as in the original.
+    - ReinforcementArmy::place_army @7aa560: if the place is enemy territory, or outside the start regions of
+      leaders 0 and 1 (LeaderData +0x9c8, which build_cities sets; here the capital's region), check_edge @7aa400
+      walks the edges from the army's own, x then y.
+    - The ARMIES units are made there (radius 0x1800) and attack-to (QUEUE_LAST) the destination.
+    - Leaders 0 and 1 get their own units on two maps:
+      - The New World, tribe 4: 0x86 becomes 0x180 in age 3, else 0x181; 0xbf and 0xc1 become 0xbd or 0xbe;
+        0xaa becomes 0xac in age 3, else 0x63.
+      - The New World, tribe 9: 0xbc becomes 0xc9 or 0xca.
+      - Napoleon, tribe 0xc: 0x62 and 0xac become 0x17a.
+      The age is Game::current_age, the highest age of the valid leaders.
+    - ScenarioData::reinforcements_arrived[who] is set. A human gets 0x1331c with the territory's name (event 29's
+      `arg`) at the place.
+  - The map tests use `CtwGame::map_id`, the map ROOT's `name` (load_country_data). The port used to keep the
+    file name, which the scripts' get_ctw_campaign() comparisons ("Napoleon", "The New World") never matched.
+- The wonders destroyed and the cities (`ctw_read_battle`):
+  - Leader +0x6d84 (`ctw_wonders_started`) marks a wonder (0x20e..0x21e) that an AI lays out in a CtW battle
+    (Leader::produce_building). The original also clears that wonder's conquest_wonders bit (+0x6d74, which
+    LeaderData::has_wonder reads) and resets the AI's wonder fields +0x6d80 and +0x6d70.
+  - A wonder that a valid leader started and that no valid leader holds in a city at the end (has_wonder & 1) is
+    destroyed.
+  - The cities with flags 0x11 give their territory's capital name, except the barbarians' (each city owner's
+    tribe, as in the original); rename_cities is then set.
+- Gaps:
+  - transport barges for land armies on water, and aircraft;
+  - conquest_wonders (+0x6d74) is never set, so has_wonder's 2 bit is missing; where the original fills it at
+    battle setup is not found;
+  - the AI's other CtW wonder fields;
   - the front end's flow: see section 5.
-  - The reinforcements' places need the campaign map's geometry. ConquestCountries::starting_coords_ws and
-    get_scenario_map_rect map a country's map texels to the battle map's world coordinates, and ConquestGame::
-    map_to_wcoord reads ConquestWin's map width (+0xde4).
-  - find_reinforcement_loc @78a3d0, read from its disassembly (the decompilation is garbled):
-    - the country index is `link[1]` (from) when map styles 0..3 and 8 set param_5, `link[0]` for styles 4, 6
-      and 7, and `link[1]` for style 5;
-    - the angle comes from find_angle((coord[node] - coord[c]) * 100), in degrees (0, 90, 180 and 270 nudged by
-      one);
-    - the army enters on the map edge where the line from map_to_wcoord's point at that angle leaves the map.
-      The slope is cos/sin of the angle times the map's diagonal, and the four quadrants are cut differently.
-    - place_reinforcements @798880 (Game::do_frame) places an army once tick > time. With time -1, it waits
-      instead for the leader's civic epoch to reach ctw_wonder_min_civics (wonder 0x211's armies).
-    These come with the map geometry.
+- `ron-ctw-check --tactical N --fast-reinforce` brings the reinforcements in at tick 2. It prints the start
+  armies' units and each army's place and destination. On seed 7, all five campaigns place them on generated
+  and scripted maps: Napoleon's montenotte, lodi and mantua; The New World's yucatan; the Cold War's mexico.
+  Every replay matches. In mexico.scx one army enters on water and makes nothing (no barges).
 
 ## 5. The interface (apps/shared/ctw_win.*)
 
@@ -464,11 +544,55 @@ A battle is a normal game:
    (`ctw_battle_finished`) and reopens the campaign's window.
 4. A battle that cannot be built counts as lost.
 
+The player's map (`sim/ctw_player.cpp`, ConquestWin::on_left_click, ConquestPieces, ConquestNegotiateWin):
+- Picking modes (`ctw_player_set_mode`, then `ctw_player_click` on a node whose card_target is set):
+
+  | Mode | Action |
+  |---|---|
+  | 0 | a strategic card (selected_card) |
+  | 2 | build infrastructure |
+  | 3 | buy a territory |
+  | 4 | buy a vassal |
+  | 5 | peace or alliance |
+  | 6 | declare war |
+  | 8 | negotiate (opens the negotiation) |
+  | 9 | build a nuke |
+
+  Modes 1, 7 and 10 (place, disband, nuke target) are the campaign's own picks.
+- Armies move by drag and drop. `ctw_can_drop_army` (ConquestNode::can_drop_army) returns:
+  - 1: a move, done at the round's end by process_moves (at once with free_move);
+  - 2: an attack, which sets attacking_piece and the window's cur_link;
+  - -7: not at war, so war is declared first;
+  - -8: a tribute agreement, broken by paying bribe_paid × ctw_break_bribe_x;
+  - any other negative value: an error string.
+  The start button attacks cur_link, or ends the turn when there is none.
+- Buttons:
+  - buy a card;
+  - espionage (Cold War: tribute ≥ ctw_espionage_cost, not at war with the enemy; a battle with style -1);
+  - the nuclear key (needs war);
+  - the launch (set_war, defcon 5, shall_we_play_a_game, then the nuke targets);
+  - build a nuke.
+- Negotiation (`ctw_player_propose`): the types follow the stance:
+
+  | Stance | Offers |
+  |---|---|
+  | war | peace, exchange, vassal (if allow_vassals) |
+  | peace | alliance (when the other has base_armies and there are no strategic nukes), exchange, vassal |
+  | ally | exchange, vassal |
+  | 3 | vassal |
+
+  - Each side gives tribute, at most 3 territories other than the capital, at most 3 colonies, and cards.
+  - An exchange that asks nothing shows 0x292c.
+  - The campaign's diplo_response_script decides (`diplo_response(ref offer)`). An accepted offer transfers and
+    sets the stances; a counter offer (counter_offer 1) is answered with accept or counter.
+  - Closing runs check_continent_capture and, with place_armies_on_exit, the new armies.
+- Wonder cards (play_strategic_card case 1): the player picks the wonder (`CtwUi::pick_wonder`).
+
 Not ported:
-- the 3D map;
-- the strategic cards played from the map (play_strategic_card) and the card purchases;
-- the diplomacy window opened by the player (ConquestDiploWin);
-- the advisors' and the news' own windows (the news is a list of lines).
+- the 3D map. The 2D map is the port's choice: the original's ConquestWin renders the map's TEXTURE tiles with
+  its camera and pieces, which adds no game rule;
+- the advisors' and the news' own windows (the news is a list of lines);
+- the Talleyrand popup's three buttons.
 
 ## 6. Saves (sim/ctw_journal.*)
 
@@ -476,7 +600,10 @@ The campaign logic draws only from the campaign's Random, so a save is a journal
 - the map file;
 - the setup options (nation, difficulty, seed, random flags, name);
 - the decisions in order: Attack (link and chosen cards), EndTurn, PlaceArmy, RemoveArmy, NukeTarget, FinishNuke,
-  Fight, Bribe, Skip, Offer and Battle (the whole CtwBattleResult);
+  Fight, Bribe, Skip, Offer and Battle (the whole CtwBattleResult). The player's map adds: PickWonder, Mode,
+  Click, Drop, BuyCard, Espionage, NukeKey, NukeLaunch, Propose (the offer: two tributes, then its type and six
+  lists as strings) and CloseNegotiation. An op's strings follow its integers (a count, then the escaped strings);
+  older files without them still read;
 - the answer to every popup and card pick, in the order the campaign asked them.
 
 `ctw_replay` runs ctw_setup_game, then applies each decision once `ctw_waiting` is no longer Ai. Until then it runs

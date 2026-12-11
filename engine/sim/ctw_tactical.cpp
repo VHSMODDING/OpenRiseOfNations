@@ -288,7 +288,10 @@ void ctw_build_battle(Game& game, CtwGame& g) {
 	if (st && st->reveal_buildings)
 		for (int32_t who = 0; who < 8; ++who)
 			if (valid(game, who)) explored_show_buildings(game, who);
-	ctw_setup_reinforcements(g);
+	// Setup::build_game's CtW units (ConquestGame::build_units) for every leader with a start, after the cards.
+	for (int32_t who = 0; who < 8; ++who)
+		if (valid(game, who)) ctw_build_units(game, g, who);
+	ctw_setup_reinforcements(game, g);
 
 	if (!game.scripts) return;
 	ScriptHost& h = *game.scripts;
@@ -318,6 +321,37 @@ CtwBattleResult ctw_read_battle(Game& game, const CtwGame& g) {
 	r.ticks = game.tick;
 	r.armageddon = get_armageddon(game) <= game.armageddon;
 	r.player_defeat_type = p.defeat_type;
+	// process_results: a wonder (0x20e..0x21e) a valid leader started in the battle that no valid leader holds in a
+	// city at its end was destroyed (LeaderData::has_wonder & 1).
+	for (int32_t w = 0x20e; w <= 0x21e; ++w) {
+		bool started = false, held = false;
+		for (int32_t k = 0; k < 8; ++k) {
+			const Leader& l = game.leaders[size_t(k)];
+			if (!(l.flags & leaderflag::kValid)) continue;
+			if ((l.ctw_wonders_started[size_t((w - 0x20e) >> 3)] >> ((w - 0x20e) & 7)) & 1) started = true;
+			if (has_wonder_bits(game, k, w) & 1) held = true;
+		}
+		if (started && !held) r.wonders_destroyed.push_back(w);
+	}
+	// The cities tied to territories (City flags 0x11), by player then city; a barbarian's cities do not rename their
+	// territory (the original tests each city owner's tribe, so rename_cities is set here and the cities filtered).
+	r.rename_cities = true;
+	for (int32_t k = 0; k < 8; ++k) {
+		const Leader& l = game.leaders[size_t(k)];
+		if (!(l.flags & leaderflag::kValid)) continue;
+		const auto& cl = game.cities[size_t(k)];
+		for (int32_t i = 0; i < l.city_mark && size_t(i) < cl.size(); ++i) {
+			const City& c = cl[size_t(i)];
+			if ((c.city_flags & 0x11) != 0x11) continue;
+			if (l.tribe >= 0 && size_t(l.tribe) < game.rules->tribes.size() && game.rules->tribes[size_t(l.tribe)].barbarian)
+				continue;
+			CtwBattleCity bc;
+			bc.player = k;
+			bc.node = c.conquest_node;
+			bc.name = c.name;
+			r.cities.push_back(bc);
+		}
+	}
 	// ConquestStyle::get_bonus_amt @7a9240: the bonus script's `int name(ref string text)`, -1 without one.
 	const CtwBattleStyle* st = ctw_battle_style(g);
 	if (st && !st->bonus_script.empty() && game.scripts) {

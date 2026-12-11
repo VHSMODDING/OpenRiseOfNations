@@ -6994,7 +6994,15 @@ void MapRenderer::gameMessage(const ron::sim::GameEvent& ev, const scriptview::E
 				text = L(uint32_t(ev.value));
 				if (p1 == 1) _pendingLine = L(_game->info.team[size_t(me & 7)] == 0 ? 0x69c8 : 0x69dc), _pendingColor = 0xFFFF0000;
 				break;
-			default: text = L(uint32_t(ev.value)); break;
+			default:
+				text = L(uint32_t(ev.value));
+				if (!ev.arg.empty()) {  // the string's first $NAME0 (CtW reinforcements: the territory)
+					const size_t i = text.find('$');
+					size_t j = i == std::string::npos ? i : i + 1;
+					while (j != std::string::npos && j < text.size() && (std::isupper(uint8_t(text[j])) || text[j] == '_')) ++j;
+					if (j != std::string::npos && j < text.size() && std::isdigit(uint8_t(text[j]))) text.replace(i, j + 1 - i, ev.arg);
+				}
+				break;
 		}
 		const uint32_t c = uint32_t(ev.o);
 		color = c == sim::kMsgFeedback ? 0xFFFF0000

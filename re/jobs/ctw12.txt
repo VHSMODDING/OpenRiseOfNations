@@ -1,0 +1,7 @@
+re/decomp/ctw12
+ConquestGame::build_units
+ReinforcementArmy::check_edge
+WorldData::is_enemy_territory
+ScenarioEditor::add_unit
+ConquestGame::build_army_comp.*
+ConquestGame::.*army_comp.*

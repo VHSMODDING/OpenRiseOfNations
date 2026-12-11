@@ -13,20 +13,25 @@ namespace ron::sim {
 
 // What the campaign waits for, in ConquestWin::exec's order of checks. Ai: one step of the AI phase
 // (ctw_run_ai_phase(g, 1)) is due.
-enum class CtwWait { Ai, GameEnd, Offer, PickNode, NukeEffect, Invade, PlayerTurn };
+// Negotiate: the player's ConquestNegotiateWin is open (propose or close).
+enum class CtwWait { Ai, GameEnd, Offer, Negotiate, PickNode, NukeEffect, Invade, PlayerTurn };
 CtwWait ctw_waiting(const CtwGame& g);
 
-// One decision of the player. Popup / PickCard: the answer of a popup the campaign asked during the previous
-// decision or AI step (a: the button, the card). Attack: a = the available link, v = bonus_cards_selected.
-// PlaceArmy / RemoveArmy / NukeTarget: a = the node. Offer: a = 1 accepted. Battle: the outcome of the battle the
-// previous decision set up.
+// One decision of the player. Popup / PickCard / PickWonder: the answer of a popup the campaign asked during the
+// previous decision or AI step (a: the button, the card, the wonder). Attack: a = the available link,
+// v = bonus_cards_selected. PlaceArmy / RemoveArmy / NukeTarget / Click: a = the node. Offer: a = 1 accepted.
+// Battle: the outcome of the battle the previous decision set up. The map's actions (sim/ctw_player.cpp): Mode
+// (a = the mode, v = {card}), Drop (a = the piece, v = {node}), BuyCard, Espionage (a battle follows), NukeKey,
+// NukeLaunch, Propose (the offer: v = {tribute given, tribute asked}, s = the type and the six lists), CloseNegotiation.
 enum class CtwOpKind : int32_t {
-	Popup = 0, PickCard, Attack, EndTurn, PlaceArmy, RemoveArmy, NukeTarget, FinishNuke, Fight, Bribe, Skip, Offer, Battle
+	Popup = 0, PickCard, Attack, EndTurn, PlaceArmy, RemoveArmy, NukeTarget, FinishNuke, Fight, Bribe, Skip, Offer, Battle,
+	PickWonder, Mode, Click, Drop, BuyCard, Espionage, NukeKey, NukeLaunch, Propose, CloseNegotiation
 };
 struct CtwOp {
 	CtwOpKind kind = CtwOpKind::Popup;
 	int32_t a = 0;
 	std::vector<int32_t> v;
+	std::vector<std::string> s;
 	CtwBattleResult result;
 	// Battle: the campaign as the tactical game left it. Building the battle draws from the campaign Random
 	// (select_tactical_cards, setup_reinforcements) and picks the AI leaders' cards, and its scripts may change the
@@ -40,6 +45,9 @@ struct CtwOp {
 
 // The Battle decision for the battle just played: its outcome and the campaign's state after it.
 CtwOp ctw_battle_op(const CtwGame& g, const CtwBattleResult& r);
+// The Propose decision for an offer the player makes, and back.
+CtwOp ctw_propose_op(const CtwDiploOffer& o);
+CtwDiploOffer ctw_op_offer(const CtwOp& op);
 
 struct CtwJournal {
 	std::string map_file;  // the campaign (load_ctw_campaign)

@@ -229,6 +229,9 @@ CtwRules load_ctw_rules(const GameFiles& files, const std::string& lang_suffix) 
 	const XNode* armies = xml::child(root, u"ARMIES");
 	r.min_arrival_time = xml::get_attrib_num(armies, u"min_arrival_time", -1);
 	r.max_arrival_time = xml::get_attrib_num(armies, u"max_arrival_time", -1);
+	for (const XNode* e : xml::children(armies, u"UNIT"))
+		r.army_comp.push_back({u8(xml::get_attrib(e, u"type")), xml::get_attrib_num(e, u"num", 0),
+		                       xml::get_attrib_num(e, u"min_diff", 0)});
 	if (const XNode* st = xml::child(root, u"CONQUESTSTYLES"))
 		for (const auto& grp : st->children) {
 			if (grp->is_text) continue;
@@ -453,13 +456,9 @@ void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, cons
 	g.crules = &crules;
 	g.map_file = c.file;
 	g.files = &files;
-	{  // map_id (get_ctw_campaign): the map's file name without folder and extension
-		std::string m = c.file;
-		const size_t sl = m.find_last_of("/\\");
-		if (sl != std::string::npos) m = m.substr(sl + 1);
-		const size_t dot = m.rfind('.');
-		g.map_id = dot == std::string::npos ? m : m.substr(0, dot);
-	}
+	// map_id (get_ctw_campaign, load_country_data): the ROOT's name ("Napoleon", "The New World"), which the scripts
+	// and ReinforcementArmy::place_army compare.
+	g.map_id = c.name;
 	g.in_setup = 1;
 
 	// set_setupwin_data: difficulty, map, player, the random options and the seed (Random seeded with it).
@@ -602,6 +601,12 @@ void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, cons
 		n.id = c.countries[i].id;
 		g.nodes.push_back(std::move(n));
 	}
+	// The map geometry (ConquestMap::init_land, ConquestCountries::init_countries): map_scale = map_width / the
+	// texture's width (the ROOT's map_scale attribute is not read), a country's world point = its x, y times it.
+	g.map_tex_width = int32_t(c.tex_width);
+	g.map_width = c.map_width;
+	const float scale = g.map_tex_width != 0 ? c.map_width / float(g.map_tex_width) : 0.0f;
+	for (const CtwCountry& k : c.countries) g.coords_ws.push_back({float(k.x) * scale, float(k.y) * scale});
 	if (g.nodes.empty()) throw std::runtime_error("No Conquest attack nodes found.");
 	g.battle_script_file = c.battle_script_file;
 	g.post_turn_script_file = c.post_turn_script_file;
