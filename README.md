@@ -8,9 +8,32 @@ OpenRiseOfNations is a from-scratch reimplementation of the game engine, in the 
 no art, no sounds, no maps, and none of the original program code. (The one exception is the main-menu logo, a fan
 adaptation of the *Extended Edition* logo.)
 
-> **Status: early but playable.** You can load the tutorials and the stock scenarios, select and command units,
-> gather resources, build a city, train an army and fight a computer opponent who builds, expands and attacks.
-> Plenty is still missing. See [What works](#what-works) and [Help wanted](#help-wanted).
+> **Status: playable.** Tutorials, scenarios, skirmishes against the computer, LAN games between Macs and Windows
+> PCs, saves, and the whole Conquer the World campaign. See [What works](#what-works) and [Help wanted](#help-wanted).
+
+## About this project
+
+This repository, **[VHSMODDING/OpenRiseOfNations](https://github.com/VHSMODDING/OpenRiseOfNations)**, is the
+OpenRiseOfNations I (Yohan) built and finished, starting from the original fork
+[ben-wright-1/OpenRiseOfNations](https://github.com/ben-wright-1/OpenRiseOfNations). The original laid down the
+engine's base in a single first release: rendering, the HUD, the core simulation, the computer opponent and the script
+virtual machine. Everything after it is my work, from the first LAN game to the final version:
+
+- **One front end for every OS**: the same application on macOS (Metal + AppKit) and Windows (SDL2 + OpenGL).
+- **LAN multiplayer** in deterministic lockstep, Mac and Windows together, with the skirmish setup screen, chat,
+  pings, dropped-player handling and saved LAN games.
+- **Saves and resumes** (snapshots, and replays of the commands).
+- **Random maps**: a map generator built on the game's map styles, tilesets and resources.
+- **Diplomacy**: the diplomacy window, treaties, negotiation and tribute.
+- **Gameplay**: aviation and air combat, heroes and spells, transports and barges, garrisons, caravans and trade
+  routes, gaia animals, leader bonuses and wonder effects, terraforming, the tech race victory, handicaps.
+- **Interface**: the real Main Menu, the command card, the library, market and infrastructure panels, tooltips,
+  game messages, the statistics screen, the game-over window.
+- **Conquer the World**, the whole campaign: map, turns, the AI, diplomacy, cards, the nuclear exchange, battle
+  styles, the tactical game of the battles and their outcomes, reinforcements, barbarians, heroes, Talleyrand,
+  the campaign window, help pointers, the battle objectives window, and saves.
+
+The progress log [`docs/PORT-PROGRESS.md`](docs/PORT-PROGRESS.md) records every step.
 
 ---
 
@@ -108,7 +131,10 @@ Without a scenario it opens the Main Menu; `--menu tutorials` (or `skirmish`, `s
 | **Computer opponent** | Economy, building placement, research, ages, new cities, armies that muster and attack, diplomacy |
 | **Scripts** | A compatible compiler and virtual machine for the game's BigHugeScript; the tutorials and scenarios run their triggers and objectives |
 | **Audio** | Scenario voice-overs, effects and music |
-| **Not yet** | Random maps and the skirmish setup screen, the Conquer the World campaign map, online multiplayer (LAN works), saves and replays, garrisons, heroes and spells, transports and aircraft, healing and attrition, many smaller details |
+| **Multiplayer** | LAN games in deterministic lockstep, Mac and Windows together, with the skirmish setup screen, chat, pings and saved LAN games |
+| **Conquer the World** | The whole campaign: the 2D campaign map, turns, AI, diplomacy, cards, battles and their outcomes, saves |
+| **Also done** | Random maps, saves and resumes, diplomacy and treaties, garrisons, heroes and spells, transports and aircraft, the statistics screen |
+| **Not yet** | Online multiplayer over the Internet (LAN works), the 3D Conquer the World map (the 2D map is used), recorded replays of the original game as a test oracle |
 
 The simulation is written to be **bit-identical** with the original (the game uses deterministic lockstep for
 multiplayer), but so far it has only been checked against reference tools derived from the original code, not yet
@@ -142,7 +168,7 @@ You only need Apple's Command Line Tools (no full Xcode, no other dependencies):
 
 ```bash
 xcode-select --install                       # once
-git clone https://github.com/ben-wright-1/OpenRiseOfNations.git
+git clone https://github.com/VHSMODDING/OpenRiseOfNations.git
 cd OpenRiseOfNations
 bash build-mac.sh                            # about a minute
 ./build/ronmap ~/Games/RiseOfNations scenario/Tutorial1/tut1.scx
@@ -194,11 +220,10 @@ This is a big project and contributions of every size are welcome. Some ideas:
   frame by frame.
 - **Side-by-side comparisons.** If you know the original game well, play the same scenario in both and report
   anything that looks, sounds or behaves differently (screenshots help a lot).
-- **Missing systems:** random map generation and the skirmish setup screen, the Conquer the World campaign, garrisons,
-  heroes and spells, transports, aircraft and missiles, healing and attrition, saves and replays, multiplayer
-  networking, menus and options.
+- **Missing systems:** online multiplayer over the Internet, the 3D Conquer the World map.
+- **LAN testing:** games between a Mac and a real Windows PC.
 - **Engine and platform work:** performance, a proper app bundle and settings, controller and accessibility support,
-  notarised builds, Linux/Windows ports of the platform layer (the engine itself is portable C++).
+  notarised builds, a Linux build of the SDL layer (the engine itself is portable C++).
 - **Testing:** more automated checks, especially comparisons against the original game.
 - **Documentation:** clearer explanations of the specs, diagrams, a contributor guide.
 
