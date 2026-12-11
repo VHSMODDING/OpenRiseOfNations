@@ -13,27 +13,11 @@ adaptation of the *Extended Edition* logo.)
 
 ## About this project
 
-This repository, **[VHSMODDING/OpenRiseOfNations](https://github.com/VHSMODDING/OpenRiseOfNations)**, is the
-OpenRiseOfNations I (Yohan) built and finished, starting from the original fork
-[ben-wright-1/OpenRiseOfNations](https://github.com/ben-wright-1/OpenRiseOfNations). The original laid down the
-engine's base in a single first release: rendering, the HUD, the core simulation, the computer opponent and the script
-virtual machine. Everything after it is my work, from the first LAN game to the final version:
-
-- **One front end for every OS**: the same application on macOS (Metal + AppKit) and Windows (SDL2 + OpenGL).
-- **LAN multiplayer** in deterministic lockstep, Mac and Windows together, with the skirmish setup screen, chat,
-  pings, dropped-player handling and saved LAN games.
-- **Saves and resumes** (snapshots, and replays of the commands).
-- **Random maps**: a map generator built on the game's map styles, tilesets and resources.
-- **Diplomacy**: the diplomacy window, treaties, negotiation and tribute.
-- **Gameplay**: aviation and air combat, heroes and spells, transports and barges, garrisons, caravans and trade
-  routes, gaia animals, leader bonuses and wonder effects, terraforming, the tech race victory, handicaps.
-- **Interface**: the real Main Menu, the command card, the library, market and infrastructure panels, tooltips,
-  game messages, the statistics screen, the game-over window.
-- **Conquer the World**, the whole campaign: map, turns, the AI, diplomacy, cards, the nuclear exchange, battle
-  styles, the tactical game of the battles and their outcomes, reinforcements, barbarians, heroes, Talleyrand,
-  the campaign window, help pointers, the battle objectives window, and saves.
-
-The progress log [`docs/PORT-PROGRESS.md`](docs/PORT-PROGRESS.md) records every step.
+This version of OpenRiseOfNations was built from the original fork
+[ben-wright-1/OpenRiseOfNations](https://github.com/ben-wright-1/OpenRiseOfNations), which laid down the engine's
+base. Since then it has added the Windows build, LAN multiplayer, saves, random maps, diplomacy, most of the gameplay
+and interface, and the whole Conquer the World campaign. [`docs/PORT-PROGRESS.md`](docs/PORT-PROGRESS.md) records
+every step.
 
 ---
 
