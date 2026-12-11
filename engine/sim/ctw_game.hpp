@@ -5,7 +5,9 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "assets/files.hpp"
@@ -105,7 +107,62 @@ struct CtwSetupOptions {
 	std::string player_name;  // the profile name, given to the player's leader
 };
 
-struct CtwGame {
+// ConquestNewsItem (0x18) and the headline that ConquestNews::add_* builds with it (kept as its loc string and
+// arguments; the interface formats it).
+enum CtwNewsType : int32_t {
+	kCtwNewsConquest = 0, kCtwNewsOverrun, kCtwNewsFailedInvasion, kCtwNewsWar, kCtwNewsPeace, kCtwNewsAlly,
+	kCtwNewsVassal, kCtwNewsBuyCard, kCtwNewsBuyInfra, kCtwNewsBonusCard, kCtwNewsBuyNuke
+};
+struct CtwNewsItem {
+	int32_t tribe = -1, tribe2 = -1, node = -1, node2 = -1, type = 0, no_arrow = 0;
+	int32_t headline_loc = -1;  // loc_str_array offset of the headline format
+	int32_t variant = 0;        // add_conquest: 0 normal, 1 barbarian loser, 2 eliminated, 3 took the capital
+};
+
+// A popup the strategic layer raises (Popup::init + BasePop::exec): the text is a loc string (offset) with its
+// parse arguments, or a literal. yes_no popups are answered >= 0 (yes) or < 0 (no); the others are messages.
+struct CtwPopup {
+	int32_t loc = -1;
+	std::vector<std::string> args;
+	std::string text;  // literal text (script popups) when loc < 0
+	bool yes_no = false;
+	std::string kind;  // a short tag for logs and tests ("demand_tribute", "end_turn", ...)
+};
+
+class CtwGame;
+// The strategic layer's presentation: every popup goes through it synchronously (the game blocks in BasePop::exec).
+// The defaults answer yes / OK, pick the first card and never skip an invasion of the player.
+struct CtwUi {
+	virtual ~CtwUi() = default;
+	virtual int popup(CtwGame&, const CtwPopup&) { return 0; }
+	virtual int pick_card(CtwGame&, const std::vector<CtwCard>&) { return 0; }  // ConquestPickCardWin::exec
+	virtual bool skip_attack_pref(CtwGame&) { return false; }  // prefs2 "Skip attack?" (a debug preference)
+};
+
+// ConquestWin's state that the game logic reads and writes (the window itself is the interface, stage 4).
+struct CtwWinState {
+	int32_t picking_node = -1;  // 1 the player picks an army's node, 7 removes one, 10 nuke target
+	int32_t cur_country = -1, cur_link = -1;
+	int32_t overrun = 0, resolving_overrun = 0, ai_nuke = 0, nuke_effect = 0;
+	int32_t dragging_attack_node = -1, dragging_move_node = -1;
+	int32_t invade = 0;          // ConquestInvadeWin::exec requested (the AI attacks the player)
+	int32_t negotiate_from = -1;  // ConquestNegotiateWin::exec requested by an AI offer (that tribe)
+	int32_t place_armies_on_exit = 0;
+	int32_t end_screen_shown = 0, begin_turn = 0;
+};
+
+// The strategic script offer (ScriptConquestDiploOffer, the ConquestDiploOffer script struct).
+struct CtwDiploOffer {
+	std::string tribe, tribe2;
+	int32_t accepted = 0, counter_offer = 0, tribe_trib = 0, tribe2_trib = 0, disable_counter_offer = 0;
+	std::vector<std::string> tribe_terr, tribe2_terr, tribe_col, tribe2_col, tribe_cards, tribe2_cards;
+	std::string offer_type, response, id;
+};
+
+struct CtwScripts;  // engine/sim/ctw_script.cpp: the strategic BigHugeScript run time
+
+class CtwGame {
+public:
 	const Rules* rules = nullptr;
 	const CtwRules* crules = nullptr;
 	std::string map_file;
@@ -135,6 +192,41 @@ struct CtwGame {
 	int32_t total_territory = 0;
 	std::vector<std::string> warnings;
 
+	// ---- run time (ConquestGame::clear / clear_runtime_data defaults)
+	std::string map_id;  // get_ctw_campaign
+	// ConquestStyles' play counts: ("type/name" of a battle style, times played); filled by the battles (stage 3).
+	std::vector<std::pair<std::string, int32_t>> times_played;
+	const GameFiles* files = nullptr;
+	CtwUi* ui = nullptr;  // null: CtwUi's defaults
+	std::shared_ptr<CtwScripts> scripts;
+	CtwWinState win;
+	int32_t initialized = 0, in_setup = 0, ret_from_scen = -1, post_turn_proc = 0, next_tribe = 0, step_ai = 0;
+	int32_t processed_results = 0, process_player_armies = 0, resolving_player_attack = 0;
+	int32_t has_fought_barbarian = 0, shown_dangerous_attack = 0, attacking_piece = -1, attacking_tribe = -1;
+	int32_t army_lost = 0, continuing = 0, tribute_amt = 0, need_defensive_bonus = 0, no_new_armies = 0;
+	int32_t hide_supply_depots = 0, nukes_launched_this_turn = 0, moves_disabled = 0, last_battle_victory = -1;
+	int32_t talleyrand_diplo_tribe = -1, talleyrand_diplo_state = -1, fouche_tribe = -1, reject_bribe = 0;
+	int32_t playing_teleport_card = 0, finished_espionage = 0, nuke_launch_turns = -1, disable_nuke_buying = 0;
+	// The nuclear exchange (Cold War): each side's nukes (a node index per nuke) and the nodes they target.
+	std::vector<int32_t> tribe_nukes, tribe2_nukes, tribe_nuke_targets, tribe2_nuke_targets;
+	int32_t disable_espionage = 0, defcon_level = 0, cheat_scen_index = -1, cheat_scen_cat = -1;
+	int32_t style_index1 = -1, style_index2 = -1;
+	// valid_tribes: LinkList<int,short> of the AI tribes still to play this round (ordered by a random metric),
+	// with its current node.
+	std::vector<std::pair<int32_t, int16_t>> valid_tribes;
+	size_t valid_cur = 0;
+	std::vector<int32_t> overrun_armies;
+	std::vector<std::pair<int32_t, int32_t>> available_links;  // (node, link index) of the current tribe's links
+	std::vector<CtwNewsItem> news;
+	std::vector<std::pair<std::string, int32_t>> stored_ints, diplo_deals;  // NamedSimpleArray (case-insensitive)
+	std::vector<std::pair<std::string, std::string>> stored_strs;
+	std::string end_game_text, end_game_title, no_negotiation_text, sub_goal1, sub_goal2;
+	std::vector<std::string> log;  // popups and script messages, for tests and debugging
+
+	CtwNodeLink& alink(int i) { return nodes[size_t(available_links[size_t(i)].first)].links[size_t(available_links[size_t(i)].second)]; }
+	const CtwNodeLink& alink(int i) const { return nodes[size_t(available_links[size_t(i)].first)].links[size_t(available_links[size_t(i)].second)]; }
+	int32_t stance(int a, int b) const;  // leaders[a].stances[b]; b == -1 reads base_rate[5] as the game does
+
 	// The effective owner of a node: its owner, or the owner's master when the owner is a vassal (-1 unowned).
 	int32_t node_master(int n) const;
 	int32_t nodes_controlled(int tribe, bool count_vassals) const;  // ConquestLeader::get_nodes_controlled
@@ -154,5 +246,38 @@ void ctw_add_army(CtwGame& g, int node, bool can_move);
 
 // ConquestGame::assign_bonuses @78b140 (clear_round_data, territory values and resource rates, card counts).
 void ctw_assign_bonuses(CtwGame& g);
+
+// ---- the turn (docs/ctw-spec.md section 3)
+// ConquestWin::post_turn_processing @775830 without the drawing: one step of the AI phase. The player's turn ends
+// with ctw_end_turn (skip) or a battle (stage 3); each call then plays one AI tribe until the round ends.
+void ctw_post_turn_processing(CtwGame& g);
+// Runs post_turn_processing until the player's next turn, the end of the game, or a decision of the player
+// (an invasion to fight, armies to place). Returns the number of steps.
+int ctw_run_ai_phase(CtwGame& g, int max_steps = 1000);
+// ConquestGame::end_turn @792700: the player skips the attack for tribute (asks first). True when skipped.
+bool ctw_end_turn(CtwGame& g);
+// ConquestGame::find_available_links @794d80 (the "links" script first). Returns their count.
+int ctw_find_available_links(CtwGame& g, int tribe);
+// Places the player's army at `node` while picking_node is 1 (ConquestWin's click), then asks for the next.
+bool ctw_player_place_army(CtwGame& g, int node);
+// The player's army at `node` disbanded while picking_node is 7.
+bool ctw_player_remove_army(CtwGame& g, int node);
+// The player declines to fight the invasion (resolve_ai_strategy's "Skip attack?" path): continues the AI phase.
+void ctw_player_skip_invasion(CtwGame& g);
+
+// The nuclear exchange (Cold War). While picking_node is 10 the player targets one enemy node per nuke
+// (ConquestWin::on_left_click; true when taken); ConquestGame::can_target_nuke: 0 ok, 1 the capital must be last,
+// 2 not an enemy node, 3 already targeted, -1 no node. When nuke_effect is set the interface shows the strikes,
+// then calls ctw_finish_nuke_effect (draw_nuke_effect's end: the_only_move_is_not_to_play).
+int ctw_can_target_nuke(const CtwGame& g, int node);
+bool ctw_player_nuke_target(CtwGame& g, int node);
+void ctw_finish_nuke_effect(CtwGame& g);
+
+// Leader queries the interface needs (ConquestLeader).
+int32_t ctw_attitude(const CtwGame& g, int who, int other);  // get_attitude @7a2e80
+int32_t ctw_war_cost(const CtwGame& g, int who, int other);  // get_war_cost @79c150
+int32_t ctw_card_cost(const CtwGame& g, int who);            // get_bonus_card_cost @7a1ab0
+std::string ctw_tribe_key(const CtwGame& g, int tribe);       // the global tribe's eng_name (scripts' names)
+int32_t ctw_find_tribe(const CtwGame& g, const std::string& key);  // Tribes::find on the global tribes
 
 }  // namespace ron::sim

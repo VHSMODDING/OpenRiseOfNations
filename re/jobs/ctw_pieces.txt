@@ -1,0 +1,4 @@
+re/decomp/ctw3
+ConquestPieces::.*
+ConquestPiece::.*
+ScenarioFuncSet::give_bonus_card

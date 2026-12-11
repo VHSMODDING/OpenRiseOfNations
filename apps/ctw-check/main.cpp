@@ -1,16 +1,113 @@
 // ron-ctw-check <game dir> [campaign.xml] [--setup [seed]]: loads every Conquer the World campaign map (or one) and
 // checks it: links to unknown countries, one-way links, tribe files, owners and colonies naming no tribe. Prints a
 // summary per map. --setup also sets each campaign up (ctw_setup_game) and prints the starting leaders.
+// --play N (implies --setup) then plays N rounds: the player always skips the attack (end_turn), places its new
+// armies on its first free territories and never fights an invasion; the AI plays its turns.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <exception>
+#include <memory>
 #include <set>
 
 #include "assets/files.hpp"
 #include "sim/ctw_campaign.hpp"
 #include "sim/ctw_game.hpp"
 #include "sim/rules.hpp"
+
+namespace {
+
+// The player's side of --play: always skip.
+struct AutoUi : ron::sim::CtwUi {
+	int popups = 0;
+	int popup(ron::sim::CtwGame&, const ron::sim::CtwPopup&) override { return popups++, 0; }
+	bool skip_attack_pref(ron::sim::CtwGame&) override { return true; }
+};
+
+int autoplay(ron::sim::CtwGame& g, int rounds) {
+	using namespace ron::sim;
+	auto ui = std::make_unique<AutoUi>();
+	g.ui = ui.get();
+	const int32_t start = g.cur_round;
+	int steps = 0, guard = 0, nukes = 0;
+	try {
+		while (!g.game_end && g.cur_round - start < rounds && guard++ < 20000) {
+			if (g.win.picking_node == 1 || g.win.picking_node == 7) {
+				bool done = false;
+				for (size_t n = 0; n < g.nodes.size() && !done; ++n)
+					done = g.win.picking_node == 1 ? ctw_player_place_army(g, int(n)) : ctw_player_remove_army(g, int(n));
+				if (!done) g.win.picking_node = -1;
+				continue;
+			}
+			if (g.win.picking_node == 10) {
+				bool any = false;
+				for (size_t n = 0; n < g.nodes.size() && g.win.picking_node == 10; ++n) any |= ctw_player_nuke_target(g, int(n));
+				if (!any && g.win.picking_node == 10) g.win.picking_node = -1, g.win.nuke_effect = 1;
+				nukes++;
+				continue;
+			}
+			if (g.win.nuke_effect) {
+				ctw_finish_nuke_effect(g);
+				continue;
+			}
+			if (g.win.invade) {
+				g.win.invade = 0;
+				ctw_player_skip_invasion(g);
+				continue;
+			}
+			if (g.ret_from_scen < 0) {
+				if (std::getenv("CTW_LOG")) {
+					std::string types;
+					for (const auto& n : g.news)
+						types += std::to_string(n.type) + ":" + std::to_string(n.tribe) + ">" + std::to_string(n.tribe2) + " ";
+					std::printf("      round %d: player armies %d tribute %d, news %s\n", g.cur_round, g.num_armies(g.player_tribe),
+					            g.leaders[size_t(g.player_tribe)].tribute, types.c_str());
+				}
+				if (!ctw_end_turn(g)) break;
+				continue;
+			}
+			const int before = g.num_armies(g.player_tribe);
+			const int s = ctw_run_ai_phase(g, std::getenv("CTW_LOG") ? 1 : 1000);
+			if (std::getenv("CTW_LOG") && g.num_armies(g.player_tribe) != before)
+				std::printf("      player armies %d -> %d (round %d, next_tribe %d step_ai %d picking %d)\n", before,
+				            g.num_armies(g.player_tribe), g.cur_round, g.next_tribe, g.step_ai, g.win.picking_node);
+			steps += s;
+			if (s >= 1000) {
+				std::printf("    play: AI phase does not end (round %d, valid_tribes %zu, picking %d nuke_effect %d ai_nuke %d "
+				            "invade %d step_ai %d next_tribe %d)\n",
+				            g.cur_round, g.valid_tribes.size(), g.win.picking_node, g.win.nuke_effect, g.win.ai_nuke,
+				            g.win.invade, g.step_ai, g.next_tribe);
+				return 1;
+			}
+			if (s == 0 && g.ret_from_scen >= 0 && !g.win.invade && g.win.picking_node != 1 && g.win.picking_node != 7) {
+				std::printf("    play: stuck (ret_from_scen %d step_ai %d next_tribe %d)\n", g.ret_from_scen, g.step_ai,
+				            g.next_tribe);
+				return 1;
+			}
+		}
+	} catch (const std::exception& e) {
+		std::printf("    play FAILED at round %d: %s\n", g.cur_round, e.what());
+		return 1;
+	}
+	std::printf("    play: %d rounds (round %d age %d), %d AI steps, %d popups, %d nuclear exchanges, game_end %d, log %zu\n",
+	            g.cur_round - start, g.cur_round, g.cur_age, steps, ui->popups, nukes, g.game_end, g.log.size());
+	for (int t = 0; t < kCtwTribes; ++t) {
+		const auto& l = g.leaders[size_t(t)];
+		if (!l.valid) continue;
+		int war = 0, ally = 0;
+		for (int k = 0; k < kCtwTribes; ++k)
+			if (k != t && g.leaders[size_t(k)].valid) war += l.stances[size_t(k)] == 0, ally += l.stances[size_t(k)] == 2;
+		std::printf("      %2d %-12s %s nodes %2d armies %2d tribute %4d cards %zu war %d ally %d%s\n", t,
+		            g.tribes[size_t(t)].key.c_str(), l.active ? "  " : "XX", g.nodes_controlled(t, true), g.num_armies(t),
+		            l.tribute, l.bonus_cards.size(), war, ally, l.vassal_of >= 0 ? " (vassal)" : "");
+	}
+	if (std::getenv("CTW_LOG"))
+		for (const auto& m : g.log) std::printf("      | %s\n", m.c_str());
+	for (const auto& w : g.warnings) std::printf("    ! %s\n", w.c_str());
+	return 0;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
 	if (argc < 2) {
@@ -21,11 +118,15 @@ int main(int argc, char** argv) {
 	std::vector<std::string> maps;
 	bool setup = false;
 	uint32_t seed = 1;
+	int play = 0;
 	for (int i = 2; i < argc; ++i) {
 		const std::string a = argv[i];
 		if (a == "--setup") {
 			setup = true;
 			if (i + 1 < argc && argv[i + 1][0] != '-') seed = uint32_t(std::strtoul(argv[++i], nullptr, 10));
+		} else if (a == "--play" && i + 1 < argc) {
+			setup = true;
+			play = std::atoi(argv[++i]);
 		} else {
 			maps.push_back(a);
 		}
@@ -121,6 +222,7 @@ int main(int argc, char** argv) {
 		for (const auto& n : g.nodes) cards_on_map += n.bonus_card.type >= 0;
 		std::printf("    %d node cards; warnings %zu\n", cards_on_map, g.warnings.size());
 		for (const auto& w : g.warnings) std::printf("    ! %s\n", w.c_str());
+		if (play > 0) problems += autoplay(g, play);
 	}
 	return problems ? 1 : 0;
 }
