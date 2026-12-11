@@ -1,0 +1,5 @@
+re/decomp/ctw4
+ConquestWin::victory_cheat$
+ConquestWin::loss_cheat$
+ConquestIFace::on_button_clicked$
+ConquestGame::get_city_name$

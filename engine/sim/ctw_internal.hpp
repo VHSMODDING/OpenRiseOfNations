@@ -172,4 +172,8 @@ int run_battle_override(CtwGame& g, const std::string& from, const std::string& 
                         const std::string& enemy, int32_t turn, int32_t age, int32_t terr_str, int32_t reinf,
                         int32_t enemy_reinf, int32_t allies, int32_t enemy_allies, std::string* result);
 
+// ---- battles (ctw_battle.cpp)
+void find_num_player_cards(CtwGame& g);                          // @7921e0
+void process_results(CtwGame& g, const CtwBattleResult& r);      // @798940
+
 }  // namespace ron::sim::ctw

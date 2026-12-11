@@ -428,7 +428,12 @@ void ctw_assign_bonuses(CtwGame& g) {
 		for (int k = 0; k < 2; ++k)
 			if (t.bonus_type[size_t(k)] >= 0 && t.bonus_type[size_t(k)] < 6) l.base_rate[size_t(t.bonus_type[size_t(k)])] += t.bonus_num[size_t(k)];
 	}
-	// find_num_player_cards @7921e0
+	ctw::find_num_player_cards(g);
+}
+
+namespace ctw {
+// find_num_player_cards @7921e0
+void find_num_player_cards(CtwGame& g) {
 	g.num_strategic_cards = g.num_tactical_cards = 0;
 	if (g.player_tribe >= 0) {
 		for (const CtwCard& c : g.leaders[size_t(g.player_tribe)].bonus_cards) {
@@ -438,6 +443,7 @@ void ctw_assign_bonuses(CtwGame& g) {
 		g.leaders[size_t(g.player_tribe)].bonus_cards_selected.assign(size_t(g.num_tactical_cards + g.num_strategic_cards), 0);
 	}
 }
+}  // namespace ctw
 
 // ---------------------------------------------------------------- setup
 void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, const CtwRules& crules,

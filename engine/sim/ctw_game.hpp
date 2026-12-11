@@ -172,6 +172,24 @@ struct CtwBattle {
 	std::string runtime_script, setup_script, objective, victory_message, defeat_message, custom_map;
 };
 
+// What process_results reads from the tactical game (filled by the front end, stage 3c, or by a test).
+struct CtwBattleCity {  // a city of the battle tied to a territory (City flags 0x11; its conquest node)
+	int32_t player = -1, node = -1;
+	std::string name;
+};
+struct CtwBattleResult {
+	int32_t mode = 0;          // 0 a played game, 1 the victory cheat, 2 the loss cheat
+	bool victory = false;      // info.player[0].flags & 0x100
+	int32_t ticks = 0;         // Game::tick (player_time)
+	bool armageddon = false;   // Game::armageddon reached the limit (armageddon + per team + per nation, x resources)
+	int32_t player_defeat_type = 0;  // Leader 0's defeat_type (10: game_end 9)
+	int32_t bonus_amt = -1;    // ConquestStyle::get_bonus_amt: the style's bonus script run in the battle (-1 none)
+	std::string bonus_text;
+	std::vector<int32_t> wonders_destroyed;  // wonder types 0x20e..0x21e someone had and no living player has
+	bool rename_cities = false;  // the global tribe of the attacker's master is not a barbarian
+	std::vector<CtwBattleCity> cities;  // by player, then city
+};
+
 class CtwGame;
 // The strategic layer's presentation: every popup goes through it synchronously (the game blocks in BasePop::exec).
 // The defaults answer yes / OK, pick the first card and never skip an invasion of the player.
@@ -242,6 +260,7 @@ public:
 	std::shared_ptr<CtwScripts> scripts;
 	CtwWinState win;
 	int32_t initialized = 0, in_setup = 0, ret_from_scen = -1, post_turn_proc = 0, next_tribe = 0, step_ai = 0;
+	int32_t player_scenarios = 0, player_time = 0, cheater = 0;
 	int32_t processed_results = 0, process_player_armies = 0, resolving_player_attack = 0;
 	int32_t has_fought_barbarian = 0, shown_dangerous_attack = 0, attacking_piece = -1, attacking_tribe = -1;
 	int32_t army_lost = 0, continuing = 0, tribute_amt = 0, need_defensive_bonus = 0, no_new_armies = 0;
@@ -330,6 +349,19 @@ bool ctw_pick_style(CtwGame& g, int category, bool water, int from, int to, int3
 // index; the player defends when the target is the player's). Draws from the campaign Random as the game does.
 const CtwBattle& ctw_setup_battle(CtwGame& g, int link);
 const CtwBattleStyle* ctw_battle_style(const CtwGame& g);  // the style of g.battle (null if none)
+
+// The player attacks available link `link` (ConquestIFace's attack button): check_overrun, demand_tribute, then the
+// battle. Returns 0 when the defender paid tribute (no battle), 1 for an overrun (resolved on the map), 2 when
+// g.battle is set up: the front end plays it, then calls ctw_battle_finished. (The card window is the interface's:
+// the player's selection is leaders[player].bonus_cards_selected, cleared here.)
+int ctw_player_attack(CtwGame& g, int link);
+// An AI invasion of the player (win.invade): ConquestInvadeWin's fight button sets up g.battle for g.link; the bribe
+// button (demand_tribute with a bribe) returns true when the invader accepted it, and the AI phase goes on.
+const CtwBattle& ctw_player_fight_invasion(CtwGame& g);
+bool ctw_player_bribe_invasion(CtwGame& g);
+// ConquestGame::process_results @798940 and ConquestWin::exec's return from the battle (ConquestWin::clear, then
+// ret_from_scen 0): the campaign takes the battle's outcome; ctw_run_ai_phase then goes on with the round.
+void ctw_battle_finished(CtwGame& g, const CtwBattleResult& r);
 
 // Leader queries the interface needs (ConquestLeader).
 int32_t ctw_attitude(const CtwGame& g, int who, int other);  // get_attitude @7a2e80
