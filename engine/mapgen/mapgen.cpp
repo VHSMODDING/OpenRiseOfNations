@@ -315,6 +315,7 @@ Scenario generate(const GameFiles& files, const Params& in) {
 	sc.goods.clear();
 	sc.items.clear();
 	sc.world_seed = p.seed;
+	sc.scenario_flags &= ~1u;  // no LOAD_SCRIPT: a generated map has no scenario script of its own
 	sc.has_settings = true;
 	sc.start_tech = 0, sc.end_tech = 7, sc.victory = 0, sc.elimination = 1, sc.team_style = 0;
 	sc.map_style = 0;

@@ -16,7 +16,9 @@
 #include "mapgen/mapgen.hpp"
 #include "net/ctw_setup.hpp"
 #include "net/setup.hpp"
+#include "sim/ctw_tactical.hpp"
 #include "sim/game.hpp"
+#include "sim/script_host.hpp"
 #include "sim/ctw_campaign.hpp"
 #include "sim/ctw_game.hpp"
 #include "sim/rules.hpp"
@@ -36,14 +38,22 @@ void build_tactical(ron::sim::CtwGame& g) {
 	sim::Rules rules = *g.rules;
 	sim::start_game(rules, sim::GameSetup());
 	auto game = std::make_unique<sim::Game>();
-	game->ctw = true;
+	sim::ctw_begin_battle(*game, g);
 	net::apply_game_options(*game, st);
 	game->load(*g.files, sc, rules, g.seed);
+	const sim::ScriptLoadReport rep = sim::script_host_load(*game, *g.files, st.scenario, sc);
+	sim::ctw_build_battle(*game, g);
 	for (int f = 0; f < 300; ++f) game->do_frame();
-	std::printf("        tactical %s: %dx%d %s, seat %d, ages %d-%d victory %d time %d elim %d, frame %d\n", st.scenario.c_str(),
-	            game->world.xs, game->world.ys, sc.terrain.tileset.c_str(), seats.empty() ? -1 : seats[0],
-	            game->info.starting_technology, game->info.ending_technology, game->info.victory, game->info.time_limit,
-	            game->info.elimination, game->frame);
+	const sim::CtwBattleResult res = sim::ctw_read_battle(*game, g);
+	std::printf("        tactical %s: %dx%d %s, seat %d, ages %d-%d victory %d time %d elim %d, frame %d, scripts %s%s%s "
+	            "(%zu errors), victory %d bonus %d%s\n",
+	            st.scenario.c_str(), game->world.xs, game->world.ys, sc.terrain.tileset.c_str(),
+	            seats.empty() ? -1 : seats[0], game->info.starting_technology, game->info.ending_technology,
+	            game->info.victory, game->info.time_limit, game->info.elimination, game->frame,
+	            game->scripts ? ron::bhs::to_utf8(game->scripts->scenario_script).c_str() : "-",
+	            rep.general_powers_script.empty() ? "" : " +general_powers", "", rep.errors.size(), res.victory,
+	            res.bonus_amt, res.bonus_text.empty() ? "" : (" \"" + res.bonus_text.substr(0, 40) + "\"").c_str());
+	for (const std::string& e : rep.errors) std::printf("          script error: %s\n", e.c_str());
 	for (int32_t who = 0; who < sim::kNumLeaders; who++) {
 		const sim::Leader& l = game->leaders[size_t(who)];
 		if (!(l.flags & sim::leaderflag::kValid) || who == sim::kGaiaWho) continue;

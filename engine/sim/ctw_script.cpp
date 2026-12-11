@@ -318,11 +318,26 @@ void offer_set_stances(CtwGame& g, const CtwDiploOffer& o) {
 // ---------------------------------------------------------------- the builtins
 namespace {
 
-void install_natives(CtwScripts& sc) {
-	bhs::Runtime& rt = sc.rt;
-	CtwScripts* p = &sc;
-	auto def = [&rt](const char* name, bhs::Native fn, int overload = 0) { rt.set_native(name, std::move(fn), overload); };
-	auto G = [p]() -> CtwGame& { return *p->g; };
+// A builtin with an implementation already (the battle host's own).
+bool has_native(const bhs::Runtime& rt, const std::string& name, int overload) {
+	int k = 0;
+	for (const bhs::BuiltinFunc& f : rt.registry.funcs())
+		if (f.name8 == name && k++ == overload) return size_t(f.index) < rt.natives.size() && bool(rt.natives[size_t(f.index)]);
+	return false;
+}
+
+// ScenarioFuncSet's functions on ConquestGame. In a battle (`battle`), the host's own builtins stay, but for its
+// campaign stubs (stored values, turn, age, campaign, tribute, times played), which now read the campaign.
+void install_natives_into(bhs::Runtime& rt, std::function<CtwGame&()> G, bool battle) {
+	static const char* const kStubs[] = {"get_turn", "get_age", "get_ctw_campaign", "get_num_tribute",
+	                                     "get_num_times_played", "get_ctw_int", "set_ctw_int", "get_ctw_str",
+	                                     "set_ctw_str", "clear_ctw_val"};
+	auto def = [&rt, battle](const char* name, bhs::Native fn, int overload = 0) {
+		if (battle && has_native(rt, name, overload) &&
+		    std::none_of(std::begin(kStubs), std::end(kStubs), [&](const char* k) { return std::string(k) == name; }))
+			return;
+		rt.set_native(name, std::move(fn), overload);
+	};
 	auto str = [](NativeCall& c, size_t k) { return c.arg_str(k); };
 
 	// ---- stored values and deals
@@ -1087,6 +1102,17 @@ void install_natives(CtwScripts& sc) {
 	(void)str;
 }
 
+void install_natives(CtwScripts& sc) {
+	CtwScripts* p = &sc;
+	install_natives_into(sc.rt, [p]() -> CtwGame& { return *p->g; }, false);
+}
+
 }  // namespace
 }  // namespace ctw
+
+void ctw_install_battle_natives(bhs::Runtime& rt, CtwGame& g) {
+	CtwGame* p = &g;
+	ctw::install_natives_into(rt, [p]() -> CtwGame& { return *p; }, true);
+}
+
 }  // namespace ron::sim

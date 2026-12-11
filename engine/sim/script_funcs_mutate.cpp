@@ -809,17 +809,7 @@ void install_mutation_funcs(ScriptHost& h) {
 	def("set_explored_show_buildings", [&g](NativeCall& c) {  // @a03300
 		const int32_t w = c.arg_int(0) - 1;
 		if (!live_leader(g, w)) return make_int(-1);
-		g.leaders[size_t(w)].flags |= leaderflag::kExploreMap;
-		for (int32_t k = 0; k < 8; k++) {
-			if (!(g.leaders[size_t(k)].flags & leaderflag::kValid)) continue;
-			for (int32_t o = kBuildBase; o < g.objects[size_t(k)].build_mark; o++) {
-				Build* b = build_at(g, k, o);
-				if (!b || !(b->flags & objflag::kValid)) continue;
-				b->ever_seen = uint8_t(b->ever_seen | (1u << w));
-				b->ever_seen_completed = uint8_t(b->ever_seen_completed | (1u << w));
-			}
-		}
-		update_all_seen(g);
+		explored_show_buildings(g, w);
 		return make_int(1);
 	});
 	def("add_reveal_point", [&g](NativeCall& c) {  // @9e4750
@@ -1352,4 +1342,20 @@ void install_mutation_funcs(ScriptHost& h) {
 }
 
 }  // namespace sf
+
+void lose_tech(Game& g, int32_t who, int32_t t) { sf::leader_lose_tech(g, who, t); }
+
+void explored_show_buildings(Game& g, int32_t w) {
+	g.leaders[size_t(w)].flags |= leaderflag::kExploreMap;
+	for (int32_t k = 0; k < 8; k++) {
+		if (!(g.leaders[size_t(k)].flags & leaderflag::kValid)) continue;
+		for (int32_t o = kBuildBase; o < g.objects[size_t(k)].build_mark; o++) {
+			Build* b = sf::build_at(g, k, o);
+			if (!b || !(b->flags & objflag::kValid)) continue;
+			b->ever_seen = uint8_t(b->ever_seen | (1u << w));
+			b->ever_seen_completed = uint8_t(b->ever_seen_completed | (1u << w));
+		}
+	}
+	update_all_seen(g);
+}
 }  // namespace ron::sim

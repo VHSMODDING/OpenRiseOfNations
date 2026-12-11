@@ -118,6 +118,10 @@ void reset_obs_flags(Game& g, int32_t who);  // Leader::reset_obs_flags @6e32a0
 // Leader::gain_tech(t, x, y, notify, upgrade_existing) @6dcb60 (the 44 ordered steps of 7.1.1, as far as the
 // simulation has the systems they touch; see techs.cpp).
 void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notify, bool upgrade_existing);
+// Leader::lose_tech @6d2850 (with the techs that need it; script_funcs_mutate.cpp).
+void lose_tech(Game& g, int32_t who, int32_t t);
+// ScenarioFuncSet::set_explored_show_buildings @a03300: `w` has explored the map and seen every building.
+void explored_show_buildings(Game& g, int32_t w);
 void check_transport(Game& g, int32_t who);  // Leader::check_transport @6bc5f0
 // Leaders::process_all's stat recalculation (7.7): CALC_WALL_STATS then CALC_UNIT_STATS.
 void calc_wall_stats(Game& g, int32_t who);  // Leader::calc_wall_stats @6cf7c0

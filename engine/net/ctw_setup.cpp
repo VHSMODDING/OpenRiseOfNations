@@ -87,6 +87,10 @@ void ctw_apply_battle_header(ron::Scenario& sc, const sim::CtwGame& g) {
 	if (b.score_goal >= 0) sc.score_goal = b.score_goal;
 	if (b.time_limit >= 0) sc.time_limit = b.time_limit;
 	if (b.econwin >= 0) sc.econwin = b.econwin;
+	// setup_scenario_rules: the style's runtime script takes GameInfo.scenario_script, so a custom map's own script
+	// is not loaded.
+	const sim::CtwBattleStyle* st = sim::ctw_battle_style(g);
+	if (st && !st->runtime_script.empty()) sc.scenario_flags &= ~1u;
 }
 
 }  // namespace ron::net

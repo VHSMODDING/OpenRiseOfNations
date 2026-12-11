@@ -317,3 +317,50 @@ Still to do (3c continued), the layer the game adds after the map:
 - the battle ScriptHost's ctw_* natives on the campaign;
 - reading CtwBattleResult back from the game.
 
+### 4.6 The campaign's layer on the battle (sim/ctw_tactical.*)
+
+Order for a front end:
+1. `ctw_begin_battle`: Game::ctw and Game::ctw_campaign; script_host_load then adds general_powers.bhs.
+2. Game::load.
+3. script_host_load.
+4. `ctw_build_battle`:
+   - the custom time limit (time_limit 8);
+   - card 0x1b: leaders not allied both ways with its holder lose the WMD techs 0x26f..0x274 and get flags2 0x800;
+   - reveal_buildings: set_explored_show_buildings for every valid leader;
+   - the battle host gets the campaign's ScenarioFuncSet natives (`ctw_install_battle_natives`):
+     - the host's own builtins stay;
+     - its campaign stubs (stored values, turn, age, campaign, tribute, times played) now read CtwGame;
+   - the style's runtime script becomes the scenario script (setup_scenario_rules: GameInfo.scenario_script, so
+     a custom map's own script is not loaded: `ctw_apply_battle_header` clears LOAD_SCRIPT);
+   - the setup script is compiled and run once, then compute_all_territory (Setup::build_game).
+5. The frames.
+6. `ctw_read_battle`:
+   - victory: leader 0's victory flags, standing in for GameInfo.player[0].flags & 0x100;
+   - ticks; armageddon (get_armageddon <= armageddon); leader 0's defeat_type;
+   - get_bonus_amt: the style's bonus script `int name(ref string text)` run in the battle host.
+7. `ctw_battle_finished`.
+
+The sim Leader bytes the game tests in build_conquest_game are bonus card counts: +0x68fa, +0x690f and +0x6911
+are `num_bonus_cards[4]`, `[0x19]` and `[0x1b]`, since the array starts at +0x68f6. So these steps only act once
+setup_scenario_bonuses fills them:
+- the rares need no enemy with card 4;
+- the WMD loss follows card 0x1b;
+- the enemy buildings are seen with card 0x19.
+
+`ron-ctw-check --attack --tactical 8` on seeds 1, 2 and 7 builds 120 battles and plays 300 frames of each, with no
+script error. More than 30 different runtime scripts run, among them conquestruntime, skirmishruntime,
+guerillaruntime, granicusruntime, mantuaruntime and korearuntime. mapgen no longer inherits LOAD_SCRIPT from the
+stock skirmish header, since a generated map has no script.
+
+Known gaps:
+- Hideaway ends at frame 1 with a victory: its setup has to create the defender's generals, and its map is the
+  game's Map::new_map, which is not ported.
+- Not ported yet:
+  - setup_scenario_bonuses (38 card cases);
+  - setup_scenario_rares;
+  - the card 0x19 reveal;
+  - setup_reinforcements (arrival times from the campaign Random, then the armies' arrival);
+  - barbarians (Tribe::set_barbarian);
+  - the wonders destroyed and the cities read back for process_results;
+  - the front end's flow (stage 4).
+
