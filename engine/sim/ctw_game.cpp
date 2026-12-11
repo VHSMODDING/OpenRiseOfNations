@@ -229,6 +229,16 @@ CtwRules load_ctw_rules(const GameFiles& files, const std::string& lang_suffix) 
 	const XNode* armies = xml::child(root, u"ARMIES");
 	r.min_arrival_time = xml::get_attrib_num(armies, u"min_arrival_time", -1);
 	r.max_arrival_time = xml::get_attrib_num(armies, u"max_arrival_time", -1);
+	if (const XNode* st = xml::child(root, u"CONQUESTSTYLES"))
+		for (const auto& grp : st->children) {
+			if (grp->is_text) continue;
+			for (const XNode* e : xml::children(grp.get(), u"STYLE")) {
+				CtwStyle cs;
+				cs.group = u8(grp->tag);
+				for (const auto& a : e->attrs) cs.attrs[u8(a.first)] = u8(a.second);
+				r.styles.push_back(std::move(cs));
+			}
+		}
 	return r;
 }
 
@@ -737,6 +747,7 @@ void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, cons
 	g.cur_age = g.starting_age;
 	g.num_turns = 0;
 	g.initialized = 1;
+	ctw_init_styles(g, c);
 	// The scripts: battle, post_turn, links, post_ai compiled, then initialization_script's init_script run.
 	ctw::scripts_init(g);
 	g.in_setup = 0;

@@ -289,9 +289,9 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
-   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a et 2b faites le
-   2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire ; reste
-   3 batailles, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
+   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b et 3a faites le
+   2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
+   bataille ; reste 3b-3c batailles, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1349,3 +1349,14 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - `ron-ctw-check --play N` (joueur qui passe toujours) : graines 1, 2, 3, 7, 42, 1234 sur les 5 campagnes sans
   échec ni blocage ; Alexandre, Napoléon, Nouveau Monde et Guerre froide vont jusqu'à leur fin, le monde 60 tours.
   Détail : `docs/ctw-spec.md` section 3. Reste : batailles (étape 3), fenêtres (4), sauvegardes (5).
+
+### 2026-12-11 — Conquête du monde (CtW), étape 3a : styles et description de bataille
+
+- `engine/sim/ctw_battle.cpp` (nouveau) : styles CONQUESTSTYLES (CtwBattleStyle, listes de rules.xml),
+  `ctw_pick_style` (pick_style fidèle : tirage local, renforts, alliés, liste ordonnée, battle_override du script),
+  `ctw_setup_battle` (setup_scenario_rules, set_game_rules, joueurs, barbares, tileset) dans `CtwGame::battle`.
+- `get_num_times_played` lit désormais le compteur du style (0 avant la première bataille, -1 sans style).
+- `CTW_BATTLES=1 ron-ctw-check --play N` affiche une bataille par tour : scénarios propres (Granique, Montenotte,
+  Amazonie), barbares, Conquête sur la carte du monde. Régression `--play 60` sur 6 graines inchangée.
+  Reste : process_results (3b), application au jeu tactique (3c). Détail : `docs/ctw-spec.md` section 4.
+

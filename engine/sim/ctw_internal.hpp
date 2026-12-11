@@ -58,6 +58,7 @@ int32_t num_adjacent_enemies(const CtwGame& g, int node);             // @7a5e50
 int32_t num_adjacent_war(const CtwGame& g, int node);                 // @7a5da0
 int32_t num_supporting_armies(const CtwGame& g, int node, int target);  // @7a5ed0
 int32_t node_income(const CtwGame& g, int node);                      // @7a6330
+int32_t num_allied_supporting_armies(const CtwGame& g, int node, int of, std::vector<int32_t>* out);  // @7a56a0
 
 // ---- ConquestPieces
 void move_army(CtwGame& g, int from, int to);           // @7acb60
@@ -166,5 +167,9 @@ void offer_transfer(CtwGame& g, CtwDiploOffer& o);     // @742610
 void offer_set_stances(CtwGame& g, const CtwDiploOffer& o);  // @742490
 void offer_swap_tribes(CtwDiploOffer& o);              // @742030
 void offer_clear(CtwDiploOffer& o);                    // @741f90
+// The battle script's battle_override (ConquestStyles::pick_style): the Custom style id to fight, or "".
+int run_battle_override(CtwGame& g, const std::string& from, const std::string& to, const std::string& player,
+                        const std::string& enemy, int32_t turn, int32_t age, int32_t terr_str, int32_t reinf,
+                        int32_t enemy_reinf, int32_t allies, int32_t enemy_allies, std::string* result);
 
 }  // namespace ron::sim::ctw

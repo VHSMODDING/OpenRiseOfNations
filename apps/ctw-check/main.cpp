@@ -63,6 +63,21 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 					std::printf("      round %d: player armies %d tribute %d, news %s\n", g.cur_round, g.num_armies(g.player_tribe),
 					            g.leaders[size_t(g.player_tribe)].tribute, types.c_str());
 				}
+				if (std::getenv("CTW_BATTLES") && !g.available_links.empty()) {
+					CtwGame copy = g;  // a preview: setup_battle draws from the campaign Random
+					const int link = int(size_t(g.cur_round) % g.available_links.size());
+					const CtwBattle& b = ctw_setup_battle(copy, link);
+					const CtwBattleStyle* st = ctw_battle_style(copy);
+					std::string pl;
+					for (const auto& q : b.players)
+						pl += " " + (q.barbarian ? std::string("barb") : copy.tribes[size_t(q.tribe)].key) + "/t" + std::to_string(q.team);
+					std::printf("      battle %s -> %s: cat %d style %d \"%s\" map_style %d size %d victory %d time %d elim %d "
+					            "tileset %d%s players%s\n",
+					            g.nodes[size_t(b.from)].id.c_str(), g.nodes[size_t(b.to)].id.c_str(), b.category, b.style,
+					            st ? st->title.c_str() : "-", st ? st->map_style : -1, b.map_size, b.victory,
+					            b.custom_time_limit, b.elimination, b.tileset,
+					            st && !st->custom_map.empty() ? (" map " + st->custom_map).c_str() : "", pl.c_str());
+				}
 				if (!ctw_end_turn(g)) break;
 				continue;
 			}

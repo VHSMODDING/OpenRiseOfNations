@@ -1,0 +1,3 @@
+re/decomp/ctwrun
+Game::run_solo$
+Game::run$

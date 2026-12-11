@@ -10,7 +10,7 @@ Port stages:
 2. Campaign state and turns (2a setup **done 2026-12-11**; 2b scripts, turns, AI, diplomacy, cards **done 2026-12-11**): ConquestGame (0x14bc), ConquestNode (0xac), ConquestLeader (0x484), ConquestLink
    (0xa4), colonies, pieces, news; setup_conquest_game, advance_round, end_turn, AI (plan_strategy,
    run_strategy_script), diplomacy (DiploOffer, do_diplomacy), bonus cards.
-3. Battles: setup_scenario* (the tactical game from the strategic state), return_from_scen / process_results.
+3. Battles (3a styles and battle setup **done 2026-12-11**): setup_scenario* (the tactical game from the strategic state), return_from_scen / process_results.
 4. Interface: ConquestWin and its windows (map, invade, negotiate, cards, news, rewards, final).
 5. Saves: ConquestSaveGame / ConquestLoadGame, autosaves.
 
@@ -177,3 +177,43 @@ quests, Cold War events, the client-state offer, the nuclear exchange and disarm
 
 Not yet (stage 3 / 4): the battles (an AI attack on the player is skipped, the player never attacks), the invade /
 negotiate / card / news windows, the taunt drawn from help.xml before an invasion (a campaign Random draw).
+
+## 4. Battles (3)
+
+`engine/sim/ctw_battle.cpp`. Three parts: (a) style choice and the battle's description, (b) process_results,
+(c) applying the description to the tactical `sim::Game` (diplomacy, bonuses, rares, scripts, map).
+
+### 4.1 Styles (ConquestStyle, 0x178)
+
+The campaign's CONQUESTSTYLES groups (tag = category key in upper case: OFFENSIVE, DEFENSIVE, BARBARIAN, CUSTOM,
+ESPIONAGEUSA, ESPIONAGEUSSR) give one `CtwBattleStyle` each. List attributes are rules.xml list ids
+(eliminations, victories, gamestyles, rushrules with `?` = campaign Random get(0xb, 0xd), startingresources,
+gamerules, revealmaps, mapsizes). Defaults: probability 100, min_players 2, min/max_victory -1, enemy_override -1
+(0 is read as -1). `times_played` lives in the style; `get_num_times_played(cat, id)` returns it, -1 without such
+a style.
+
+### 4.2 pick_style (cat, water, from, to)
+
+Local Random seeded `seed + to*0x25 + from*0x11` (from < 0: the campaign Random). reinf = supporting armies of
+`from` + 1; enemy_reinf = supporting armies of `to` (+1 if `to` is owned and holds an army); allies / enemy allies
+from num_allied_supporting_armies minus the tribes on both lists. A style is a candidate when: (default, or cat not
+0/1, or [`to` not a capital, level <= ctw_max_infra_special_scen, reinf == enemy_reinf or (1, 0), no allies]),
+(has_fought_barbarian or no not_first_time), min_age <= age, and land_only / water_only match. Candidates go in an
+ordered list keyed by get(0, 100); if a non-default one exists, the loop drops default styles from the head (one
+iteration per entry, as the original). Then the battle script's `battle_override(from, to, player, enemy, turn,
+age, terrain, reinf, enemy_reinf, allies, enemy_allies, &info, &sub1, &sub2)` may name a Custom style (category 3).
+Espionage categories use the list {cur_espionage_level}.
+
+### 4.3 The battle description (setup_scenario_rules / setup_scenario @7999e0)
+
+`ctw_setup_battle(g, link)` fills `g.battle`: GameInfo rules (start/end technology = age, +1 end if not the last
+age; wonderwin 12; game_rules / team_style / reveal 1; set_game_rules: victory 3 score goal, 4 time limit = 8 with
+custom_time_limit get(min, max), 7 popwin, 8 econwin), the players (slot 0 = player, flags 7, team 0; slot 1 =
+attacker when the player defends; then `players` = additional_opponents[difficulty] + link opponents (+ supporters
+for a default style; for the others allied supporters go to allied_punks). `players` excludes the human, so a 1v1
+leaves map_size at -1 (the setting's own size); 2-3 give 3, more 4, +1 over sea; the style's map_size wins.
+Barbarian slots take the first tribe no slot uses, team 1 if opp_team_together. Tileset: node `to`'s (node
+`from`'s for map_style 5 Attacker). `CTW_BATTLES=1 ron-ctw-check --play N` prints the battle of one available link
+each round (on a copy, the setup draws from the campaign Random): the five campaigns give their custom scenarios
+(Granicus, Montenotte, Amazon...), barbarians on free land and Conquest styles on the World map.
+

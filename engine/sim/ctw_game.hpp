@@ -26,6 +26,7 @@ struct CtwRules {
 	CategoryList stances, attitudes, bonus_cards, map_styles, game_cats, rankings;
 	std::array<int32_t, kCtwDifficulties> min_no_attack{};  // MIN_NO_ATTACK / DIFFICULTY<n> val (-1 absent)
 	int32_t min_arrival_time = 0, max_arrival_time = 0;     // ARMIES
+	std::vector<CtwStyle> styles;  // CONQUESTSTYLES: the battle styles of a map without its own
 };
 CtwRules load_ctw_rules(const GameFiles& files, const std::string& lang_suffix = std::string());
 
@@ -129,6 +130,48 @@ struct CtwPopup {
 	std::string kind;  // a short tag for logs and tests ("demand_tribute", "end_turn", ...)
 };
 
+// A battle style (ConquestStyle 0x178, ConquestStyle::init @7a7ce0): the tactical game's rules, scripts and map for
+// one kind of battle. Category ids index the rules.xml lists (eliminations, victories, gamestyles, ...); -1 = unset.
+struct CtwBattleStyle {
+	int32_t elimination = -1, victory = -1, team_style = 1, rush_rule = -1, starting_resource = -1, game_rule = -1;
+	int32_t reveal_map = -1, reveal_buildings = 0, probability = 100, min_players = 2, default_style = 0;
+	int32_t map_style = 0, map_size = -1;  // conquest_map_styles (8 Custom: custom_map), mapsizes
+	std::array<int32_t, 6> additional_opponents{};  // per difficulty
+	int32_t land_only = 0, water_only = 0, min_victory = -1, max_victory = -1, min_age = 0, opp_team_together = 0;
+	int32_t no_rare = 0, no_hero = 0, not_first_time = 0, times_played = 0, enemy_override = -1, enemy_override_tribe = -1;
+	int32_t player_start_x = -1, player_start_y = -1, ai_start_x = -1, ai_start_y = -1;
+	std::string setup_script, runtime_script, bonus_script, description, title, id, objective, victory_text, defeat_text;
+	std::string custom_map;
+};
+
+// A tactical game slot (GameInfo.player[k]) as setup_scenario fills it.
+struct CtwBattlePlayer {
+	int32_t tribe = -1, team = 0, who = 0;
+	uint32_t flags = 0;  // 1 in use, 7 the human player
+	std::string name;
+	bool barbarian = false;  // a slot of the barbarian tribe (Tribe::set_barbarian)
+};
+
+// What ConquestGame::setup_scenario @7999e0 (with setup_scenario_rules @78cc80 and ConquestStyle::set_game_rules
+// @7a9440) writes into GameInfo for the battle of the current link: the front end turns it into a tactical game.
+struct CtwBattle {
+	int32_t link = -1;           // available_links index (-1: espionage / sandbox)
+	bool player_defends = false;
+	int32_t from = -1, to = -1;  // the link's nodes
+	int32_t category = -1, style = -1;  // conquest_game_cats index and the style in it
+	// GameInfo settings (rules.xml list indexes; -1 keeps the game's default).
+	int32_t starting_technology = 0, ending_technology = 0, wonderwin = 12, game_rules = 1, team_style = 1;
+	int32_t reveal_map = 1, difficulty = 0, victory = -1, elimination = -1, rush_rules = -1, starting_resources = -1;
+	int32_t map_size = -1, starting_town = -1, score_goal = -1, time_limit = -1, popwin = -1, econwin = -1;
+	int32_t custom_time_limit = -1;  // ScenarioData::custom_time_limit (minutes; time_limit 8 = custom)
+	int32_t num_players = 0;
+	std::vector<CtwBattlePlayer> players;  // slot 0 the player
+	std::vector<int32_t> allied_punks;     // the player's allies that support without a slot (non-default styles)
+	int32_t barbarian_tribe = -1, barbarian_continent = -1;
+	int32_t tileset = -1;  // the territory's tileset (TileSet::available_tilesets index; build_conquest_game)
+	std::string runtime_script, setup_script, objective, victory_message, defeat_message, custom_map;
+};
+
 class CtwGame;
 // The strategic layer's presentation: every popup goes through it synchronously (the game blocks in BasePop::exec).
 // The defaults answer yes / OK, pick the first card and never skip an invasion of the player.
@@ -194,8 +237,6 @@ public:
 
 	// ---- run time (ConquestGame::clear / clear_runtime_data defaults)
 	std::string map_id;  // get_ctw_campaign
-	// ConquestStyles' play counts: ("type/name" of a battle style, times played); filled by the battles (stage 3).
-	std::vector<std::pair<std::string, int32_t>> times_played;
 	const GameFiles* files = nullptr;
 	CtwUi* ui = nullptr;  // null: CtwUi's defaults
 	std::shared_ptr<CtwScripts> scripts;
@@ -211,6 +252,12 @@ public:
 	std::vector<int32_t> tribe_nukes, tribe2_nukes, tribe_nuke_targets, tribe2_nuke_targets;
 	int32_t disable_espionage = 0, defcon_level = 0, cheat_scen_index = -1, cheat_scen_cat = -1;
 	int32_t style_index1 = -1, style_index2 = -1;
+	// ConquestStyles: the battle styles per conquest_game_cats category (the map's CONQUESTSTYLES, else
+	// conquestrules.xml's), and the battle being set up / fought.
+	std::vector<std::vector<CtwBattleStyle>> styles;
+	CtwBattle battle;
+	int32_t cur_espionage_level = 0, no_gov_hero = 0;
+	std::string battle_info_text;  // battle_override's advice text (the attack mouse-over)
 	// valid_tribes: LinkList<int,short> of the AI tribes still to play this round (ordered by a random metric),
 	// with its current node.
 	std::vector<std::pair<int32_t, int16_t>> valid_tribes;
@@ -272,6 +319,17 @@ void ctw_player_skip_invasion(CtwGame& g);
 int ctw_can_target_nuke(const CtwGame& g, int node);
 bool ctw_player_nuke_target(CtwGame& g, int node);
 void ctw_finish_nuke_effect(CtwGame& g);
+
+// ---- battles (docs/ctw-spec.md section 4)
+// ConquestStyles::init: the styles from the map (else conquestrules.xml). Done by ctw_setup_game.
+void ctw_init_styles(CtwGame& g, const CtwCampaign& c);
+// ConquestStyles::pick_style @7a95f0: the style of a battle (category 0 the player attacks, 1 defends, 2 barbarians,
+// 3 custom, 4 / 5 espionage), the battle script's battle_override first. Returns false without a candidate.
+bool ctw_pick_style(CtwGame& g, int category, bool water, int from, int to, int32_t* cat_out, int32_t* index_out);
+// ConquestGame::setup_scenario (+ setup_scenario_rules): fills g.battle for link `link` (an available_links
+// index; the player defends when the target is the player's). Draws from the campaign Random as the game does.
+const CtwBattle& ctw_setup_battle(CtwGame& g, int link);
+const CtwBattleStyle* ctw_battle_style(const CtwGame& g);  // the style of g.battle (null if none)
 
 // Leader queries the interface needs (ConquestLeader).
 int32_t ctw_attitude(const CtwGame& g, int who, int other);  // get_attitude @7a2e80
