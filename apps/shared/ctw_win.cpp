@@ -368,8 +368,16 @@ int CtwWin::popup(CtwGame&, const CtwPopup& p) {
 	const std::string text = popupText(p);
 	message(text);
 	int r = 0;
-	if (p.yes_no) r = modal(text, {"Yes", "No"}) == 0 ? 0 : -1;
-	else modal(text, {"OK"});
+	if (!p.buttons.empty()) {
+		std::vector<std::string> labels;
+		for (int32_t loc : p.buttons) labels.push_back(fe_->locString(uint32_t(loc), std::string()));
+		const int b = modal(text, labels);
+		r = b >= 0 && b < int(labels.size()) ? b + 1 : 0;
+	} else if (p.yes_no) {
+		r = modal(text, {"Yes", "No"}) == 0 ? 0 : -1;
+	} else {
+		modal(text, {"OK"});
+	}
 	CtwOp op;
 	op.kind = CtwOpKind::Popup, op.a = r;
 	s_->journal.ops.push_back(op);

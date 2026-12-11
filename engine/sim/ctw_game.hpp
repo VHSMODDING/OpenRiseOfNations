@@ -134,6 +134,9 @@ struct CtwPopup {
 	std::vector<std::string> args;
 	std::string text;  // literal text (script popups) when loc < 0
 	bool yes_no = false;
+	// BasePop::button: the buttons' loc_str_array offsets, in order. popup() then returns the button pressed, from 1
+	// (BasePop's result), 0 when the popup closes without one.
+	std::vector<int32_t> buttons;
 	std::string kind;  // a short tag for logs and tests ("demand_tribute", "end_turn", ...)
 };
 

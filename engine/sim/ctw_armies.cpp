@@ -7,12 +7,16 @@
 #include <cstdint>
 #include <limits>
 
+#include "sim/ai.hpp"
+#include "sim/air.hpp"
 #include "sim/combat.hpp"
 #include "sim/ctw_internal.hpp"
 #include "sim/ctw_tactical.hpp"
 #include "sim/game.hpp"
 #include "sim/groups.hpp"
+#include "sim/guys.hpp"
 #include "sim/objects.hpp"
+#include "sim/orders.hpp"
 #include "sim/production.hpp"
 #include "sim/rules_xml.hpp"
 #include "sim/script_funcs_internal.hpp"
@@ -255,7 +259,31 @@ int32_t ctw_editor_add_unit(Game& game, int32_t who, int32_t type, int32_t x, in
 	Group& gr = grp ? *grp : local;
 	const Type& T = game.type(type);
 	if (type_is(T, ptype::kTransportBarge)) return -1;
-	if (T.domain == 2 && !(T.unit_flags & utflag::kHelicopter)) return -1;  // TODO(air): the airfield / carrier path
+	if (T.domain == 2 && !(T.unit_flags & utflag::kHelicopter)) {
+		// An aircraft: one only (`num` is not read), made at the point and put inside the leader's own nearest base.
+		// A missile needs a Missile Silo, a fighter-bomber (TypeData::is 0x134) a Carrier (a unit), the others an
+		// Airbase; the base must be active and below its aircraft limit. The plane is in the group, with no push_group
+		// and no move. (The original reports a missing or full base as feedback: 0xf4d8 / 0xf4ec / 0xf500 / 0xf514 /
+		// 0xf528.)
+		const bool missile = (T.obj_masks & 0x8000000) != 0;
+		const bool carrier = !missile && type_is(T, ptype::kFighterBomber, false);
+		const int32_t base_t = missile ? ptype::kMissileSilo : carrier ? ptype::kCarrier : ptype::kAirbase;
+		const int32_t b = carrier ? objects_find_unit(game, x, y, search::kFriendly, who, -1, 0, filter::kBaseType,
+		                                              base_t, 0, filter::kAll, 0, 0)
+		                          : objects_find_building(game, x, y, search::kFriendly, who, -1, 0, filter::kBaseType,
+		                                                  base_t, 0);
+		const int32_t bw = game.find_who;
+		if (b < 0 || bw != who) return -1;
+		const Object* base = game.object(bw, b);
+		if (!base) return -1;
+		if (!base->is_unit && !(static_cast<const Build*>(base)->flags & objflag::kActive)) return -1;
+		if (num_aircraft_here(game, *base) >= num_aircraft_limit(game, *base)) return -1;
+		const int32_t o = init_unit(game, who, type, x, y);
+		if (o < 0) return o;
+		group_add(game, gr, o, who, 0, 0);
+		if (Unit* u = game.unit(who, o)) unit_go_inside(game, *u, b, bw);
+		return o;
+	}
 	const WData& d = game.world.w(wx, wy);
 	const bool water = (d.flags & wflag::kCoast) || d.land == land::kOcean;
 	const bool fits = water ? (T.domain == 1 || T.domain == 2) : (T.domain == 0 || T.domain == 2);
@@ -294,8 +322,20 @@ int32_t ctw_editor_add_unit(Game& game, int32_t who, int32_t type, int32_t x, in
 		if (find_nearby_spot(game, T, x, y, &ox, &oy, 0, radius, 0, 0x55555555u, kFilterNotMe, -1, -1, 1, 0, -1, 0, -1))
 			return -1;
 		last = init_unit(game, who, type, ox, oy);
-		if (last >= 0) group_add(game, gr, last, who, 0, 0);
-		// (Aircraft: clear_orders, add_strafe_order and the flying height; they are refused above.)
+		if (last < 0) continue;
+		group_add(game, gr, last, who, 0, 0);
+		// Domain 2 here is a helicopter (other aircraft took the base path above): clear_orders, a STRAFE with no
+		// target nor base (clear_on_land 1, QUEUE_NEW, not explicit), and its first guy 1000 above the ground
+		// (TerrainOut::find_tcoord_z @866710 at its point; Guy +0x14 and +0x70).
+		if (T.domain == 2) {
+			Unit& u = *game.unit(who, last);
+			clear_orders(game, u);
+			add_strafe_order(game, u, -1, -1, kQueueNew, -1, -1, true, false);
+			if (!u.guys.empty()) {
+				const int32_t z = find_tcoord_z_at(game, u.x, u.y, 0) + 1000;
+				u.guys[0].last_z = z, u.guys[0].z = z;
+			}
+		}
 	}
 	if (group_get_num(game, gr) == 0 || last < 0) return last;
 	groups_push_group(game, who, local, 0);

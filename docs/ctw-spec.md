@@ -141,6 +141,21 @@ script; transfer @742610 clamps both tributes, moves territories (take_card for 
 set_stances @742490 applies offer_type (peace / ally / vassal / war). The `*_diplo.bhs` responses have the one-argument
 `diplo_response(ref ConquestDiploOffer)`: the negotiate window's (stage 4).
 
+Talleyrand (card 0x23, play_strategic_card @78f3c0): a popup (0x10000, S_CTW_DIPLO_MESSAGE) whose buttons follow
+the stance with the target's owner. BasePop returns the button pressed from 1; `CtwPopup::buttons` carries their
+loc offsets and popup() returns that number (0 when it closes without one).
+
+| Stance | Text | Buttons |
+|---|---|---|
+| war | 0x1c20 (one-turn alliance) | 0x1c34 Ally, 0x1c48 Cancel |
+| peace | 0x1c5c (alliance or war) | 0x1c70 Pick a fight!, 0x1c34 Ally, 0x1c48 Cancel |
+| ally | 0x1c84 (one-turn war) | 0x1c70 Pick a fight!, 0x1c48 Cancel |
+
+Button 1 allies (at war) or declares war (S_CTW_ALLIANCE / S_CTW_DECLARE_WAR); button 2 at peace allies; both set
+talleyrand_diplo_state / _tribe, which the round's end undoes. Cancel (2 at war or allied, 3 at peace) clears them
+and keeps the card. A vassal's stance 3 has no text and no button in the original; the port shows 0x1c84 with
+Cancel. `ron-ctw-check --talleyrand-test` plays the card on each stance with each button.
+
 ### 3.5 The nuclear exchange (Cold War)
 
 ctw_ai_launch_nukes @a01b60 -> shall_we_play_a_game @790be0: each side's nukes (a node per nuke, owner exact), a node
@@ -406,8 +421,17 @@ Known gaps:
   - ScenarioEditor::add_unit @99c750 (`ctw_editor_add_unit`). It takes the leader in ECX and the type in EDX.
     It makes `num` units near the point, with find_nearby_spot (radius 0xc00 by default, nocheck 1). It stops at
     the first unit with no spot, then pushes a group, which moves (MOVE_TO) to the last unit.
-    Not ported: land units on a water wcoord (they board a transport barge) and aircraft (they need an airfield
-    or a carrier); both make nothing.
+    A land unit on a water wcoord boards its own transport barge (see the end of this section). An aircraft
+    (domain 2, not a helicopter) is made alone (`num` is not read) at the point and put inside the leader's own
+    nearest base, found with SEARCH_FRIENDLY / FILTER_BASE_TYPE:
+    - a missile (UnitType vslot 0x114 is_missile) needs a Missile Silo (0x208, find_building);
+    - a fighter-bomber (`is(0x134)`) a Carrier (0x15f, find_unit);
+    - any other an Airbase (0x1bf, find_building).
+    The base must be the leader's, active (vslot 0x4c) and below num_aircraft_limit; otherwise nothing is made
+    (the original adds a RED feedback line: 0xf4d8 no base, 0xf4ec not ours, 0xf500 / 0xf514 / 0xf528 full).
+    The plane joins the group, with no push_group and no move. A helicopter takes the general path; each one then
+    gets clear_orders, a STRAFE with no target nor base (clear_on_land 1, QUEUE_NEW, not explicit) and its first
+    guy 1000 above find_tcoord_z.
   - ConquestGame::build_units @797200, its campaign part (`ctw_build_units`). ctw_build_battle runs it for each
     valid leader, after the cards.
     - The start point is the original's Setup start position; the port uses the leader's capital (its maps do not
@@ -483,17 +507,53 @@ Known gaps:
     file name, which the scripts' get_ctw_campaign() comparisons ("Napoleon", "The New World") never matched.
 - The wonders destroyed and the cities (`ctw_read_battle`):
   - Leader +0x6d84 (`ctw_wonders_started`) marks a wonder (0x20e..0x21e) that an AI lays out in a CtW battle
-    (Leader::produce_building). The original also clears that wonder's conquest_wonders bit (+0x6d74, which
-    LeaderData::has_wonder reads) and resets the AI's wonder fields +0x6d80 and +0x6d70.
+    (Leader::produce_building), which also clears that wonder's conquest_wonders bit. +0x6d70 and +0x6d80 are
+    not AI fields: they are the change markers of the two BitMask<17> (conquest_wonders at +0x6d68, data at
+    +0x6d74; ctw_wonders_started at +0x6d78, data at +0x6d84).
   - A wonder that a valid leader started and that no valid leader holds in a city at the end (has_wonder & 1) is
     destroyed.
   - The cities with flags 0x11 give their territory's capital name, except the barbarians' (each city owner's
     tribe, as in the original); rename_cities is then set.
+- The leaders of the battle (`ctw_setup_scenario_leader`): ConquestGame::setup_scenario_leader @795f50, which
+  Leader::init calls in a CtW game after the starting techs and before compute_epoch (the port's
+  leader_init_techs, so before the economy reads the flags):
+  - leader_flags2 0x80 ("nomad": ctw_nomad_starting_res_x) for a tribe among the link's `supporters` (+0x50), and
+    for the extra slots of map styles 2 (who != 0), 3 (who != 1), 6 and 7 (who > 1);
+  - 0x1000 (no government hero) with ConquestGame::no_gov_hero;
+  - 0x40 (no tribe bonus) for a barbarian tribe; any other gets its campaign wonders.
+  - setup_scenario_wonders @796040 (found by the absolute address leaders + 0x6d68 / + 0x6d74): in a default
+    style, conquest_wonders gets the tribe's wonders (ConquestLeader +0x394) and those of the colonies it owns
+    (+0x44 wonder, +0x50 owner).
+- The campaign's wonders in the battle (conquest_wonders):
+  - LeaderData::has_wonder returns 2 for one once epoch[1] >= ctw_wonder_min_civics (or 3 with one of its own).
+    Every has_wonder effect follows. A few tests read the bits themselves:
+    - Build::activate: when a wonder is activated, the Red Fort's free upgrades (fortification, tactics) come
+      for the Red Fort itself or for a leader whose campaign holds it (+0x6d75 bit 0);
+    - Unit::process_healing: a garrison heals faster in a Red Fort or with has_wonder(0x216) == 2 exactly;
+    - Game::retake_capital @594530: has_wonder(Forbidden City 0x213) == 2 doubles the time; 0 halves it when
+      the other main leader (1 for 0, else 0) is valid, at war with the leader (its get_diplo == 0) and has it.
+  - Leader::gain_tech, a civic epoch reaching ctw_wonder_min_civics (frame != 0): the console leader with any
+    campaign wonder gets do_notice(wonder_notice, 0xb338) (event 45); the Space Program reveals the enemy
+    (flags 0x800); the Statue of Liberty (with liberty_free_upgrades) gives the unit lines 0x32..0x191 it can
+    (ground, or built at an Airbase), as Build::activate does.
+- The campaign's hero (ConquestGame::hero_type) in the battle:
+  - Unit::process_healing: on the map it heals at unit_heal_rate[0], after Antipater's and before the Iroquois';
+  - Object::do_damage: hit while (hits - damage) × 100 / hits < 70, more than 120 frames after the last warning
+    (Leader +0x200, which the original stamps for the console leader only), its owner gets 2683 "$GENERAL0 is in
+    danger of being killed!" (WHITE, at the hero), do_notice(capital_under_attack_notice) and
+    S_YOUR_CAPITAL_ATTACKED (event 9, o2 the hero);
+  - Unit::close: its death opens a popup 0x11e68 (wounded and transported from the battlefield) with
+    S_YOUR_CAPITAL_ATTACKED for the console leader (event 46).
+- The cities a battle founds (City::generate_name, frame >= 1) of a non-barbarian nation take
+  ConquestGame::get_city_name (the campaign tribe's CITIES, city_name_mark). The journal's Battle state keeps
+  city_name_mark, since the replay does not play the battle.
+- Great thinker cards (num_bonus_cards[7]) in the battle: TypeData::get_cost of an age or epoch tech is
+  v × 100 / (ctw_great_thinker_discount + 100) per card, and ObjectData::train_time of research
+  v × 100 / (ctw_great_thinker_time + 100) per card (after the relics).
 - Gaps:
-  - aircraft (the airfield / carrier path of ScenarioEditor::add_unit);
-  - conquest_wonders (+0x6d74) is never set, so has_wonder's 2 bit is missing; where the original fills it at
-    battle setup is not found;
-  - the AI's other CtW wonder fields;
+  - the help pointers (ConquestWin::check_help_pointers / show_help_pointer, ConquestGame +0x5dc
+    help_pointers_shown), among them the one Game::run shows on the hero at a battle's start (0x689c), and the
+    battle's start window (ConquestStartWin): the port has no PointerWin;
   - the front end's flow: see section 5.
 - `ron-ctw-check --tactical N --fast-reinforce` brings the reinforcements in at tick 2. It prints the start
   armies' units and each army's place and destination. On seed 7, all five campaigns place them on generated
@@ -594,7 +654,7 @@ Not ported:
 - the 3D map. The 2D map is the port's choice: the original's ConquestWin renders the map's TEXTURE tiles with
   its camera and pieces, which adds no game rule;
 - the advisors' and the news' own windows (the news is a list of lines);
-- the Talleyrand popup's three buttons.
+- (The Talleyrand popup's buttons are ported: CtwPopup::buttons, see 3.4.)
 
 ## 6. Saves (sim/ctw_journal.*)
 

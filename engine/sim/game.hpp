@@ -67,6 +67,14 @@ struct Leader {
 	// +0x6da4 rare / +0x6dcc rare_conquest: owned rare resources, bit = TypeIndex - 6 (economy: always empty so far).
 	std::array<uint8_t, 8> rare{}, rare_conquest{};
 	std::array<uint8_t, 4> conquest_racial_powers{};  // CTW racial power cards (has_tribe_bonus)
+	// +0x6d74 conquest_wonders (BitMask<17> at +0x6d68): the wonders (bit type - 0x20e) the leader's campaign tribe and
+	// its colonies hold (ConquestGame::setup_scenario_wonders); has_wonder's 2 bit once epoch[1] reaches
+	// ctw_wonder_min_civics. Laying out one of them in the battle clears its bit (Leader::produce_building).
+	std::array<uint8_t, 3> conquest_wonders{};
+	bool conquest_wonder(int32_t t) const {
+		return t >= 0x20e && t <= 0x21e && ((conquest_wonders[size_t((t - 0x20e) >> 3)] >> ((t - 0x20e) & 7)) & 1);
+	}
+	int32_t ctw_hero_stamp = 0;  // +0x200: the last CtW hero danger warning (Object::do_damage, 2683)
 	std::array<uint8_t, 3> ctw_wonders_started{};     // +0x6d84: CtW wonders (bit type - 0x20e) laid out in the battle
 	int32_t science = 0;   // LeaderDataEncrypt.epoch[3]: the science epoch (techs 551..557 held)
 	int32_t city_num = 0;  // cities owned (has_tribe_bonus: a nomad without a city has no bonuses)
@@ -449,7 +457,9 @@ struct Heights {
 // limit, once a game per leader (Build::do_queue: who, value = 0 population / 1 caravans, o = 1 when the pop cap is
 // under the game's limit, x / y), 25 nuclear weapons research started (Build::do_queue: who), 28 city alarm sound
 // (Group::action_alarm, once per command: who, value = 1 S_SOUND_ALARM / 0 S_ALL_CLEAR, played for the console player),
-// 29 any other MessageWin line (game_message below).
+// 29 any other MessageWin line (game_message below), 45 CtW wonder powers (Leader::gain_tech: who reached
+// ctw_wonder_min_civics with campaign wonders; do_notice "wonder_notice" with 0xb338, for the console leader), 46 CtW
+// hero out of the battle (Unit::close: who, value = the type, o, x / y; a popup 0x11e68 for the console leader).
 struct GameEvent {
 	int32_t frame = 0, kind = 0, who = -1, other = -1, o = -1, o2 = -1, value = 0;
 	int32_t x = -1, y = -1, city = -1;

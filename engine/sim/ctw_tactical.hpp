@@ -24,6 +24,13 @@ void ctw_battle_rules(Rules& rules, const CtwGame& g);
 // The semaphore's CtW bit and GameAccess::conquest_game (script_host_load compiles general_powers.bhs for CtW).
 void ctw_begin_battle(Game& game, CtwGame& g);
 
+// ConquestGame::setup_scenario_leader @795f50, from Leader::init (after the starting techs, before the epochs; the
+// port's leader_init_techs) in a CtW battle: leader_flags2 0x80 (the link's supporters, and the extra slots of map
+// styles 2, 3, 6 and 7: ctw_nomad_starting_res_x), 0x1000 with no_gov_hero, 0x40 for a barbarian tribe; the others
+// get their campaign wonders (setup_scenario_wonders @796040: in a default style, the tribe's wonders and those of
+// its colonies, in conquest_wonders).
+void ctw_setup_scenario_leader(Game& game, int32_t who);
+
 // After Game::load and script_host_load:
 // - the custom time limit;
 // - the leaders' cards that act on their enemies: the WMD techs 0x26f..0x274 lost (card 0x1b) and the enemy

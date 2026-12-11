@@ -241,6 +241,37 @@ void ctw_battle_rules(Rules& rules, const CtwGame& g) {
 	t.name = xml::get_attrib(d.root, u"name");
 }
 
+void ctw_setup_scenario_leader(Game& game, int32_t who) {
+	if (!game.ctw || !game.ctw_campaign || who < 0 || who > 7) return;
+	const CtwGame& g = *game.ctw_campaign;
+	Leader& L = game.leaders[size_t(who)];
+	const int32_t tribe = L.tribe;
+	const CtwBattleStyle* st = ctw_battle_style(g);
+	if (g.link >= 0) {
+		const CtwNodeLink& lk = g.alink(g.link);
+		bool nomad = std::find(lk.supporters.begin(), lk.supporters.end(), tribe) != lk.supporters.end();
+		if (!nomad && st) {
+			const int32_t ms = st->map_style;
+			nomad = (ms == 2 && who != 0) || (ms == 3 && who != 1) || (ms == 7 && who > 1) || (ms == 6 && who > 1);
+		}
+		if (nomad) L.flags2 |= 0x80;
+	}
+	if (g.no_gov_hero) L.flags2 |= 0x1000;
+	if (tribe < 0 || size_t(tribe) >= game.rules->tribes.size()) return;
+	if (game.rules->tribes[size_t(tribe)].barbarian) {
+		L.flags2 |= 0x40;
+		return;
+	}
+	// setup_scenario_wonders @796040.
+	if (!st || !st->default_style || tribe >= kCtwTribes) return;
+	auto set = [&](int32_t w) {
+		if (w >= 0x20e && w <= 0x21e) L.conquest_wonders[size_t((w - 0x20e) >> 3)] |= uint8_t(1u << ((w - 0x20e) & 7));
+	};
+	for (int32_t w : g.leaders[size_t(tribe)].wonders) set(w);
+	for (const CtwColonyState& c : g.colonies)
+		if (c.owner == tribe && c.wonder >= 0) set(c.wonder);
+}
+
 void ctw_begin_battle(Game& game, CtwGame& g) {
 	game.ctw = true;
 	game.ctw_campaign = &g;

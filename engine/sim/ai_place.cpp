@@ -379,9 +379,13 @@ int32_t produce_building(Game& g, int32_t who, int32_t t, int32_t city_o, int32_
 	if (b < 0) return 1;  // (paid, not refunded)
 	if (is_wonder_type(tt)) {
 		L.wonder_mod = 0;
-		// Conquer the World: the wonder is marked as started in the battle (+0x6d84, process_results reads it). The
-		// original also clears its conquest_wonders bit (+0x6d74) and resets the AI's wonder fields +0x6d80 / +0x6d70.
-		if (g.ctw && tt >= 0x20e && tt <= 0x21e) L.ctw_wonders_started[size_t((tt - 0x20e) >> 3)] |= uint8_t(1u << ((tt - 0x20e) & 7));
+		// Conquer the World: the wonder is marked as started in the battle (+0x6d84, process_results reads it) and its
+		// conquest_wonders bit (+0x6d74) is cleared. (+0x6d80 / +0x6d70 are the two BitMasks' change markers.)
+		if (g.ctw && tt >= 0x20e && tt <= 0x21e) {
+			const uint8_t bit = uint8_t(1u << ((tt - 0x20e) & 7));
+			L.ctw_wonders_started[size_t((tt - 0x20e) >> 3)] |= bit;
+			L.conquest_wonders[size_t((tt - 0x20e) >> 3)] &= uint8_t(~bit);
+		}
 	}
 	if (g.frame != 0) {
 		Group gr;

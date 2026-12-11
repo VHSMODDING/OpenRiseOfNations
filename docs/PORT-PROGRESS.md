@@ -220,12 +220,11 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   exception dans is_castable) : non portés, comme inutilisables dans l'original.
 - BuildData::attack @62e610 : tours, forts et villes + general_building_attack avec un général dedans, Obsidienne,
   + antipater_garrison_attack_bonus avec Antipater en garnison.
-- Reste : héros CtW (le mode Conquête du monde est porté depuis le 2026-12-11, pas cette branche). Cibles d'agent double de FILTER_SPELL_TARGET
+- Héros CtW faits le 2026-12-11 (soin, alerte 2683, popup à sa mort : `docs/ctw-spec.md` 4.6). Cibles d'agent double de FILTER_SPELL_TARGET
   résolues le 2026-12-10 (bâtiment actif à garnison > 0).
 
 ## Simplifications connues (TODO)
-Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
-- Alertes d'attaque : branche héros de la Conquête du monde (2683), non portée (CtW l'est depuis le 2026-12-11).
+Liste soldée le 2026-12-10 (voir le journal) ; la dernière (alerte 2683 du héros CtW) le 2026-12-11.
 
 ## Reste à faire (par priorité)
 
@@ -290,7 +289,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares, interface 2D (4) et sauvegardes par journal (5) ; renforts, actions du joueur, négociation et barges des armées sur l'eau faits ; reste : avions des armées, bit conquest_wonders, popup Talleyrand, héros CtW ; carte 3D non portée par choix). (« Règles CBP » retiré le
+   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares, interface 2D (4) et sauvegardes par journal (5) ; renforts, actions du joueur, négociation et barges des armées sur l'eau faits ; avions des armées, conquest_wonders, popup Talleyrand, héros CtW, noms de villes et cartes de grands penseurs faits le même jour ; carte 3D non portée par choix ; restent les bulles d'aide (PointerWin, ConquestStartWin), absentes du port). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1564,3 +1563,50 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - `--attack --actions` sur les graines 2, 3, 11, 42, 77, 99 et 123 : toutes les campagnes identiques au rejeu.
 - Restent pour CtW : avions des armées (aérodrome / porte-avions de add_unit), bit conquest_wonders (+0x6d74),
   popup Talleyrand, héros CtW.
+
+### 2026-12-11 — Conquête du monde (CtW) : avions, merveilles de conquête, Talleyrand, héros
+
+- Avions des armées (`ctw_editor_add_unit`, ScenarioEditor::add_unit) :
+  - un seul appareil par ajout, rangé dans sa base : silo pour un missile, porte-avions pour un chasseur-bombardier,
+    sinon aérodrome ;
+  - conditions : base active du joueur et place libre (num_aircraft_here < limite) ;
+  - un hélicoptère reçoit un ordre de mitraillage et une altitude (sol + 1000).
+- Bit conquest_wonders (+0x6d74) :
+  - posé par `ctw_setup_scenario_leader` (setup_scenario_leader @795f50 + setup_scenario_wonders @796040), appelé
+    depuis leader_init_techs ;
+  - flags2 posé au même endroit : 0x80 nomade (supporters, map_style), 0x1000 pas de héros de gouvernement,
+    0x40 barbare ;
+  - has_wonder rend 2 une fois l'âge civique ctw_wonder_min_civics atteint ;
+  - effets : notice 45 (« Advances in civics have activated your Wonder powers. ») ; Liberté (technologies
+    d'unités) ; Fort Rouge (améliorations gratuites) ; Cité interdite dans game_retake_capital ;
+  - poser la merveille efface le bit ;
+  - correction : le soin de garnison du Fort Rouge teste maintenant has_wonder == 2, comme l'original.
+- Popup Talleyrand (carte 0x23) :
+  - textes et boutons (Ally / Pick a fight! / Cancel) selon la posture ;
+  - CtwPopup::buttons ; CtwWin affiche les libellés ;
+  - résultats identiques à la table de l'original.
+- Héros CtW :
+  - soin à unit_heal_rate[0] ;
+  - alerte 2683 « en danger » (PV < 70 %, au plus toutes les 0x78 images, horodatage +0x200) ;
+  - événement 46 quand il quitte la bataille (texte 0x11e68, popup modale).
+- Divers :
+  - noms de villes tirés de la campagne (get_city_name) ;
+  - city_name_mark sauvé dans le journal CtW, lecture compatible avec les anciens journaux ;
+  - cartes grand penseur : remise ctw_great_thinker_discount sur le coût des âges, ctw_great_thinker_time sur la
+    durée de formation.
+- ron-ctw-check :
+  - options `--hero-test`, `--talleyrand-test` et RON_CTW_FRAMES ;
+  - flags2 et merveilles affichés pour chaque chef.
+- Vérifications :
+  - `--setup N --play 400 --tactical 3 --fast-reinforce --attack --actions` sur les graines 2, 3, 7, 11, 42, 77, 99
+    et 123 : les cinq campagnes identiques au rejeu partout ;
+  - la graine 3 sort avec « stuck (step_ai 1 next_tribe 0) » dans The New World après la bataille perdue
+    « Tech Raid » ; ce blocage existe déjà à HEAD 610a50e (vérifié dans un worktree) et n'est pas corrigé ;
+  - Alexandre et Napoléon avec `--tactical 2 --attack --actions --hero-test --talleyrand-test` : campagnes
+    identiques au rejeu ; le héros guérit (202 → 182) ; alerte et sortie relevées ; Talleyrand conforme.
+- Non exercés par les tests : la notice 45 et le chemin des avions (les listes ARMIES n'ont pas d'avions).
+- Restent :
+  - pointeurs d'aide (PointerWin, check_help_pointers, help_pointers_shown +0x5dc) et ConquestStartWin : tout ce
+    système de tutoriel est absent du port ;
+  - blocage de la graine 3 (ci-dessus) ;
+  - TODO(handicap) dans costs.cpp.

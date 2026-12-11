@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "sim/ctw_game.hpp"
 #include "sim/combat_internal.hpp"
 #include "sim/garrison.hpp"
 #include "sim/economy.hpp"
@@ -195,6 +196,9 @@ void unit_close(Game& g, Unit& u, int32_t death, int32_t gpiece, float deg) {
 				}
 			}
 			if (u.ptype->unit_flags2 & 8) g.leaders[size_t(who)].caras--;
+			// CtW: the campaign's hero leaves the battle; its owner (the console leader) gets the popup 0x11e68 with
+			// S_YOUR_CAPITAL_ATTACKED: event 46.
+			if (g.ctw && g.ctw_campaign && u.type == g.ctw_campaign->hero_type) game_notice(g, 46, who, u.type, u.o, u.x, u.y);
 			for (int32_t n = u.o_down, guard = 0; n >= 0 && guard < kUnitLimit; guard++) {
 				Unit* q = g.unit(who, n);
 				if (!q) break;

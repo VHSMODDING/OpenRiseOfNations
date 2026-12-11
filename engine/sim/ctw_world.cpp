@@ -60,6 +60,7 @@ int popup(CtwGame& g, const CtwPopup& p) {
 	CtwUi* ui = g.ui ? g.ui : &defaults;
 	const int r = ui->popup(g, p);
 	if (p.yes_no) line += r >= 0 ? " -> yes" : " -> no";
+	if (!p.buttons.empty()) line += " -> button " + std::to_string(r);
 	g.log.push_back(line);
 	return r;
 }
