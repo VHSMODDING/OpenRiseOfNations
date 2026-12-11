@@ -1,0 +1,6 @@
+re/calltrees/ctw_retreat_callers.txt
+2
+ConquestLeader::retreat
+ConquestLeader::set_not_vassal
+ConquestLeader::remove_army
+ConquestPieces::remove_army
