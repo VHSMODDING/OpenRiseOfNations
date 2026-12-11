@@ -464,6 +464,7 @@ struct GameEvent {
 // ---------------------------------------------------------------- the game
 
 class ScriptHost;  // sim/script_host.hpp
+class CtwGame;     // sim/ctw_game.hpp
 
 class Game {
 public:
@@ -522,6 +523,7 @@ public:
 	bool editor = false;     // semaphore byte1 & 8
 	bool scripted_rules = false;  // semaphore byte1 & 0x10 (scenario scripts: reveal points, scripted ally masks)
 	bool ctw = false;             // semaphore byte2 & 2 (Conquer the World)
+	CtwGame* ctw_campaign = nullptr;  // GameAccess::conquest_game: the campaign of a CtW battle (sim/ctw_tactical.hpp)
 	bool multiplayer = false;     // semaphore byte0 & 4
 	bool field_battle = false;    // semaphore byte2 & 0x10 (field_battle_enable)
 	int32_t ai_speed = 1;         // GameAccess::ai_speed (strategy cadence 200 / ai_speed)

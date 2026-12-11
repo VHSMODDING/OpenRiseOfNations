@@ -291,7 +291,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille, issue des batailles, carte et joueurs du jeu tactique ; reste 3c couche CtW du jeu tactique, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
+   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique ; reste 3c bonus, raretés, renforts, barbares, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1398,4 +1398,27 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   Halicarnasse, Latium, Montenotte, Lodi, Mantoue, Malte, Andes ; cartes générées jungle, arctique, steppe…).
 - Reste de 3c : bonus, raretés, techs ADM, bâtiments révélés, renforts, barbares, scripts du style, natives ctw du
   ScriptHost, lecture du résultat. Détail : `docs/ctw-spec.md` section 4.5.
+
+### 2026-12-11 — Conquête du monde (CtW), étape 3c (suite) : couche CtW du jeu tactique
+
+- `engine/sim/ctw_tactical.*` :
+  - `ctw_begin_battle` : drapeau ctw et `Game::ctw_campaign` ;
+  - `ctw_build_battle` :
+    - limite de temps ;
+    - techs ADM perdues avec la carte 0x1b ;
+    - bâtiments révélés ;
+    - natives ctw de la campagne dans l'hôte de script de la bataille ;
+    - script runtime du style comme script de scénario, script setup exécuté puis compute_all_territory ;
+  - `ctw_read_battle` : victoire, durée, armageddon, defeat_type, bonus du script du style.
+- `ctw_script.cpp` : `install_natives_into` sert aussi l'hôte de bataille (`ctw_install_battle_natives`). Les
+  builtins propres à l'hôte restent, sauf les bouchons de campagne.
+- Fonctions exposées : `lose_tech` et `explored_show_buildings` (production.hpp).
+- Réglage de mapgen : les cartes générées n'ont plus le drapeau LOAD_SCRIPT.
+- Constat : les octets +0x68fa, +0x690f et +0x6911 du Leader sim sont des compteurs de cartes bonus
+  (num_bonus_cards).
+- Tests :
+  - 120 batailles tactiques (3 graines) sans erreur de script, plus de 30 scripts runtime différents ;
+  - régression stratégique inchangée.
+- Écart connu : Hideaway gagne à l'image 1, car son setup dépend de la carte de Map::new_map. Détail :
+  `docs/ctw-spec.md` section 4.6.
 
