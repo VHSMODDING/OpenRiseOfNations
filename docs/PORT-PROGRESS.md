@@ -1600,16 +1600,15 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - Vérifications :
   - `--setup N --play 400 --tactical 3 --fast-reinforce --attack --actions` sur les graines 2, 3, 7, 11, 42, 77, 99
     et 123 : les cinq campagnes identiques au rejeu partout ;
-  - la graine 3 sort avec « stuck (step_ai 1 next_tribe 0) » dans The New World après la bataille perdue
-    « Tech Raid » ; ce blocage existe déjà à HEAD 610a50e (vérifié dans un worktree) et n'est pas corrigé ;
+  - la graine 3 sortait avec « stuck (step_ai 1 next_tribe 0) » dans The New World : corrigé le 2026-12-11 (voir
+    l'entrée « Blocage du choix 7 » du journal) ;
   - Alexandre et Napoléon avec `--tactical 2 --attack --actions --hero-test --talleyrand-test` : campagnes
     identiques au rejeu ; le héros guérit (202 → 182) ; alerte et sortie relevées ; Talleyrand conforme.
 - Non exercés par les tests : la notice 45 et le chemin des avions (les listes ARMIES n'ont pas d'avions).
 - Restent :
   - pointeurs d'aide (PointerWin, check_help_pointers, help_pointers_shown +0x5dc) et ConquestStartWin : tout ce
     système de tutoriel est absent du port ;
-  - blocage de la graine 3 (ci-dessus) ;
-  - TODO(handicap) dans costs.cpp.
+  - (blocage de la graine 3 et TODO(handicap) soldés le 2026-12-11.)
 
 ### 2026-12-11 — Handicap, stats de vitesse synchronisées, chronologie des batailles
 
@@ -1653,3 +1652,21 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     instantané et par rejeu : 45 % dans les deux cas ;
   - les empreintes changent à partir de ce lot (nouveaux champs du Leader parcourus, +0xa5e séparé) : europe f9000
     `17fd6c199710545d`.
+
+### 2026-12-11 — CtW : blocage du choix 7 (armées restées chez un ancien vassal)
+
+- Cause du blocage de la graine 3 (campagne des Hollandais, The New World, round 11) : l'Espagne, vassale du joueur,
+  se libère au round 9 (ConquestLeader::set_not_vassal @79fed0). Pour le joueur, l'original ne fait reculer aucune
+  armée (retreat est sauté) et laisse le choix 7 (dissoudre une armée) régler le surplus. Mais les trois armées du
+  joueur étaient toutes sur des nœuds espagnols, et la case 7 de ConquestWin::on_left_click n'accepte qu'un nœud du
+  joueur (ou de ses vassaux) : aucun clic n'est valable (erreur 0x323c), la phase IA reste en pause (step_ai 1,
+  next_tribe 0). Le port était fidèle : le blocage est un bug de l'original. Les appelants de retreat (Callers,
+  `re/calltrees/ctw_retreat_callers.txt`) confirment que rien d'autre ne rapatrie ces armées.
+- Correctif (`ctw_player_remove_army`, `engine/sim/ctw_turn.cpp`) : la règle de l'original est gardée ; seulement
+  quand aucune armée du joueur n'est sur ses propres nœuds, un nœud portant une de ses armées est aussi accepté.
+- ron-ctw-check : le message « stuck » donne aussi picking, nuke_effect, round, armées et nœuds ; sous CTW_LOG, un
+  choix 1 / 7 qu'aucun nœud n'accepte est signalé avec l'emplacement des armées du joueur.
+- Vérifications : `--setup N --play 400 --tactical 3 --fast-reinforce --attack --actions` sur les graines 2, 3, 7,
+  11, 42, 77, 99 et 123 : 5 campagnes sur 5 identiques au rejeu partout, aucun blocage (The New World de la graine 3
+  va au bout : 18 rounds, 7 batailles) ; Alexandre et Napoléon avec `--tactical 2 --attack --actions --hero-test
+  --talleyrand-test` : identiques au rejeu, héros 202 → 182.

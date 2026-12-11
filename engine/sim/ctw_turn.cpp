@@ -687,10 +687,20 @@ bool ctw_player_place_army(CtwGame& g, int node) {
 	return true;
 }
 
-// picking_node 7: one of the player's armies disbanded.
+// picking_node 7: one of the player's armies disbanded. The original takes only a node of the player (or of a
+// vassal) holding an army. When a vassal breaks free, set_not_vassal leaves the player's armies on its nodes; if
+// none of them is left on the player's own nodes, no click is ever accepted and the campaign hangs (a bug of the
+// original). Only in that case, a node holding one of the player's armies is taken too.
 bool ctw_player_remove_army(CtwGame& g, int node) {
 	if (g.win.picking_node != 7 || node < 0 || size_t(node) >= g.nodes.size()) return false;
-	if (master(g, node) != g.player_tribe || !has_army(g, node)) return false;
+	auto own_army = [&](int n) {
+		int32_t list = -1;
+		return get_army(g, n, &list) >= 0 && list == g.player_tribe;
+	};
+	bool stranded = true;
+	for (const CtwPiece& p : g.pieces[size_t(g.player_tribe)])
+		if (master(g, p.node) == g.player_tribe) stranded = false;
+	if (stranded ? !own_army(node) : (master(g, node) != g.player_tribe || !has_army(g, node))) return false;
 	remove_army(g, node);
 	g.win.picking_node = -1;
 	if (g.step_ai) g.next_tribe = 1;

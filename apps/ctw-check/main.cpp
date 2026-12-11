@@ -351,6 +351,16 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 					const bool ok = g.win.picking_node == 1 ? ctw_player_place_army(probe, int(n)) : ctw_player_remove_army(probe, int(n));
 					if (ok) done = act(g, g.win.picking_node == 1 ? CtwOpKind::PlaceArmy : CtwOpKind::RemoveArmy, int(n)) != 0;
 				}
+				if (!done && std::getenv("CTW_LOG")) {
+					// No node takes the pick: the interface would wait forever. Where the player's armies are.
+					std::printf("      no node takes picking %d (round %d step_ai %d next_tribe %d ret_from_scen %d)\n",
+					            g.win.picking_node, g.cur_round, g.step_ai, g.next_tribe, g.ret_from_scen);
+					for (const auto& pc : g.pieces[size_t(g.player_tribe)]) {
+						const int32_t o = g.nodes[size_t(pc.node)].owner;
+						std::printf("        army at node %d (%s) owner %d vassal_of %d\n", pc.node,
+						            g.nodes[size_t(pc.node)].id.c_str(), o, o >= 0 ? g.leaders[size_t(o)].vassal_of : -1);
+					}
+				}
 				if (!done) g.win.picking_node = -1;
 				continue;
 			}
@@ -454,8 +464,10 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 				return 1;
 			}
 			if (s == 0 && g.ret_from_scen >= 0 && !g.win.invade && g.win.picking_node != 1 && g.win.picking_node != 7) {
-				std::printf("    play: stuck (ret_from_scen %d step_ai %d next_tribe %d)\n", g.ret_from_scen, g.step_ai,
-				            g.next_tribe);
+				std::printf("    play: stuck (ret_from_scen %d step_ai %d next_tribe %d picking %d nuke_effect %d ai_nuke %d "
+				            "valid_tribes %zu round %d armies %d nodes %d)\n", g.ret_from_scen, g.step_ai, g.next_tribe,
+				            g.win.picking_node, g.win.nuke_effect, g.win.ai_nuke, g.valid_tribes.size(), g.cur_round,
+				            g.num_armies(g.player_tribe), g.nodes_controlled(g.player_tribe, false));
 				return 1;
 			}
 		}
