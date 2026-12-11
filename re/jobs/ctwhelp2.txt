@@ -1,0 +1,7 @@
+re/decomp/ctwhelp2
+ConquestIFace::on_mouse_move
+ConquestWin::draw_links
+ConquestIFace::on_button_clicked
+ConquestIFace::on_left_click
+ConquestWin::on_button_clicked
+ConquestWin::post_turn_processing

@@ -599,7 +599,17 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 				// Scenario, general powers and AI production scripts (sim/script_host.hpp).
 				const ron::sim::ScriptLoadReport srep = ron::sim::script_host_load(*_game, files, path, sc);
 				for (const std::string& e : srep.errors) std::fprintf(stderr, "script: %s\n", e.c_str());
-				if (g_ctw) ron::sim::ctw_build_battle(*_game, *g_ctw);  // the campaign's layer: cards, scripts, reinforcements
+				if (g_ctw) {
+					ron::sim::ctw_build_battle(*_game, *g_ctw);  // the campaign's layer: cards, scripts, reinforcements
+					// Game::run: ConquestStartWin::exec(0) before the first frame, then the hero's pointer.
+					_ctwWin.loc = [this](uint32_t off, const std::string& fb) {
+						const std::string t = locStrings().translated_at_offset(off);
+						return t.empty() ? fb : t;
+					};
+					_ctwWin.tr = [this](const std::string& e) { return e.empty() ? e : locStrings().lookup_any(e); };
+					_ctwWin.open(*g_ctw, false);
+					_ctwPointerPending = true;
+				}
 				_curView = ron::sim::make_view(*_game);
 				_prevView = _curView;
 				indexPrevView();
@@ -2870,6 +2880,7 @@ void MapRenderer::handleKey(const KeyEvent& event) {
 		if (event.keyCode == 36 || event.keyCode == 76) _popupResult = 0;
 		return;
 	}
+	if (g_ctw && _ctwWin.key(event.keyCode)) return;
 	if (_sviewOn && _sview.goal_dialog_open() && (event.keyCode == 53 || event.keyCode == 36)) {  // Esc / Return close
 		_sview.close_goal_dialog();
 		return;
@@ -3082,7 +3093,11 @@ void MapRenderer::drawFrame(int dw, int dh) {
 	if (_lastFrame > 0) _timeMs += std::min(0.1, now - _lastFrame) * 1000.0;
 	_lastFrame = now;
 	advanceFarmsTo(_farmFrame + uint32_t(_timeMs * 0.015) - uint32_t(before * 0.015));  // 15 simulation frames a second
-	const bool modal = _inPopup || (_sviewOn && _sview.goal_dialog_open()) || _gameMenu != 0;
+	if (_ctwPointerPending && !_ctwWin.modal() && g_ctw && _game) {
+		_ctwPointerPending = false;
+		_ctwWin.showBattlePointer(*g_ctw, *_game, localPlayer());
+	}
+	const bool modal = _inPopup || (_sviewOn && _sview.goal_dialog_open()) || _gameMenu != 0 || (g_ctw && _ctwWin.modal());
 	// The game is over for the local player: after the notice has played, offer the way back (ENDGAMEWIN's role).
 	if (_sviewOn && _sview.game_is_over() && !_overOffered) {
 		if (_overMs < 0) _overMs = _timeMs;
@@ -3114,6 +3129,15 @@ void MapRenderer::drawFrame(int dw, int dh) {
 void MapRenderer::advanceFarmsTo(uint32_t frame) {
 	if (_game) return;  // the simulation grows its farms (Farms::inc_time); syncSimFarms copies the state
 	for (; _farmFrame < frame; _farmFrame++) ron::farms_inc_time(_farms, _farmSeed);
+}
+
+void MapRenderer::testCtwCloseObjectives() {
+	while (_ctwWin.key(36)) {
+	}
+	if (_ctwPointerPending && g_ctw && _game) {
+		_ctwPointerPending = false;
+		_ctwWin.showBattlePointer(*g_ctw, *_game, localPlayer());
+	}
 }
 
 bool MapRenderer::snapshotTo_width_height_scale(const std::string& path, int w, int h, float scale) {
@@ -4308,6 +4332,7 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 	_hud.layout(_uiW, _uiH);
 	if (!hudVisible()) {  // ui_hide (or H): only the script layers
 		if (_sviewOn) _sview.draw(_ui, pres(), scriptEnv());
+		if (g_ctw) _ctwWin.draw(_ui, _uiW, _uiH, scriptEnv().project);
 		drawChat();
 		drawDiplo();
 		drawGameMenu();
@@ -4322,6 +4347,7 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 	_hud.draw(_ui, _hudState);
 	// MessageWin, AnimNotice, ScreenArrowSpline, the modal windows (docs/ui-port.md "Script UI").
 	if (_sviewOn) _sview.draw(_ui, pres(), scriptEnv());
+	if (g_ctw) _ctwWin.draw(_ui, _uiW, _uiH, scriptEnv().project);
 	drawChat();
 	drawDiplo();
 	drawGameMenu();
@@ -5525,6 +5551,8 @@ void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t 
 		_diploPress = right ? -1 : diploAt(p, nullptr);
 		return;
 	}
+	if (g_ctw && !right && _ctwWin.mouse(int(p.x), int(p.y), false)) return;
+	if (g_ctw && _ctwWin.modal()) return;
 	if (_sviewOn && modalMouse_up(p, false)) return;
 	_playerSpeed[kClicks]++;  // Achieve player speed: every click in the game, the minimap ones and the main map ones apart
 	if (hudVisible() && _hud.captures(int(p.x), int(p.y))) {
@@ -5606,6 +5634,8 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 		if (!right && i >= 0 && i == pressed) diploClick(i, who, m);
 		return;
 	}
+	if (g_ctw && !right && _ctwWin.mouse(int(p.x), int(p.y), true)) return;
+	if (g_ctw && _ctwWin.modal()) return;
 	if (_sviewOn && (_sview.modal()) && modalMouse_up(p, true)) return;
 	if (_pingPick && !right && !_pingPath.empty()) {
 		// Options::picked_spot: fewer than 3 control points -> PING at the point; else the last coordinate and
@@ -5901,6 +5931,11 @@ bool MapRenderer::runGlobalOption_param(int option, int param) {
 		}
 		case 89: if (!_inPopup) openGameMenu(1); return true;  // OPTION_MENU (F10)
 		case 90: if (!_inPopup) openOptions(); return true;    // OPTION_OPTIONS (F11)
+		case 93:                                                         // OPTION_OBJECTIVES: ConquestStartWin in CtW
+			if (_inPopup) return true;
+			if (g_ctw) _ctwWin.open(*g_ctw, true);
+			else if (_sviewOn) _sview.open_goal_dialog();
+			return true;
 		case 153:                                                        // OPTION_PAUSE
 			if (!(sp && sp->pause_disabled) && !g_lan) _paused = !_paused;
 			return true;

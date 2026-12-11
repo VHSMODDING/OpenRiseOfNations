@@ -551,9 +551,10 @@ Known gaps:
   v × 100 / (ctw_great_thinker_discount + 100) per card, and ObjectData::train_time of research
   v × 100 / (ctw_great_thinker_time + 100) per card (after the relics).
 - Gaps:
-  - the help pointers (ConquestWin::check_help_pointers / show_help_pointer, ConquestGame +0x5dc
-    help_pointers_shown), among them the one Game::run shows on the hero at a battle's start (0x689c), and the
-    battle's start window (ConquestStartWin): the port has no PointerWin;
+  - the help pointers and ConquestStartWin are ported since 2026-12-12 (apps/shared/ctw_win.cpp,
+    apps/shared/ctw_battle_win.*), drawn flat. Differences: pointer distances in map coordinates, lock_scroll
+    ignored, HELP_TRIBUTE (bit 11) never shown (no trigger in the exe), and the allies' tribute is paid once
+    (the original pays it again each time the window reopens);
   - the front end's flow: see section 5.
 - `ron-ctw-check --tactical N --fast-reinforce` brings the reinforcements in at tick 2. It prints the start
   armies' units and each army's place and destination. On seed 7, all five campaigns place them on generated

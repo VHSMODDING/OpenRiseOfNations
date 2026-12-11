@@ -289,7 +289,7 @@ Liste soldée le 2026-12-10 (voir le journal) ; la dernière (alerte 2683 du hé
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares, interface 2D (4) et sauvegardes par journal (5) ; renforts, actions du joueur, négociation et barges des armées sur l'eau faits ; avions des armées, conquest_wonders, popup Talleyrand, héros CtW, noms de villes et cartes de grands penseurs faits le même jour ; carte 3D non portée par choix ; restent les bulles d'aide (PointerWin, ConquestStartWin), absentes du port). (« Règles CBP » retiré le
+   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares, interface 2D (4) et sauvegardes par journal (5) ; renforts, actions du joueur, négociation et barges des armées sur l'eau faits ; avions des armées, conquest_wonders, popup Talleyrand, héros CtW, noms de villes et cartes de grands penseurs faits le même jour ; carte 3D non portée par choix ; bulles d'aide (PointerWin), fenêtre ConquestStartWin et tribut des alliés faits le 2026-12-12). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1606,8 +1606,7 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     identiques au rejeu ; le héros guérit (202 → 182) ; alerte et sortie relevées ; Talleyrand conforme.
 - Non exercés par les tests : la notice 45 et le chemin des avions (les listes ARMIES n'ont pas d'avions).
 - Restent :
-  - pointeurs d'aide (PointerWin, check_help_pointers, help_pointers_shown +0x5dc) et ConquestStartWin : tout ce
-    système de tutoriel est absent du port ;
+  - (pointeurs d'aide et ConquestStartWin faits le 2026-12-12 : voir l'entrée « Bulles d'aide » du journal) ;
   - (blocage de la graine 3 et TODO(handicap) soldés le 2026-12-11.)
 
 ### 2026-12-11 — Handicap, stats de vitesse synchronisées, chronologie des batailles
@@ -1670,3 +1669,37 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   11, 42, 77, 99 et 123 : 5 campagnes sur 5 identiques au rejeu partout, aucun blocage (The New World de la graine 3
   va au bout : 18 rounds, 7 batailles) ; Alexandre et Napoléon avec `--tactical 2 --attack --actions --hero-test
   --talleyrand-test` : identiques au rejeu, héros 202 → 182.
+
+### 2026-12-12 — CtW : bulles d'aide, fenêtre « Objectifs de la bataille », tribut des alliés
+
+- Bulles d'aide de la carte (ConquestWin::check_help_pointers / show_help_pointer, `apps/shared/ctw_win.cpp`) :
+  - les 22 entrées CONQUESTHELPPOINTER de conquest.xml (rang = bit de `help_pointers_shown`, ConquestGame
+    +0x5dc), textes par l'aide du jeu ; une seule bulle à la fois, croix pour fermer, case « Afficher les
+    conseils » (préférence `opt.show_hints`, 1 par défaut) ; le bit est posé même conseils coupés ;
+  - au début du tour du joueur, dans l'ordre de l'original : vassal 19 / 20 (Pacte de Varsovie), allié 17, armée
+    0, espionnage 21, dépôt 2, ressource rare 14, capitale ennemie 3, négociation 4, carte 5, infrastructure 6 / 7 ;
+  - sur événement : début 1 et barbares 10 sur « Attaque ! », mouvement 13 et soutien 12 au milieu des flèches,
+    survol d'une carte : merveille 15 ($NUM0 = ctw_wonder_min_civics), stratégique 9, tactique 8. La bulle 11
+    (TRIBUTE) n'a aucun déclencheur dans l'exe ;
+  - `help_pointers_shown` est gardé dans le journal (second nombre de la ligne « prefs », facultatif à la
+    lecture) et rétabli par le rejeu.
+- Tribut des alliés (`ctw_battle_start_tribute`, `engine/sim/ctw_battle.cpp`) : au début d'une bataille avec un ou
+  deux alliés punks, chacun verse ctw_ally_failure_comp au joueur (CtwBattle::ally_tribute) ; appelé après
+  ctw_setup_battle dans l'attaque, la défense contre une invasion et l'espionnage.
+- Fenêtre « Objectifs de la bataille » (ConquestStartWin, `apps/shared/ctw_battle_win.*`) : ouverte avant la
+  première image de la bataille (la partie attend), puis de nouveau par OPTION_OBJECTIVES (93 ; hors CtW, la
+  fenêtre des objectifs du scénario) :
+  - les deux camps (renforts, alliés, cartes bonus jouées), le titre et la description du style (Introduction)
+    ou le conseil du script (Plus d'informations), « Commencer » ou « Fermer » ;
+  - avant elle, la notice du tribut des alliés (0x3048 / 0x305c) ;
+  - en la fermant, la bulle sur le héros (bit 18, 0x689c) ou, une fois celle-là vue, sur un général spécial
+    d'une carte (bit 16, 0x68b0) ; la bulle suit l'unité.
+- Écarts : dessin à plat (pas l'art CtW) ; distances des bulles en coordonnées de carte ; lock_scroll ignoré ;
+  l'original repaie le tribut des alliés à chaque réouverture de la fenêtre (bug non repris).
+- Tests d'instantané : `RON_CTW_TEST=attack` (bulle 1 sur « Attaque ! »), `battle` (la fenêtre au début de la
+  bataille), `battle-pointer` (fenêtre fermée, bulle du héros).
+- Vérifications : instantanés des campagnes 0 à 3 (bulles armée, vassal, début), fenêtre de la campagne 0
+  (Samnite War, en français), bulles d'Alexandre et de Napoléon ; régression ron-ctw-check `--setup N --play 400 --tactical 3
+  --fast-reinforce --attack --actions` sur les graines 2, 3, 7, 11, 42, 77, 99 et 123 : 5 campagnes sur 5
+  identiques au rejeu, aucun blocage ; Alexandre et Napoléon (`--hero-test --talleyrand-test`) identiques au
+  rejeu, héros 202 → 182.

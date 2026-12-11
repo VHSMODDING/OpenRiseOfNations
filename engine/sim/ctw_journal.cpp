@@ -58,7 +58,7 @@ std::string ctw_journal_write(const CtwJournal& j) {
 	o << "opts " << j.opts.player_tribe << " " << j.opts.difficulty << " " << j.opts.seed << " " << int(j.opts.random_nations)
 	  << " " << int(j.opts.random_bonuses) << " " << esc(j.opts.player_name) << "\n";
 	o << "title " << esc(j.title) << " " << j.round << "\n";
-	o << "prefs " << int(j.skip_attack) << "\n";
+	o << "prefs " << int(j.skip_attack) << " " << j.help_pointers_shown << "\n";
 	for (const CtwOp& op : j.ops) {
 		if (op.kind == CtwOpKind::Battle) {
 			const CtwBattleResult& r = op.result;
@@ -123,6 +123,8 @@ bool ctw_journal_read(const std::string& text, CtwJournal& j, std::string* err) 
 			int sk = 0;
 			l >> sk;
 			j.skip_attack = sk != 0;
+			uint32_t help = 0;
+			if (l >> help) j.help_pointers_shown = help;  // absent from the first saves
 		} else if (tag == "state") {
 			if (j.ops.empty() || j.ops.back().kind != CtwOpKind::Battle) {
 				if (err) *err = "a battle state without its battle";
@@ -353,6 +355,7 @@ bool ctw_replay(CtwGame& g, const GameFiles& files, const Rules& rules, const Ct
 	}
 	g.ui = nullptr;
 	if (ui.bad) return fail("a popup the journal does not answer");
+	g.help_pointers_shown = j.help_pointers_shown;
 	return true;
 }
 

@@ -5,16 +5,19 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <unordered_map>
 
 #include "assets/strings.hpp"
+#include "assets/xml.hpp"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 
 #include "frontend.hpp"
 #include "savegame.hpp"
+#include "sim/ctw_internal.hpp"
 #include "sim/ctw_tactical.hpp"
 #include "sim/rules_xml.hpp"
 #include "stb/stb_image.h"
@@ -93,6 +96,7 @@ bool CtwSession::load(const std::string& dir, std::string* err) {
 void CtwSession::autosave() {
 	if (save_path.empty() || !game) return;
 	journal.round = game->cur_round;
+	journal.help_pointers_shown = game->help_pointers_shown;
 	std::ofstream out(save_path, std::ios::binary);
 	out << ctw_journal_write(journal);
 }
@@ -103,7 +107,8 @@ bool CtwWin::init(FrontEnd& fe, ron::gfx::UiRenderer& ui, CtwSession& s) {
 	fe_ = &fe;
 	ui_ = &ui;
 	s_ = &s;
-	if (s.game) {
+	loadHelpPointers();
+	if (s.game) {  // back from a battle: ConquestWin::exec(1) clears begin_turn
 		s.game->ui = this;
 		mode_ = Mode::Map;
 		if (!loadMap()) return false;
@@ -178,6 +183,7 @@ void CtwWin::startCampaign() {
 		mode_ = Mode::Pick;
 		return;
 	}
+	helpCheckPending_ = true;  // ConquestWin::clear: begin_turn
 	const CtwGame& g = *s_->game;
 	std::string intro = s_->campaign.intro;
 	if (!g.victory_conditions.empty()) intro += "\n\n" + g.victory_conditions;
@@ -192,8 +198,10 @@ void CtwWin::testStart(int entry) {
 		aiPause_ = 0;
 		tick();
 	}
+	tick();  // the player's turn: its help pointers (begin_turn)
 	// RON_CTW_TEST: a window to check in the snapshot ("negotiate": with the first nation offered; "army": an army
-	// picked up; "card": the first strategic card being played).
+	// picked up; "card": the first strategic card being played; "attack": an army sent to attack; "battle": that attack
+	// launched, App::snapshot then draws the battle's first frame).
 	const char* t = std::getenv("RON_CTW_TEST");
 	if (t && s_->game && ctw_waiting(*s_->game) == CtwWait::PlayerTurn) {
 		CtwGame& g = *s_->game;
@@ -208,6 +216,24 @@ void CtwWin::testStart(int entry) {
 		} else if (what == "army") {
 			const std::vector<CtwPiece>& mine = g.pieces[size_t(g.player_tribe)];
 			if (!mine.empty()) clickNode(mine[0].node);
+		} else if (what == "attack" || what.rfind("battle", 0) == 0) {  // turns end until an attack is open, then the army takes it (HELP_START); "battle" launches it
+			for (int turn = 0; turn < 12 && g.available_links.empty() && !g.game_end; ++turn) {
+				endTurn();
+				for (int i = 0; i < 20000 && ctw_waiting(g) != CtwWait::PlayerTurn && !g.game_end; ++i) {
+					aiPause_ = 0;
+					if (g.win.picking_node == 1 || g.win.picking_node == 7)  // armies to place or disband: the first node
+						for (size_t n = 0; n < g.nodes.size() && (g.win.picking_node == 1 || g.win.picking_node == 7); ++n)
+							clickNode(int(n));
+					tick();
+				}
+				tick();
+			}
+			hideHelpPointer(-1);
+			if (!g.available_links.empty()) {
+				clickNode(g.available_links[0].first);
+				clickNode(g.alink(0).to);
+				if (what.rfind("battle", 0) == 0) attack();
+			}
 		} else if (what == "card") {
 			const CtwLeader& L = g.leaders[size_t(g.player_tribe)];
 			for (size_t i = 0; i < L.bonus_cards.size(); ++i)
@@ -413,11 +439,22 @@ int CtwWin::pick_wonder(CtwGame& g, const std::vector<int32_t>& wonders) {
 }
 
 void CtwWin::tick() {
+	if (s_->in_battle || s_->battle_pending) helpVisible_ = false;  // ConquestWin::close: PointerWin::clear
 	if (busy_ || mode_ != Mode::Map || !s_->game || s_->in_battle || s_->battle_pending) return;
 	busy_ = true;
 	CtwGame& g = *s_->game;
 	g.ui = this;
 	drainErrors();
+	// ConquestWin::post_turn_processing: begin_turn (a new turn, or a campaign started or loaded) checks the turn's
+	// help pointers once the player's turn is up; the arrows' pointers (draw_links) come with every frame.
+	if (g.ret_from_scen < 0 && !g.game_end) {
+		if (helpCheckPending_ || g.win.begin_turn) {
+			helpCheckPending_ = false;
+			g.win.begin_turn = 0;
+			checkHelpPointers();
+		}
+		helpOnArrows();
+	}
 	if (g.ret_from_scen >= 0 || g.win.picking_node >= 0) piece_ = -1;
 	if (g.win.negotiate_with >= 0 && offerWith_ != g.win.negotiate_with) resetOffer(g.win.negotiate_with);
 	if (g.game_end) {
@@ -514,8 +551,10 @@ void CtwWin::clickNode(int node) {
 		} else if (piece_ >= 0) {
 			CtwOp op = op_of(CtwOpKind::Drop, piece_);
 			op.v = {node};
+			const int dropped = piece_;
 			piece_ = -1;
 			act(op);
+			helpAfterOrder(dropped);
 			if (g.win.cur_link >= 0) cardSel_.assign(g.leaders[size_t(g.player_tribe)].bonus_cards.size(), 0);
 		} else {
 			// pick up one of the player's armies there: one without orders first
@@ -532,6 +571,7 @@ void CtwWin::clickNode(int node) {
 				p.loc = overrun ? 0x319c : 0x31b0;
 				error_ = popupText(p), errorFrames_ = 240;
 			} else {
+				if (best >= 0 && best == g.attacking_piece) hideHelpPointer(-1);  // its attack is taken back
 				piece_ = best;
 			}
 		}
@@ -610,6 +650,7 @@ void CtwWin::saveCampaign(bool quiet) {
 	CtwJournal& j = s_->journal;
 	j.title = s_->campaign.name + " - " + tribeName(g.player_tribe);
 	j.round = g.cur_round;
+	j.help_pointers_shown = g.help_pointers_shown;
 	if (s_->save_path.empty()) {
 		std::string name = g.map_id + " - " + tribeName(g.player_tribe);
 		for (char& c : name)
@@ -651,6 +692,7 @@ void CtwWin::loadCampaign(const std::string& path) {
 	mode_ = Mode::Map;
 	news_.clear();
 	sel_ = link_ = -1;
+	helpCheckPending_ = true;
 	if (!loadMap()) {
 		modal("The campaign's map image could not be read.", {"OK"});
 		s_->game.reset();
@@ -681,6 +723,7 @@ void CtwWin::draw(int ui_w, int ui_h) {
 		ui_->next_layer();
 		button(btns_[i], int(i) == hot_);
 	}
+	if (mode_ == Mode::Map) drawHelpPointer(ui_w, ui_h);
 }
 
 void CtwWin::layoutPick(int ui_w, int ui_h) {
@@ -976,6 +1019,7 @@ void CtwWin::drawMap(int ui_w, int ui_h) {
 							                 return;
 				                 cardSel_[i] = !cardSel_[i];
 			                 }});
+			btns_.back().card = int(i);
 			y += 26;
 		}
 		addBtn("Attack!", [this]() { attack(); });
@@ -997,6 +1041,7 @@ void CtwWin::drawMap(int ui_w, int ui_h) {
 				continue;  // tactical
 			addBtn("Play: " + g.card_name(c, true), [this, i]() { setMode(kCtwPickCard, int(i)); },
 			       g.no_negotiation_text.empty());
+			btns_.back().card = int(i);
 		}
 		y += 4;
 		line(f, "Diplomacy", argb(255, 230, 210, 150));
@@ -1220,9 +1265,11 @@ bool CtwWin::mouseDown(int x, int y, bool right) {
 		if (mode_ == Mode::Map && s_->game && !busy_) cancelPicking();
 		return true;
 	}
+	if (mode_ == Mode::Map && helpMouseDown(x, y)) return true;
 	for (Btn& b : btns_)
 		if (b.r.contains(x, y)) {
 			if (b.enabled && b.act) {
+				if (mode_ == Mode::Map) hideHelpPointer(-1);
 				fe_->click();
 				const auto act = b.act;  // the action may rebuild btns_
 				act();
@@ -1246,9 +1293,12 @@ bool CtwWin::mouseDown(int x, int y, bool right) {
 
 void CtwWin::mouseMoved(int x, int y) {
 	mx_ = x, my_ = y;
+	const int was = hot_;
 	hot_ = -1;
 	for (size_t i = 0; i < btns_.size(); ++i)
 		if (btns_[i].r.contains(x, y)) hot_ = int(i);
+	if (hot_ >= 0 && hot_ != was && btns_[size_t(hot_)].card >= 0 && mode_ == Mode::Map && s_->game)
+		helpOnCard(btns_[size_t(hot_)].card);
 }
 
 void CtwWin::scroll(int x, int y, double notches) {
@@ -1273,4 +1323,266 @@ bool CtwWin::key(const KeyEvent& e) {
 		return true;
 	}
 	return false;
+}
+
+// ---------------------------------------------------------------- the help pointers (PointerWin)
+
+// conquest.xml CONQUESTWIN: the CONQUESTHELPPOINTER list (name, round, lock), in the order of help.xml's
+// CONQUESTHELPPOINTERS entries and of help_pointers_shown's bits.
+void CtwWin::loadHelpPointers() {
+	helpEntries_.clear();
+	try {
+		ron::for_each_element(ron::parse_xml(s_->files->read_text("Data/conquest.xml")), "CONQUESTHELPPOINTER",
+		                      [&](const ron::XmlElement& e) { helpEntries_.push_back({e.get("name"), e.get_int("round", -1)}); });
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "ctw: help pointers: %s\n", e.what());
+	}
+}
+
+bool CtwWin::nodeXY(int node, int* x, int* y) const {
+	const CtwGame& g = *s_->game;
+	if (node < 0 || size_t(node) >= g.nodes.size()) return false;
+	const int k = s_->campaign.find_country(g.nodes[size_t(node)].id);
+	if (k < 0) return false;
+	*x = int(s_->campaign.countries[size_t(k)].x), *y = int(s_->campaign.countries[size_t(k)].y);
+	return true;
+}
+
+// ConquestWin::show_help_pointer: the entry's text ($TRIBE0 / $NUM0 from `arg`), its bit set in help_pointers_shown
+// (even with the hints off: PointerWin::exec then shows nothing), unless a pointer is already up.
+void CtwWin::showHelpPointer(int index, const HelpTarget& t, const std::string& arg) {
+	if (helpVisible_ || index < 0 || size_t(index) >= helpEntries_.size()) return;
+	CtwGame& g = *s_->game;
+	std::string text = fe_->helpFor(helpEntries_[size_t(index)].name);
+	if (!arg.empty())
+		for (const char* tag : {"$TRIBE0", "$NUM0"})
+			for (size_t p; (p = text.find(tag)) != std::string::npos;) text.replace(p, std::strlen(tag), arg);
+	g.help_pointers_shown |= 1u << index;
+	helpIndex_ = index;
+	if (!prefs::get_int("opt.show_hints", 1) || text.empty()) return;  // player_profile.prefs 0x8000000 "Show Hints"
+	helpVisible_ = true;
+	helpTarget_ = t;
+	helpText_ = text;
+}
+
+void CtwWin::hideHelpPointer(int index) {
+	if ((helpVisible_ && helpIndex_ == index) || index < 0) helpVisible_ = false;
+}
+
+// ConquestWin::check_help_pointers @76d2d0: the pointers of this turn (CONQUESTHELPPOINTER round == num_turns), in
+// the original's order. Only the first one shows (show_help_pointer does nothing while one is up). The original
+// measures in world coordinates from the player's capital; here the map's (the same nearest node in practice).
+void CtwWin::checkHelpPointers() {
+	CtwGame& g = *s_->game;
+	const int P = g.player_tribe;
+	if (P < 0 || helpEntries_.empty()) return;
+	const int turn = g.num_turns;
+	auto due = [&](int i) { return size_t(i) < helpEntries_.size() && helpEntries_[size_t(i)].round == turn; };
+	auto shown = [&](int i) { return ((g.help_pointers_shown >> i) & 1u) != 0; };
+	int ox = 0, oy = 0;
+	const bool origin = nodeXY(g.leaders[size_t(P)].capital, &ox, &oy);
+	auto dist = [&](int node) {
+		int x = 0, y = 0;
+		if (!origin || !nodeXY(node, &x, &y)) return -1;
+		const double dx = double(x - ox), dy = double(y - oy);
+		return int(std::sqrt(dx * dx + dy * dy));
+	};
+	auto nearest_tribe = [&](auto pred) {
+		int best = -1, bd = -1;
+		for (int k = 0; k < kCtwTribes; ++k) {
+			const CtwLeader& L = g.leaders[size_t(k)];
+			if (!L.valid || !L.active || !pred(k)) continue;
+			const int d = dist(L.capital);
+			if (d >= 0 && (best < 0 || d < bd)) best = k, bd = d;
+		}
+		return best;
+	};
+	auto nearest_node = [&](auto pred) {
+		int best = -1, bd = -1;
+		for (size_t n = 0; n < g.nodes.size(); ++n) {
+			if (!pred(g.nodes[n], int(n))) continue;
+			const int d = dist(int(n));
+			if (d >= 0 && (best < 0 || d < bd)) best = int(n), bd = d;
+		}
+		return best;
+	};
+	HelpTarget t;
+	bool vassal = false;
+	if (due(19) && !shown(19) && !shown(20)) {  // HELP_STARTING_VASSAL (_PLURAL for the Soviets' Warsaw Pact)
+		const int k = nearest_tribe([&](int k) { return g.leaders[size_t(k)].vassal_of == P; });
+		if (k >= 0) {
+			t.node = g.leaders[size_t(k)].capital;
+			showHelpPointer(g.strategic_nukes && P == 13 && k == 12 ? 20 : 19, t, tribeName(k));
+			vassal = true;
+		}
+	}
+	if (!vassal) {
+		int ally = -1;
+		if (due(17) && !shown(17)) ally = nearest_tribe([&](int k) { return g.leaders[size_t(P)].stances[size_t(k)] == 2; });
+		if (ally >= 0) {
+			t.node = g.leaders[size_t(ally)].capital;
+			showHelpPointer(17, t, tribeName(ally));  // HELP_STARTING_ALLY
+		} else if (due(0) && !shown(0) && !g.pieces[size_t(P)].empty()) {
+			t.node = g.pieces[size_t(P)][0].node;
+			showHelpPointer(0, t);  // HELP_ARMY
+		}
+	}
+	bool spy = false;
+	if (g.strategic_nukes && due(21) && !shown(21)) {
+		showHelpPointer(21, {-1, -1, "Espionage"});  // HELP_ESPIONAGE
+		spy = true;
+	}
+	if (!g.hide_supply_depots && !spy && due(2) && !shown(2)) {  // HELP_SUPPLY
+		const int n = nearest_node([](const CtwNode& c, int) { return (c.flags & kCtwNodeSupplyDepot) != 0; });
+		if (n >= 0) showHelpPointer(2, {n, -1, {}});
+	}
+	if (due(14) && !shown(14)) {  // HELP_RARE_RES
+		const int n = nearest_node([](const CtwNode& c, int) { return c.rare_resource >= 0; });
+		if (n >= 0) showHelpPointer(14, {n, -1, {}});
+	}
+	if (due(3) && !shown(3)) {  // HELP_CAPITAL: an enemy's
+		const int n = nearest_node([&](const CtwNode& c, int i) { return g.node_master(i) != P && (c.flags & kCtwNodeCapital); });
+		if (n >= 0) showHelpPointer(3, {n, -1, {}});
+	}
+	if (g.no_negotiation_text.empty() && due(4) && !shown(4)) showHelpPointer(4, {-1, -1, "Negotiate"});  // HELP_DIPLO
+	if (due(5) && !shown(5)) showHelpPointer(5, {-1, -1, "Buy a card"});                                    // HELP_CARD
+	if (due(6) && !shown(6)) showHelpPointer(6, {g.leaders[size_t(P)].capital, -1, {}});                    // HELP_INFRA
+	if (due(7) && !shown(7)) showHelpPointer(7, {-1, -1, "Build up"});                                      // HELP_BUY_INFRA
+}
+
+// ConquestWin::on_left_click, an army dropped: with an attack, HELP_START at the start button the first time, then
+// HELP_BARBARIAN once for an attack on an unclaimed (barbarian) territory.
+void CtwWin::helpAfterOrder(int piece) {
+	CtwGame& g = *s_->game;
+	const int P = g.player_tribe;
+	if (P < 0 || piece < 0 || size_t(piece) >= g.pieces[size_t(P)].size()) return;
+	const int at = g.pieces[size_t(P)][size_t(piece)].attack_node;
+	if (at < 0) return;
+	if (!(g.help_pointers_shown & 2u)) showHelpPointer(1, {-1, -1, "Attack!"});
+	else if (!(g.help_pointers_shown & (1u << 10)) && g.nodes[size_t(at)].owner < 0) showHelpPointer(10, {-1, -1, "Attack!"});
+}
+
+// ConquestWin::draw_links: an army of the player with a move (not the one picked up) shows HELP_MOVE at the middle
+// of its arrow; during an attack, an army of the player that can support it (no orders, linked to the target)
+// shows HELP_SUPPORT at the middle of its support arrow.
+void CtwWin::helpOnArrows() {
+	CtwGame& g = *s_->game;
+	const int P = g.player_tribe;
+	if (P < 0) return;
+	const std::vector<CtwPiece>& mine = g.pieces[size_t(P)];
+	for (size_t i = 0; i < mine.size(); ++i) {
+		const CtwPiece& p = mine[i];
+		if ((int(i) != piece_ || g.win.picking_node == 1) && p.move_node >= 0 && !(g.help_pointers_shown & (1u << 13))) {
+			showHelpPointer(13, {p.node, p.move_node, {}});
+			return;
+		}
+	}
+	if (g.attacking_piece < 0 || size_t(g.attacking_piece) >= mine.size() || (g.help_pointers_shown & (1u << 12))) return;
+	const int target = mine[size_t(g.attacking_piece)].attack_node;
+	if (target < 0) return;
+	for (size_t i = 0; i < mine.size(); ++i) {
+		const CtwPiece& p = mine[i];
+		if (int(i) == g.attacking_piece || p.moved || p.move_node >= 0 || p.attack_node >= 0 || p.node < 0) continue;
+		const auto& links = g.nodes[size_t(p.node)].links;
+		if (std::any_of(links.begin(), links.end(), [&](const CtwNodeLink& l) { return l.to == target; })) {
+			showHelpPointer(12, {p.node, target, {}});
+			return;
+		}
+	}
+}
+
+// ConquestIFace::on_mouse_move over a card: a Wonder of the World card (type 1) shows HELP_WONDER_CARD with
+// ctw_wonder_min_civics, another strategic card (data[0]) HELP_STRATEGIC_CARD, a tactical one (data[1])
+// HELP_TACTIC_CARD, each once.
+void CtwWin::helpOnCard(int card) {
+	CtwGame& g = *s_->game;
+	const int P = g.player_tribe;
+	if (P < 0 || card < 0 || size_t(card) >= g.leaders[size_t(P)].bonus_cards.size()) return;
+	const int type = g.leaders[size_t(P)].bonus_cards[size_t(card)].type;
+	if (type < 0 || size_t(type) >= g.crules->bonus_cards.items.size()) return;
+	const auto& d = g.crules->bonus_cards.items[size_t(type)].data;
+	const uint32_t s = g.help_pointers_shown;
+	HelpTarget t;
+	for (const Btn& b : btns_)
+		if (b.card == card) t.button = b.label;
+	if (type == 1 && !(s & (1u << 15)))
+		showHelpPointer(15, t, std::to_string(ron::sim::ctw::K(g, "ctw_wonder_min_civics")));
+	else if (d[0] != 0 && type != 1 && !(s & (1u << 9)))
+		showHelpPointer(9, t);
+	else if (d[1] != 0 && !(s & (1u << 8)))
+		showHelpPointer(8, t);
+}
+
+// PointerWin: the hint's text (font 14, text_rect 220 wide), its close button and the "Show Hints" check box, with
+// an arrow to what it points at.
+void CtwWin::drawHelpPointer(int ui_w, int ui_h) {
+	if (!helpVisible_ || mode_ != Mode::Map) return;
+	float tx = -1, ty = -1;
+	if (!helpTarget_.button.empty()) {
+		for (const Btn& b : btns_)
+			if (b.label.compare(0, helpTarget_.button.size(), helpTarget_.button) == 0) {
+				tx = float(b.r.l), ty = float(b.r.t + b.r.h() / 2);
+				break;
+			}
+	} else {
+		float x0, y0;
+		if (nodeScreen(helpTarget_.node, &x0, &y0)) {
+			float x1, y1;
+			if (helpTarget_.node2 >= 0 && nodeScreen(helpTarget_.node2, &x1, &y1)) tx = (x0 + x1) / 2, ty = (y0 + y1) / 2;
+			else tx = x0, ty = y0;
+		}
+	}
+	const int f = ui_->font(14, -1), fs = ui_->font(10, -1);
+	const ron::FontMetrics* m = ui_->font_metrics(f);
+	const int lh = m ? m->line_height : 16;
+	const int w = 310, pad = 13;
+	const std::vector<std::string> lines = wrap(*ui_, f, helpText_, w - 2 * pad - 20);
+	const int h = pad * 2 + int(lines.size()) * lh + 22;
+	// Beside the target, away from it by the arrow's length (bg_offset 46, 47), kept on the screen.
+	int x = tx < 0 ? (ui_w - kPanelW - w) / 2 : int(tx) + 46, y = ty < 0 ? ui_h / 3 : int(ty) - h - 47;
+	if (tx >= 0 && x + w > ui_w - 4) x = int(tx) - 46 - w;
+	if (y < 4) y = ty < 0 ? 4 : int(ty) + 47;
+	x = std::clamp(x, 4, std::max(4, ui_w - w - 4)), y = std::clamp(y, 4, std::max(4, ui_h - h - 4));
+	ui_->next_window();
+	if (tx >= 0) {
+		const float ax = float(std::clamp(int(tx), x, x + w)), ay = float(std::clamp(int(ty), y, y + h));
+		const float d = std::hypot(tx - ax, ty - ay);
+		for (float s = 0; s < d; s += 3) {
+			const float u = s / std::max(1.0f, d);
+			ui_->fill(ax + (tx - ax) * u - 2, ay + (ty - ay) * u - 2, 4, 4, argb(255, 255, 230, 120));
+		}
+		ui_->fill(tx - 5, ty - 5, 10, 10, argb(255, 255, 230, 120));
+	}
+	ui_->fill(float(x), float(y), float(w), float(h), argb(240, 44, 38, 30));
+	ui_->frame(float(x), float(y), float(w), float(h), argb(255, 200, 170, 100));
+	ui_->next_layer();
+	helpRect_ = {x, x + w, y, y + h};
+	int ly = y + pad;
+	for (const std::string& l : lines) {
+		ui_->text(f, l, float(x + pad), float(ly), kWhite, kBlack);
+		ly += lh;
+	}
+	helpClose_ = {x + w - 5 - 18, x + w - 5, y + 5, y + 5 + 18};  // but_offset 5, 5; okay 18 x 18
+	ui_->fill(float(helpClose_.l), float(helpClose_.t), 18, 18, argb(255, 90, 70, 40));
+	ui_->text_centered(f, "x", helpClose_, kWhite, kBlack);
+	helpCheck_ = {x + pad, x + pad + 150, y + h - pad - 12, y + h - pad};
+	const bool on = prefs::get_int("opt.show_hints", 1) != 0;
+	ui_->frame(float(helpCheck_.l), float(helpCheck_.t + 1), 10, 9, kWhite);
+	if (on) ui_->fill(float(helpCheck_.l + 2), float(helpCheck_.t + 3), 6, 5, kWhite);
+	ui_->text(fs, fe_->tr("Show Hints"), float(helpCheck_.l + 16), float(helpCheck_.t), kWhite, kBlack);
+	ui_->next_layer();
+}
+
+// PointerWin's clicks: okay closes it, the check box flips "Show Hints" (PointerWin::on_check_clicked); a click
+// elsewhere on it is taken.
+bool CtwWin::helpMouseDown(int x, int y) {
+	if (!helpVisible_ || !helpRect_.contains(x, y)) return false;
+	if (helpClose_.contains(x, y)) {
+		fe_->click();
+		helpVisible_ = false;
+	} else if (helpCheck_.contains(x, y)) {
+		fe_->click();
+		prefs::set_int("opt.show_hints", prefs::get_int("opt.show_hints", 1) ? 0 : 1);
+	}
+	return true;
 }
