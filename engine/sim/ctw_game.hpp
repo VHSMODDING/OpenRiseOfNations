@@ -169,6 +169,9 @@ struct CtwBattle {
 	std::vector<int32_t> allied_punks;     // the player's allies that support without a slot (non-default styles)
 	int32_t barbarian_tribe = -1, barbarian_continent = -1;
 	int32_t tileset = -1;  // the territory's tileset (TileSet::available_tilesets index; build_conquest_game)
+	// ConquestGame::start_add_armies by start slot (start_who holds the leader indexes): card 5 adds one; the start
+	// armies on the battle map (ConquestGame::build_units) are not built yet.
+	std::array<int32_t, 8> start_add_armies{};
 	std::string runtime_script, setup_script, objective, victory_message, defeat_message, custom_map;
 };
 
@@ -254,6 +257,7 @@ public:
 	std::vector<CtwColonyState> colonies;
 	std::array<std::vector<CtwPiece>, kCtwTribes> pieces;
 	std::vector<std::string> continents;      // the continent names, by index
+	std::vector<std::string> barbarian_files;  // by continent: its barbarians' nation file (default barbarians.xml)
 	std::vector<std::string> bonus_card_deck;  // keys of conquest_bonus_cards, in deck order
 	std::vector<int32_t> continents_captured;
 	std::vector<CtwTribeInfo> tribes;

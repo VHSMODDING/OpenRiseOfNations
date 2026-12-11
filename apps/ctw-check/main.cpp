@@ -36,6 +36,7 @@ void build_tactical(ron::sim::CtwGame& g) {
 	const std::vector<int32_t> seats = net::apply_setup(sc, st, 1);
 	net::ctw_apply_battle_header(sc, g);
 	sim::Rules rules = *g.rules;
+	sim::ctw_battle_rules(rules, g);
 	sim::start_game(rules, sim::GameSetup());
 	auto game = std::make_unique<sim::Game>();
 	sim::ctw_begin_battle(*game, g);
@@ -55,6 +56,10 @@ void build_tactical(ron::sim::CtwGame& g) {
 	            res.bonus_amt, res.bonus_text.empty() ? "" : (" \"" + res.bonus_text.substr(0, 40) + "\"").c_str(),
 	            g.reinforcements.size(), g.reinforcements.empty() ? -1 : g.reinforcements[0].time);
 	for (const std::string& e : rep.errors) std::printf("          script error: %s\n", e.c_str());
+	if (g.battle.barbarian_tribe >= 0)
+		std::printf("          barbarians: tribe %d %s (%s)\n", g.battle.barbarian_tribe,
+		            ron::bhs::to_utf8(rules.tribes[size_t(g.battle.barbarian_tribe)].name).c_str(),
+		            ron::bhs::to_utf8(rules.tribes[size_t(g.battle.barbarian_tribe)].file).c_str());
 	for (int32_t who = 0; who < sim::kNumLeaders; who++) {
 		const sim::Leader& l = game->leaders[size_t(who)];
 		if (!(l.flags & sim::leaderflag::kValid) || who == sim::kGaiaWho) continue;
@@ -66,7 +71,9 @@ void build_tactical(ron::sim::CtwGame& g) {
 		std::printf("          leader %d tribe %-10s team %d diplos", who, size_t(l.tribe) < g.tribes.size() ? g.tribes[size_t(l.tribe)].key.c_str() : "?",
 		            game->info.team[size_t(who & 7)]);
 		for (int32_t i = 0; i < 8; i++) std::printf(" %d", l.diplos(i));
-		std::printf("  units %d cities %d\n", units, l.city_num);
+		int cards = 0;
+		for (uint8_t n : l.num_bonus_cards) cards += n;
+		std::printf("  units %d cities %d cards %d\n", units, l.city_num, cards);
 	}
 }
 int tactical_built = 0;
