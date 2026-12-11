@@ -238,6 +238,24 @@ int run_diplo_response_script(CtwGame& g, const std::string& offer, int who, int
 
 void offer_clear(CtwDiploOffer& o) { o = CtwDiploOffer(); }
 
+int run_battle_override(CtwGame& g, const std::string& from, const std::string& to, const std::string& player,
+                        const std::string& enemy, int32_t turn, int32_t age, int32_t terr_str, int32_t reinf,
+                        int32_t enemy_reinf, int32_t allies, int32_t enemy_allies, std::string* result) {
+	result->clear();
+	if (!g.scripts || g.battle_script_file.empty()) return bhs::Runtime::kNotFound;
+	g.scripts->g = &g;
+	bhs::Runtime& rt = g.scripts->rt;
+	if (!rt.find_script(W("battle_override"))) return bhs::Runtime::kNotFound;
+	VP info = bhs::make_string(U16(), bhs::SC_VAR), sub1 = bhs::make_string(U16(), bhs::SC_VAR),
+	   sub2 = bhs::make_string(U16(), bhs::SC_VAR);
+	const int st = rt.run_script(W("battle_override"), {S(from), S(to), S(player), S(enemy), I(turn), I(age), I(terr_str),
+	                                                    I(reinf), I(enemy_reinf), I(allies), I(enemy_allies), info, sub1, sub2});
+	if (st != bhs::Runtime::kOk) return st;
+	if (rt.return_value) *result = N(bhs::value_string(rt.return_value.get()));
+	g.battle_info_text = N(bhs::value_string(info.get()));
+	return st;
+}
+
 void offer_swap_tribes(CtwDiploOffer& o) {
 	std::swap(o.tribe, o.tribe2);
 	std::swap(o.tribe_trib, o.tribe2_trib);
@@ -406,12 +424,16 @@ void install_natives(CtwScripts& sc) {
 		if (!c.args.empty()) fill_array(c.args[0], v);
 		return VP();
 	});
-	// ConquestStyles::get_num_times_played: how often the player fought that battle style (0 before any battle).
+	// get_num_times_played @9e6710 (ConquestStyles::get_style_index: category key, style id): the style's
+	// times_played, -1 without such a style.
 	def("get_num_times_played", [G](NativeCall& c) {
-		const U16 key = c.arg_str(0) + u"/" + c.arg_str(1);
-		for (const auto& e : G().times_played)
-			if (iequals(W(e.first), key)) return I(e.second);
-		return I(0);
+		const CtwGame& g = G();
+		const int32_t cat = g.crules->game_cats.find_key(c.arg_str(0));
+		if (cat < 0 || size_t(cat) >= g.styles.size()) return I(-1);
+		const std::string id = N(c.arg_str(1));
+		for (const CtwBattleStyle& s : g.styles[size_t(cat)])
+			if (s.id == id) return I(s.times_played);
+		return I(-1);
 	});
 
 	// ---- nations
