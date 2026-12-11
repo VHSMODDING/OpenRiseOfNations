@@ -289,7 +289,8 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
-   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW. (« Règles CBP » retiré le
+   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1 et 2a faites le
+   2026-12-11 ; reste 2b scripts / tours / IA / diplomatie / cartes, 3 batailles, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1315,3 +1316,17 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - Étape 1 faite : `engine/sim/ctw_campaign.*` charge conquest/CTW_*_Map_01.xml (ROOT, pays et liens à sens unique
   comme écrits, colonies, continents, tribus, styles de bataille, pioche de cartes bonus, nations valides).
   `ron-ctw-check` : les 5 campagnes se chargent, tous les liens se résolvent, tous les fichiers de tribus existent.
+
+### 2026-12-11 — Conquête du monde (CtW), étape 2a : état de campagne et mise en place
+
+- `engine/sim/ctw_game.*` : état (CtwGame, nœuds, chefs, liens, pièces, colonies, cartes) et `ctw_setup_game`,
+  portage de set_setupwin_data, ConquestLeaders::init / ConquestLeader::init / generate_name, load_country_data
+  (CountryInfo), setup_conquest_game, make_card_list (vérifié en asm, table de saut), get_name des cartes,
+  ConquestColonies::init, transfer_to, add_army, get_city_name, assign_bonuses. Règles CtW : `Data/conquestrules.xml`
+  (`load_ctw_rules`, catégories via le nouveau `load_category_list` public de rules_tribes.cpp).
+- Constats : les propriétaires désignent les tribus globales (KEY de rules.xml) ; la carte World a les KEY 11 / 12
+  inversées, fichiers dans l'ordre global. Le nom du chef du joueur survit à ConquestLeader::init. Deux cartes
+  nommées par les données n'existent pas (« Oil Economic Boom », « Eureka »), comme dans le jeu.
+- Décompilation complémentaire `re/decomp/ctw2` (`re/jobs/ctw2.txt` : pièces, styles, leaders, nœuds, ConquestWin,
+  Tribes::init). `ron-ctw-check --setup [graine]` : les 5 campagnes se mettent en place (détail dans
+  docs/ctw-spec.md section 2). Pas encore : script d'initialisation, tours, IA, diplomatie (étape 2b).

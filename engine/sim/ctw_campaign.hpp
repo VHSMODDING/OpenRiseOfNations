@@ -32,7 +32,7 @@ struct CtwCountry {
 // COLONY (RARE children): an off-map holding that pays tribute.
 struct CtwColony {
 	std::string id, name, owner, wonder;
-	int32_t tribute = 0, value = 0;
+	int32_t tribute = -1, value = 0;  // tribute -1: absent
 	std::vector<std::string> rares;
 };
 
