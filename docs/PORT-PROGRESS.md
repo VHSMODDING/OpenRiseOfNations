@@ -1703,3 +1703,37 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   --fast-reinforce --attack --actions` sur les graines 2, 3, 7, 11, 42, 77, 99 et 123 : 5 campagnes sur 5
   identiques au rejeu, aucun blocage ; Alexandre et Napoléon (`--hero-test --talleyrand-test`) identiques au
   rejeu, héros 202 → 182.
+
+### 2026-12-12 — Rendu : faces des unités (coques, boucliers, roues troués)
+
+- Symptôme : bateaux et canons « troués » en jeu (coque de la trirème invisible, frégate creuse, affût du canon
+  absent), alors que le visualiseur les montrait entiers.
+- Cause : les unités et les projectiles étaient dessinés avec le culling inversé (`flip_cull`), pour compenser la
+  base miroir scale(s, -s, s) de GuyOut::draw. Or D3D fait le culling en espace écran, quelle que soit la matrice
+  monde : l'original applique CULL CCW tel quel, comme le port le faisait déjà pour les drapeaux (même base) et les
+  bâtiments. Inversé, on voyait la face intérieure : invisible sur un modèle fermé (fantassin), mais les maillages
+  ouverts (coques, bouclier et roues du canon) perdaient leurs faces extérieures.
+- Correctif (`apps/shared/game.cpp`) : plus d'inversion pour les unités (drawUnitGraphic…) ni pour les projectiles.
+- Vérifications : instantanés de tut1 avec frégate, galion, ironclad, trirème, cuirassé et canon sur l'eau et sur la
+  plage (coques, rames et affût présents) ; bataille de Napoléon (soldats, chevaux, canons, bâtiments corrects).
+- Reste vu au passage : un liseré de couleur d'équipe au bord des zones transparentes, visible seulement de très
+  près (filtrage bilinéaire de l'alpha, que le test alpha × 4 de Unit Blend laisse passer).
+
+### 2026-12-12 — Mise à jour depuis les releases GitHub, version 1.0.0
+
+- `apps/shared/updater.*` : au premier passage dans le menu, un fil en arrière-plan lit la dernière release de
+  VHSMODDING/OpenRiseOfNations (`api.github.com/.../releases/latest`) avec curl (fourni par macOS et Windows 10+ ;
+  sous Windows lancé sans fenêtre console). Le tag est lu à partir de son premier chiffre (`v1.2.0` → 1.2.0) et
+  comparé, nombre par nombre, à la version de l'app.
+- Si la release est plus récente, le menu principal propose : **Download** (ouvre dans le navigateur le `.dmg` de
+  la release sur Mac, le zip contenant « windows » sous Windows, sinon la page de la release), **Later**, **Skip
+  this version** (pref `SkippedUpdate`). Pref `CheckUpdates=0` ou `RON_NO_UPDATE_CHECK` coupent la vérification ;
+  `RON_UPDATE_API` pointe vers un autre dépôt pour les tests.
+- La version de l'app vient du fichier `VERSION` (passé en `-DRON_VERSION` par `build-mac.sh` et `build-sdl.sh`),
+  affichée en bas à droite du menu principal. `VERSION` passe à 1.0.0.
+- `open_url` ajouté à la couche plateforme (NSWorkspace sur Mac, SDL_OpenURL pour SDL).
+- Pour qu'une release soit proposée, ses fichiers doivent s'appeler `OpenRiseOfNations-<version>.dmg` et
+  `OpenRiseOfNations-windows.zip` (noms que produisent `package-mac.sh` et la CI Windows).
+- Vérifications : comparaison de versions (0.1.1 < 1.0.0, 1.10.0 > 1.9.2, v1.0 < 1.0.1) ; dépôt sans release :
+  rien de proposé ; release réelle d'un autre dépôt (RON_UPDATE_API) : version, page et `.dmg` bien trouvés, et
+  rien de proposé quand l'app est plus récente.
