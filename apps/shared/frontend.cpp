@@ -2,6 +2,7 @@
 #include "frontend.hpp"
 #include "assets/strings.hpp"
 #include "savegame.hpp"
+#include "updater.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -794,6 +795,9 @@ void FrontEnd::drawMain(const Layout& L) {
 	textAt_text_x_y_color(f14, path, float(edit.l + 8), float(edit.t + (edit.h() - fh) / 2), kWhite);
 	popupButton_label_state_font(L.change, "Change…", (_pressed == kChange ? 2 : _hover == kChange ? 1 : 0), f14);
 	textAt_text_x_y_color(f14, "Your game files are ready.", float(L.label_x), float(L.edit.b + 10), kSecondary);
+	// This build's version, under the folder row on the right (the update check compares it with GitHub's).
+	const std::string ver = std::string("Version ") + updater::current_version();
+	textAt_text_x_y_color(f14, ver, float(L.change.r - _ui.text_width(f14, ver)), float(L.edit.b + 10), kSecondary);
 }
 
 void FrontEnd::drawList(const Layout& L) {
@@ -1133,6 +1137,20 @@ void FrontEnd::showCtw() {
 }
 
 void FrontEnd::tick() {
+	// Update check (updater.hpp): started with the first menu frame, offered on the main menu once it answers.
+	updater::start_check();
+	if (_screen == kMain && !_popup.open && !_updateOffered) {
+		updater::Release r;
+		if (updater::take_newer(r)) {
+			_updateOffered = true;
+			const std::string text = "A new version of OpenRiseOfNations is available: " + r.version + " (you have " +
+			                         updater::current_version() + ").\n\nDownload it now?";
+			openDialog(text, {"Download", "Later", "Skip this version"}, [r](int b, const std::string&) {
+				if (b == 0 && !open_url(r.file_url)) open_url(r.page_url);
+				else if (b == 2) updater::skip(r.version);
+			});
+		}
+	}
 	if (_ctwClose) {
 		_ctwClose = false;
 		_ctwWin.reset();

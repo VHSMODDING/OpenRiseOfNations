@@ -13,6 +13,8 @@ SRCS_APP=(apps/sdl/*.cpp apps/shared/*.cpp platform/common/*.cpp platform/gl/*.c
 INC=(-I engine -I platform/gl -I platform/common -I platform/audio -I apps/sdl -I apps/shared -I third_party)
 # -ffp-contract=off: no fused multiply-add, so the simulation computes bit for bit what the Mac build computes.
 CXXFLAGS=(-std=c++17 -O2 -ffp-contract=off -Wall -Wno-unused-parameter -Wno-sign-compare)
+# This build's version (VERSION), for the update check (apps/shared/updater.cpp).
+CXXFLAGS+=("-DRON_VERSION=\"$(cat VERSION 2>/dev/null || echo 0.0.0)\"")
 
 if [[ "$TARGET" == "windows" ]]; then
 	CXX=x86_64-w64-mingw32-g++
@@ -44,7 +46,7 @@ pids=()
 for src in engine/*/*.cpp "${SRCS_APP[@]}"; do
 	obj="$OUT/obj/$(echo "$src" | tr '/' '_' | sed 's/\.cpp$/.o/')"
 	OBJS+=("$obj")
-	if [[ ! -f "$obj" || "$src" -nt "$obj" || -n "$(find "$(dirname "$src")" engine platform/gl platform/common platform/audio apps/sdl apps/shared -name '*.hpp' -newer "$obj" 2>/dev/null | head -1)" ]]; then
+	if [[ ! -f "$obj" || "$src" -nt "$obj" || ( "$src" == apps/shared/updater.cpp && VERSION -nt "$obj" ) || -n "$(find "$(dirname "$src")" engine platform/gl platform/common platform/audio apps/sdl apps/shared -name '*.hpp' -newer "$obj" 2>/dev/null | head -1)" ]]; then
 		"$CXX" "${FLAGS[@]}" -c "$src" -o "$obj" &
 		pids+=($!)
 		if (( ${#pids[@]} >= 8 )); then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi

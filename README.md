@@ -55,6 +55,12 @@ every step.
    [docs/windows.md](docs/windows.md#lan-multiplayer-windows-and-mac-together)). The menus work with the mouse or the
    keyboard (arrows, Return, Esc).
 
+**Updates.** The Main Menu shows the app's version and checks the project's
+[GitHub releases](https://github.com/VHSMODDING/OpenRiseOfNations/releases) when it opens. When a newer release is
+out, it offers to download it (the `.dmg` on a Mac, the Windows zip on a PC); **Skip this version** stops it asking
+about that one. To turn the check off, add `CheckUpdates=0` to `settings.txt`
+(`~/Library/Application Support/OpenRiseOfNations/` on a Mac, `%APPDATA%\OpenRiseOfNations\OpenRiseOfNations\` on Windows).
+
 Requirements: macOS 12 Monterey or newer, any Mac with Metal (all Apple Silicon Macs and most Intel Macs from 2012 on).
 
 **Windows:** download `OpenRiseOfNations-windows.zip`, unzip it and run `OpenRiseOfNations.exe` (an SDL2 / OpenGL build

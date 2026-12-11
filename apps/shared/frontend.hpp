@@ -237,6 +237,7 @@ private:
 	std::unique_ptr<OptionsWin> _opts;  // Options & Profiles
 	std::unique_ptr<CtwWin> _ctwWin;    // Conquer the World
 	bool _ctwClose = false;
+	bool _updateOffered = false;  // the update dialog was shown this run
 	// The game setup screen (kSetupScreen).
 	struct SetupGeo {
 		const ron::XmlElement *pw = nullptr, *rw = nullptr;  // PLAYERSWINSOLO / MP, RULESWIN

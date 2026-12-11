@@ -99,3 +99,6 @@ std::string pick_folder(void* parent, const std::string& title, const std::strin
 
 // The directory of the running executable (resources next to it), with a trailing separator.
 std::string exe_dir();
+
+// Opens a web address in the user's browser (the update download). False when it could not.
+bool open_url(const std::string& url);
