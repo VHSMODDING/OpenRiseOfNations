@@ -291,7 +291,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique ; reste 3c bonus, raretés, renforts, barbares, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
+   bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique ; reste 3c effets des cartes, arrivée des renforts, barbares, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1421,4 +1421,11 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - régression stratégique inchangée.
 - Écart connu : Hideaway gagne à l'image 1, car son setup dépend de la carte de Map::new_map. Détail :
   `docs/ctw-spec.md` section 4.6.
+- Suite :
+  - cartes tactiques choisies par l'IA (tirages du Random de campagne) et comptées dans num_bonus_cards ;
+  - raretés de campagne (rare_conquest) ;
+  - liste des renforts : 10 heures d'arrivée tirées, une armée par voisin. Avec `--tactical`, 0 à 3 renforts par
+    bataille.
+  - Reste : effets des 38 cartes, placement et arrivée des renforts, barbares, lecture des merveilles et villes,
+    interface (4).
 

@@ -172,6 +172,13 @@ struct CtwBattle {
 	std::string runtime_script, setup_script, objective, victory_message, defeat_message, custom_map;
 };
 
+// ReinforcementArmy (0x24): an army of a neighbouring territory joining the battle. who 0 the player's side, 1 the
+// enemy's; time in seconds (the arrival times are cumulative draws); the place on the battle map is not computed
+// yet (find_reinforcement_loc, -1).
+struct CtwReinforcement {
+	int32_t time = 0, placed = 0, who = 0, node = -1, loc_x = -1, loc_y = -1, dest_x = -1, dest_y = -1;
+};
+
 // What process_results reads from the tactical game (filled by the front end, stage 3c, or by a test).
 struct CtwBattleCity {  // a city of the battle tied to a territory (City flags 0x11; its conquest node)
 	int32_t player = -1, node = -1;
@@ -275,6 +282,7 @@ public:
 	// conquestrules.xml's), and the battle being set up / fought.
 	std::vector<std::vector<CtwBattleStyle>> styles;
 	CtwBattle battle;
+	std::vector<CtwReinforcement> reinforcements;  // setup_reinforcements (ConquestGame::reinforcements)
 	int32_t cur_espionage_level = 0, no_gov_hero = 0;
 	std::string battle_info_text;  // battle_override's advice text (the attack mouse-over)
 	std::vector<std::string> tileset_names;  // tilesets.xml in order (TileSet::available_tilesets; node tileset index)
@@ -363,6 +371,10 @@ bool ctw_player_bribe_invasion(CtwGame& g);
 // ConquestGame::process_results @798940 and ConquestWin::exec's return from the battle (ConquestWin::clear, then
 // ret_from_scen 0): the campaign takes the battle's outcome; ctw_run_ai_phase then goes on with the round.
 void ctw_battle_finished(CtwGame& g, const CtwBattleResult& r);
+// ConquestGame::setup_reinforcements @789d70, its campaign part: ten cumulative arrival times drawn from the campaign
+// Random (min / max_arrival_time), then one army per neighbour of the target held by a side and holding an army
+// (the attacker's side: available armies). build_conquest_game calls it last (sim/ctw_tactical.hpp does).
+void ctw_setup_reinforcements(CtwGame& g);
 
 // Leader queries the interface needs (ConquestLeader).
 int32_t ctw_attitude(const CtwGame& g, int who, int other);  // get_attitude @7a2e80

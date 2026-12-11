@@ -355,11 +355,19 @@ stock skirmish header, since a generated map has no script.
 Known gaps:
 - Hideaway ends at frame 1 with a victory: its setup has to create the defender's generals, and its map is the
   game's Map::new_map, which is not ported.
+- Ported since:
+  - setup_scenario_bonuses, its card part: every computer leader's campaign tribe runs select_tactical_cards,
+    which draws from the campaign Random. The parties select for a default style, except against the player on
+    the easy levels; the others clear. Each selected card with data[1] counts in num_bonus_cards.
+  - setup_scenario_rares: rare_conquest from the tribe's rares and its colonies' rares, unless an enemy holds
+    card 4.
+  - setup_reinforcements, its campaign part (`ctw_setup_reinforcements`, called last as the game does): ten
+    cumulative arrival times drawn from the campaign Random, then one army per neighbour of the target. The
+    attacker's side needs available armies there, the defender's side an army.
 - Not ported yet:
-  - setup_scenario_bonuses (38 card cases);
-  - setup_scenario_rares;
+  - the 38 card effects;
   - the card 0x19 reveal;
-  - setup_reinforcements (arrival times from the campaign Random, then the armies' arrival);
+  - the reinforcements' places and arrival (find_reinforcement_loc, wonder 0x211);
   - barbarians (Tribe::set_barbarian);
   - the wonders destroyed and the cities read back for process_results;
   - the front end's flow (stage 4).
