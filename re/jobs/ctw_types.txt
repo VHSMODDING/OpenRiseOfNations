@@ -1,0 +1,4 @@
+re/types/ctw.txt
+^Conquest.*
+^Tribes$
+^Tribe$

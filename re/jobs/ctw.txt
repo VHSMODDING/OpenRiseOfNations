@@ -1,0 +1,15 @@
+re/decomp/ctw
+ConquestGame::.*
+ConquestLeader::.*
+ConquestCountries::.*
+ConquestMapLoader::.*
+ConquestMap::.*
+ConquestBonusCard::.*
+ConquestBonusCardTypes::.*
+ConquestNode::.*
+ConquestColonies::.*
+ConquestDiploOffer::.*
+ConquestNegResults::.*
+ConquestNews::.*
+ConquestLoadGame::.*
+ConquestSaveGame::.*

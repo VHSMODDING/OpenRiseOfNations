@@ -289,7 +289,8 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
-   placement et victoire par la course aux techs faites le 2026-12-11. Restent : CTW, règles CBP.
+   placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW. (« Règles CBP » retiré le
+   2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
    bibliothèque, fin d'âge « Information précoce ») ; reliquat dans « Simplifications connues ».
@@ -1303,3 +1304,14 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   chargement. Couleurs du sol gardées de l'ombrage initial.
 - Nouvelle référence europe f3000 : digest `4cf6f800a9f7828a` rng `844d1361` (avant : `a41d2f0273a90cfa` /
   `0e32099d`), auto-contrôle OK, instantané f1500 re-sauvegardé identique. Rendu de la base vérifié (snapshot).
+
+### 2026-12-11 — Conquête du monde (CtW), étape 1 : données de campagne
+
+- « Règles CBP » retiré du reste à faire : rien de ce nom dans l'exe ni les données (balancerules.txt /
+  Data/balance.xml sont l'outil interne UnitBalance).
+- CtW découpé en 5 étapes (`docs/ctw-spec.md`) : données, état et tours, batailles, interface, sauvegardes.
+  Décompilation des classes de règles (`re/decomp/ctw`, 279 fonctions, `re/jobs/ctw.txt`) et dispositions du PDB
+  (`re/types/ctw.txt`, `re/jobs/ctw_types.txt`).
+- Étape 1 faite : `engine/sim/ctw_campaign.*` charge conquest/CTW_*_Map_01.xml (ROOT, pays et liens à sens unique
+  comme écrits, colonies, continents, tribus, styles de bataille, pioche de cartes bonus, nations valides).
+  `ron-ctw-check` : les 5 campagnes se chargent, tous les liens se résolvent, tous les fichiers de tribus existent.
