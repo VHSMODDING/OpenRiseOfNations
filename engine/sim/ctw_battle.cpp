@@ -1,6 +1,7 @@
 // Conquer the World battles, the strategic side (docs/ctw-spec.md section 4): the battle styles (ConquestStyles),
 // the pick of a style for an attack and the GameInfo of the tactical game (ConquestGame::setup_scenario).
 #include <algorithm>
+#include <array>
 #include <cctype>
 
 #include "sim/ctw_internal.hpp"
@@ -628,6 +629,35 @@ bool ctw_player_bribe_invasion(CtwGame& g) {
 	g.win.invade = 0;
 	g.reject_bribe = 0;
 	return true;
+}
+
+void ctw_setup_reinforcements(CtwGame& g) {
+	g.reinforcements.clear();
+	if (g.link < 0) return;
+	int32_t lo = g.crules->min_arrival_time, hi = g.crules->max_arrival_time;
+	std::array<int32_t, 10> times{};
+	for (int32_t& t : times) {
+		t = g.random.get(lo, hi);
+		lo += t, hi += t;
+	}
+	const CtwNodeLink lk = g.alink(g.link);
+	const int32_t att = master(g, lk.from), def = master(g, lk.to);
+	std::array<int32_t, 2> used{};
+	for (const CtwNodeLink& l : g.nodes[size_t(lk.to)].links) {
+		const int32_t j = l.to;
+		if (j < 0 || j == lk.from) continue;
+		const int32_t m = master(g, j);
+		bool joins = false;
+		if (m == att) joins = has_available_armies(g, j, true);
+		else if (m == def) joins = has_army(g, j) != 0;
+		if (!joins) continue;
+		CtwReinforcement r;
+		r.who = m != g.player_tribe;
+		r.time = times[size_t(std::min<int32_t>(used[size_t(r.who)]++, 9))] * 60;
+		r.node = j;
+		g.reinforcements.push_back(r);
+	}
+	// (Default styles then add the reinforcements of wonder 0x211 for the parties: with the battle map, later.)
 }
 
 void ctw_battle_finished(CtwGame& g, const CtwBattleResult& r) {

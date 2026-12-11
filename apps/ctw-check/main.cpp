@@ -46,13 +46,14 @@ void build_tactical(ron::sim::CtwGame& g) {
 	for (int f = 0; f < 300; ++f) game->do_frame();
 	const sim::CtwBattleResult res = sim::ctw_read_battle(*game, g);
 	std::printf("        tactical %s: %dx%d %s, seat %d, ages %d-%d victory %d time %d elim %d, frame %d, scripts %s%s%s "
-	            "(%zu errors), victory %d bonus %d%s\n",
+	            "(%zu errors), victory %d bonus %d%s, reinforcements %zu (first at %ds)\n",
 	            st.scenario.c_str(), game->world.xs, game->world.ys, sc.terrain.tileset.c_str(),
 	            seats.empty() ? -1 : seats[0], game->info.starting_technology, game->info.ending_technology,
 	            game->info.victory, game->info.time_limit, game->info.elimination, game->frame,
 	            game->scripts ? ron::bhs::to_utf8(game->scripts->scenario_script).c_str() : "-",
 	            rep.general_powers_script.empty() ? "" : " +general_powers", "", rep.errors.size(), res.victory,
-	            res.bonus_amt, res.bonus_text.empty() ? "" : (" \"" + res.bonus_text.substr(0, 40) + "\"").c_str());
+	            res.bonus_amt, res.bonus_text.empty() ? "" : (" \"" + res.bonus_text.substr(0, 40) + "\"").c_str(),
+	            g.reinforcements.size(), g.reinforcements.empty() ? -1 : g.reinforcements[0].time);
 	for (const std::string& e : rep.errors) std::printf("          script error: %s\n", e.c_str());
 	for (int32_t who = 0; who < sim::kNumLeaders; who++) {
 		const sim::Leader& l = game->leaders[size_t(who)];
