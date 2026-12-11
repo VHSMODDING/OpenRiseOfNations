@@ -36,13 +36,15 @@ struct Params {
 	int players = 2;                // 1..8
 	std::vector<int> teams;         // per player, -1 none (teammates start next to each other)
 	int start_town = 2;             // startingtowns: 0 Nomad, 1 City Center Only, 2 Small Town, 3 Large Town
+	std::string tileset;            // a tilesets.xml name imposed on the style's chances ("" none; CtW battles)
 };
 
 // Builds the scenario (header settings from a stock skirmish map, terrain, mountains, forests, players with their
 // starting towns, resources, goody boxes). Throws std::runtime_error when the install lacks what it needs.
 Scenario generate(const GameFiles& files, const Params& p);
 
-// A pseudo path naming a generated map in net::Setup::scenario ("random:<style>:<size>:<seed>:<players>:<town>").
+// A pseudo path naming a generated map in net::Setup::scenario
+// ("random:<style>:<size>:<seed>:<players>:<town>:<teams>[:<tileset>]").
 std::string encode(const Params& p);
 bool decode(const std::string& path, Params& p);
 

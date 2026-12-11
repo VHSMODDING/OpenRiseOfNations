@@ -527,6 +527,7 @@ void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, cons
 			for (const XNode* e : xml::children(list, u"TILESET")) tilesets.push_back(u8(xml::get_attrib(e, u"name")));
 		}
 	}
+	g.tileset_names = tilesets;
 	CardList country_cards = make_card_list(g, 1, true, true);
 	std::vector<CountryInfo> info(c.countries.size());
 	for (size_t i = 0; i < c.countries.size(); ++i) {

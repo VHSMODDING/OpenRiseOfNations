@@ -291,7 +291,7 @@ Liste soldée le 2026-12-10 (voir le journal). Reste seulement :
    Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
-   bataille, issue des batailles ; reste 3c application au jeu tactique, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
+   bataille, issue des batailles, carte et joueurs du jeu tactique ; reste 3c couche CtW du jeu tactique, 4 interface, 5 sauvegardes). (« Règles CBP » retiré le
    2026-12-11 : rien de ce nom dans l'exe ni les données ; un mod de règles passerait par les fichiers de Data/.)
 8. **Simplifications à reprendre** : soldées le 2026-12-10 (garnisons complètes avec avions, prélude
    ignore_orders, alertes / Armies::emergency, escorte d'artillerie IA, marché Maj / Alt, volet infrastructure,
@@ -1382,4 +1382,20 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   - de 5 à 58 batailles par campagne ;
   - fins de partie obtenues : capitale perdue, victoire alliée, dernier tour.
 - Détail : `docs/ctw-spec.md` section 4.4.
+
+### 2026-12-11 — Conquête du monde (CtW), étape 3c (début) : le jeu tactique d'une bataille
+
+- `engine/net/ctw_setup.*` : `ctw_battle_setup` transforme la bataille en `net::Setup`, que chaque front end
+  charge comme une partie ordinaire. La carte est :
+  - la carte du style (.scx) ;
+  - sinon une carte générée par notre générateur (CONQUESTMAP ou CONQUESTMAPSEA) avec le tileset du territoire.
+    Approximation documentée : Map::new_map n'est pas porté.
+  - Joueurs et équipes : la diplomatie d'origine est gardée sur une carte propre au style.
+  - Règles : via les options et `ctw_apply_battle_header`.
+- `mapgen::Params::tileset` : un tileset imposé, en 7e champ du chemin `random:`.
+- `CtwGame::tileset_names` conserve la liste de tilesets.xml.
+- `ron-ctw-check --tactical N` : 30 batailles construites et jouées 300 images sans échec (scénarios Thrace,
+  Halicarnasse, Latium, Montenotte, Lodi, Mantoue, Malte, Andes ; cartes générées jungle, arctique, steppe…).
+- Reste de 3c : bonus, raretés, techs ADM, bâtiments révélés, renforts, barbares, scripts du style, natives ctw du
+  ScriptHost, lecture du résultat. Détail : `docs/ctw-spec.md` section 4.5.
 

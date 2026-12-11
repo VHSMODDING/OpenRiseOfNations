@@ -253,7 +253,7 @@ std::string encode(const Params& p) {
 	std::string teams;
 	for (int t : p.teams) teams += (teams.empty() ? "" : ",") + std::to_string(t);
 	return "random:" + p.style + ":" + std::to_string(p.size) + ":" + std::to_string(p.seed) + ":" + std::to_string(p.players) + ":" +
-	       std::to_string(p.start_town) + ":" + teams;
+	       std::to_string(p.start_town) + ":" + teams + (p.tileset.empty() ? std::string() : ":" + p.tileset);
 }
 
 bool decode(const std::string& path, Params& p) {
@@ -281,6 +281,7 @@ bool decode(const std::string& path, Params& p) {
 			i = j + 1;
 		}
 	}
+	p.tileset = f.size() > 6 ? f[6] : std::string();
 	return true;
 }
 
@@ -344,6 +345,7 @@ Scenario generate(const GameFiles& files, const Params& in) {
 			}
 			roll -= c.second;
 		}
+		if (!p.tileset.empty() && known.count(lower(p.tileset))) tileset = p.tileset;  // (the roll is still drawn)
 	}
 
 	// ---- player starts: a ring (teammates next to each other), randomly rotated.

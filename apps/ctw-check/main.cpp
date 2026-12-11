@@ -13,6 +13,10 @@
 #include <set>
 
 #include "assets/files.hpp"
+#include "mapgen/mapgen.hpp"
+#include "net/ctw_setup.hpp"
+#include "net/setup.hpp"
+#include "sim/game.hpp"
 #include "sim/ctw_campaign.hpp"
 #include "sim/ctw_game.hpp"
 #include "sim/rules.hpp"
@@ -20,6 +24,41 @@
 namespace {
 
 bool g_attack = false;
+int g_tactical = 0;  // --tactical N: the first N battles of each campaign are built as tactical games
+
+// The battle as the front end builds it (net::ctw_battle_setup, Game::load), played for 300 frames by the AI.
+void build_tactical(ron::sim::CtwGame& g) {
+	using namespace ron;
+	const net::Setup st = net::ctw_battle_setup(g);
+	Scenario sc = mapgen::load_scenario(*g.files, st.scenario);
+	const std::vector<int32_t> seats = net::apply_setup(sc, st, 1);
+	net::ctw_apply_battle_header(sc, g);
+	sim::Rules rules = *g.rules;
+	sim::start_game(rules, sim::GameSetup());
+	auto game = std::make_unique<sim::Game>();
+	game->ctw = true;
+	net::apply_game_options(*game, st);
+	game->load(*g.files, sc, rules, g.seed);
+	for (int f = 0; f < 300; ++f) game->do_frame();
+	std::printf("        tactical %s: %dx%d %s, seat %d, ages %d-%d victory %d time %d elim %d, frame %d\n", st.scenario.c_str(),
+	            game->world.xs, game->world.ys, sc.terrain.tileset.c_str(), seats.empty() ? -1 : seats[0],
+	            game->info.starting_technology, game->info.ending_technology, game->info.victory, game->info.time_limit,
+	            game->info.elimination, game->frame);
+	for (int32_t who = 0; who < sim::kNumLeaders; who++) {
+		const sim::Leader& l = game->leaders[size_t(who)];
+		if (!(l.flags & sim::leaderflag::kValid) || who == sim::kGaiaWho) continue;
+		int units = 0;
+		for (int32_t o = 0; o < game->objects[size_t(who)].unit_mark; o++) {
+			const sim::Unit* u = game->unit(who, o);
+			units += u && u->alive();
+		}
+		std::printf("          leader %d tribe %-10s team %d diplos", who, size_t(l.tribe) < g.tribes.size() ? g.tribes[size_t(l.tribe)].key.c_str() : "?",
+		            game->info.team[size_t(who & 7)]);
+		for (int32_t i = 0; i < 8; i++) std::printf(" %d", l.diplos(i));
+		std::printf("  units %d cities %d\n", units, l.city_num);
+	}
+}
+int tactical_built = 0;
 uint32_t g_rng = 1;
 int rnd(int n) {
 	g_rng = g_rng * 1103515245u + 12345u;
@@ -48,6 +87,14 @@ void fight(ron::sim::CtwGame& g, int win_pct) {
 		            g.nodes[size_t(b.from)].id.c_str(), g.nodes[size_t(b.to)].id.c_str(),
 		            g.nodes[size_t(b.to)].owner >= 0 ? g.tribes[size_t(g.nodes[size_t(b.to)].owner)].key.c_str() : "free",
 		            st ? st->title.c_str() : "-", r.victory ? "won" : "lost");
+	if (tactical_built < g_tactical) {
+		tactical_built++;
+		try {
+			build_tactical(g);
+		} catch (const std::exception& e) {
+			std::printf("        tactical FAILED: %s\n", e.what());
+		}
+	}
 	ctw_battle_finished(g, r);
 }
 
@@ -150,6 +197,7 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 		            g.nodes_controlled(g.player_tribe, false));
 	std::printf("\n");
 	battles = battles_won = 0;
+	tactical_built = 0;
 	for (int t = 0; t < kCtwTribes; ++t) {
 		const auto& l = g.leaders[size_t(t)];
 		if (!l.valid) continue;
@@ -183,6 +231,8 @@ int main(int argc, char** argv) {
 		if (a == "--setup") {
 			setup = true;
 			if (i + 1 < argc && argv[i + 1][0] != '-') seed = uint32_t(std::strtoul(argv[++i], nullptr, 10));
+		} else if (a == "--tactical" && i + 1 < argc) {
+			g_tactical = std::atoi(argv[++i]);
 		} else if (a == "--attack") {
 			g_attack = true;
 		} else if (a == "--play" && i + 1 < argc) {
