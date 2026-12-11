@@ -1,0 +1,904 @@
+// Conquer the World: the campaign's window (ctw_win.hpp).
+#include "ctw_win.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <unordered_map>
+
+#include "assets/strings.hpp"
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+#include "frontend.hpp"
+#include "savegame.hpp"
+#include "sim/ctw_tactical.hpp"
+#include "sim/rules_xml.hpp"
+#include "stb/stb_image.h"
+
+extern std::function<bool()> g_pump_frame;  // game.cpp: one frame of the app's event loop (modal popups)
+
+namespace {
+
+using namespace ron::sim;
+
+constexpr uint32_t kWhite = 0xFFFFFFFF, kBlack = 0xFF000000;
+constexpr int kPanelW = 300;
+
+uint32_t argb(int a, int r, int g, int b) {
+	return uint32_t(a) << 24 | uint32_t(r) << 16 | uint32_t(g) << 8 | uint32_t(b);
+}
+
+// Splits `text` into lines no wider than `w` pixels in font `f` (newlines kept).
+std::vector<std::string> wrap(ron::gfx::UiRenderer& ui, int f, const std::string& text, int w) {
+	std::vector<std::string> out;
+	size_t p = 0;
+	while (p <= text.size()) {
+		const size_t nl = text.find('\n', p);
+		const std::string para = text.substr(p, nl == std::string::npos ? std::string::npos : nl - p);
+		std::string line;
+		size_t q = 0;
+		while (q < para.size()) {
+			size_t sp = para.find(' ', q);
+			if (sp == std::string::npos) sp = para.size();
+			const std::string word = para.substr(q, sp - q);
+			const std::string cand = line.empty() ? word : line + " " + word;
+			if (!line.empty() && ui.text_width(f, cand) > w) {
+				out.push_back(line);
+				line = word;
+			} else {
+				line = cand;
+			}
+			q = sp + 1;
+		}
+		out.push_back(line);
+		if (nl == std::string::npos) break;
+		p = nl + 1;
+	}
+	return out;
+}
+
+CtwOp op_of(CtwOpKind k, int32_t a = 0) {
+	CtwOp op;
+	op.kind = k, op.a = a;
+	return op;
+}
+
+const char* kDifficulty[6] = {"Easiest", "Easy", "Moderate", "Hard", "Tough", "Toughest"};
+
+}  // namespace
+
+// ---------------------------------------------------------------- the session
+
+bool CtwSession::load(const std::string& dir, std::string* err) {
+	try {
+		if (!files) files = std::make_unique<ron::GameFiles>(dir);
+		const std::string lang = ron::language_suffix(ron::current_language());
+		if (!rules) {
+			LoadOptions lo;
+			lo.lang_suffix = lang;
+			rules = std::make_unique<Rules>(load_rules(*files, lo));
+		}
+		if (!crules) crules = std::make_unique<CtwRules>(load_ctw_rules(*files, lang));
+	} catch (const std::exception& e) {
+		if (err) *err = e.what();
+		return false;
+	}
+	return true;
+}
+
+void CtwSession::autosave() {
+	if (save_path.empty() || !game) return;
+	journal.round = game->cur_round;
+	std::ofstream out(save_path, std::ios::binary);
+	out << ctw_journal_write(journal);
+}
+
+// ---------------------------------------------------------------- set up
+
+bool CtwWin::init(FrontEnd& fe, ron::gfx::UiRenderer& ui, CtwSession& s) {
+	fe_ = &fe;
+	ui_ = &ui;
+	s_ = &s;
+	if (s.game) {
+		s.game->ui = this;
+		mode_ = Mode::Map;
+		if (!loadMap()) return false;
+	} else {
+		mode_ = Mode::Pick;
+		loadCampaigns();
+	}
+	return true;
+}
+
+void CtwWin::loadCampaigns() {
+	entries_.clear();
+	saves_.clear();
+	std::error_code ec;
+	for (const auto& d : std::filesystem::directory_iterator(savegame::folder(), ec)) {
+		if (d.path().extension() != ".ronctw") continue;
+		std::ifstream in(d.path());
+		std::stringstream ss;
+		ss << in.rdbuf();
+		CtwJournal j;
+		if (ctw_journal_read(ss.str(), j, nullptr))
+			saves_.push_back({d.path().string(), j.title + ", round " + std::to_string(j.round)});
+	}
+	std::sort(saves_.begin(), saves_.end(), [](const SaveEntry& a, const SaveEntry& b) { return a.title < b.title; });
+	for (const std::string& f : list_ctw_campaigns(*s_->files)) {
+		try {
+			const CtwCampaign c = load_ctw_campaign(*s_->files, f);
+			Entry e;
+			e.file = f, e.name = c.name.empty() ? f : c.name, e.desc = c.desc;
+			e.nations.push_back({-1, "Random"});
+			for (const std::string& v : c.valid_nations) {
+				for (size_t k = 0; k < s_->rules->tribes.size(); ++k)
+					if (ron::to_lower(ron::sim::to_utf8(s_->rules->tribes[k].eng_name)) == ron::to_lower(v))
+						e.nations.push_back({int(k), v});
+			}
+			entries_.push_back(std::move(e));
+		} catch (const std::exception& ex) {
+			std::fprintf(stderr, "ctw: %s: %s\n", f.c_str(), ex.what());
+		}
+	}
+}
+
+void CtwWin::startCampaign() {
+	if (entries_.empty()) return;
+	const Entry& e = entries_[size_t(std::clamp(entry_, 0, int(entries_.size()) - 1))];
+	try {
+		s_->campaign = load_ctw_campaign(*s_->files, e.file);
+		auto g = std::make_unique<CtwGame>();
+		CtwSetupOptions o;
+		o.player_tribe = e.nations.empty() ? -1 : e.nations[size_t(std::clamp(nation_, 0, int(e.nations.size()) - 1))].first;
+		o.difficulty = difficulty_;
+		o.seed = uint32_t(now_seconds() * 1000.0);
+		o.player_name = prefs::get("PlayerName", "Player");
+		ctw_setup_game(*g, *s_->files, *s_->rules, *s_->crules, s_->campaign, o);
+		g->ui = this;
+		s_->journal = CtwJournal();
+		s_->journal.map_file = e.file;
+		s_->journal.opts = o;
+		s_->game = std::move(g);
+		s_->save_path.clear();
+	} catch (const std::exception& ex) {
+		modal(std::string("This campaign could not be started: ") + ex.what(), {"OK"});
+		return;
+	}
+	mode_ = Mode::Map;
+	news_.clear();
+	logSeen_ = 0;
+	sel_ = link_ = -1;
+	if (!loadMap()) {
+		modal("The campaign's map image could not be read.", {"OK"});
+		s_->game.reset();
+		mode_ = Mode::Pick;
+		return;
+	}
+	const CtwGame& g = *s_->game;
+	std::string intro = s_->campaign.intro;
+	if (!g.victory_conditions.empty()) intro += "\n\n" + g.victory_conditions;
+	if (!intro.empty()) modal(s_->campaign.name + "\n\n" + intro, {"OK"});
+}
+
+void CtwWin::testStart(int entry) {
+	entry_ = std::clamp(entry, 0, std::max(0, int(entries_.size()) - 1));
+	testing_ = true;
+	startCampaign();
+	for (int i = 0; i < 20000 && s_->game && ctw_waiting(*s_->game) == CtwWait::Ai; ++i) {
+		aiPause_ = 0;
+		tick();
+	}
+	testing_ = false;
+}
+
+// The country-pick texture: <map>.png next to the map's XML, each country drawn in its own colour.
+bool CtwWin::loadMap() {
+	const CtwGame& g = *s_->game;
+	std::string png = g.map_file;
+	const size_t dot = png.rfind('.');
+	if (dot != std::string::npos) png = png.substr(0, dot);
+	png += ".png";
+	const std::string path = s_->files->resolve(png);
+	if (path.empty()) return false;
+	int w = 0, h = 0, n = 0;
+	unsigned char* px = stbi_load(path.c_str(), &w, &h, &n, 4);
+	if (!px) return false;
+	std::unordered_map<uint32_t, int16_t> byColor;
+	for (size_t k = 0; k < s_->campaign.countries.size(); ++k) {
+		const CtwCountry& c = s_->campaign.countries[k];
+		byColor[uint32_t(c.red) << 16 | uint32_t(c.green) << 8 | uint32_t(c.blue)] = int16_t(k);
+	}
+	maskW_ = w, maskH_ = h;
+	pick_.assign(size_t(w) * size_t(h), -1);
+	for (size_t i = 0; i < pick_.size(); ++i) {
+		if (px[i * 4 + 3] < 128) continue;
+		auto it = byColor.find(uint32_t(px[i * 4]) << 16 | uint32_t(px[i * 4 + 1]) << 8 | uint32_t(px[i * 4 + 2]));
+		if (it != byColor.end()) pick_[i] = it->second;
+	}
+	stbi_image_free(px);
+	texKey_ = ~0ull;
+	texReady_ = false;
+	return true;
+}
+
+uint64_t CtwWin::ownershipKey() const {
+	const CtwGame& g = *s_->game;
+	uint64_t k = 1469598103934665603ull;
+	for (size_t n = 0; n < g.nodes.size(); ++n) k = (k ^ uint64_t(g.node_master(int(n)) + 2)) * 1099511628211ull;
+	return k;
+}
+
+// Every country in its owner's colour (the master's, for a vassal), darker at the borders; the sea and the land
+// outside the campaign in two neutral tones.
+void CtwWin::rebuildMapTexture() {
+	const CtwGame& g = *s_->game;
+	const int step = std::max(1, (maskW_ + 1023) / 1024);
+	texW_ = maskW_ / step, texH_ = maskH_ / step;
+	std::vector<uint8_t> rgba(size_t(texW_) * size_t(texH_) * 4);
+	std::vector<uint32_t> owner(s_->campaign.countries.size());
+	for (size_t k = 0; k < owner.size(); ++k) {
+		const int node = g.find_node(s_->campaign.countries[k].id);
+		const int m = node >= 0 ? g.node_master(node) : -1;
+		owner[k] = m >= 0 ? tribeColor(m) : argb(255, 150, 140, 118);
+	}
+	auto id = [&](int x, int y) -> int {
+		x = std::clamp(x, 0, texW_ - 1), y = std::clamp(y, 0, texH_ - 1);
+		return pick_[size_t(y * step) * size_t(maskW_) + size_t(x * step)];
+	};
+	for (int y = 0; y < texH_; ++y)
+		for (int x = 0; x < texW_; ++x) {
+			const int c = id(x, y);
+			uint32_t col = c >= 0 ? owner[size_t(c)] : argb(255, 46, 74, 104);
+			if (c >= 0 && (id(x + 1, y) != c || id(x, y + 1) != c || id(x - 1, y) != c || id(x, y - 1) != c)) {
+				const uint32_t r = (col >> 16 & 255) * 45 / 100, gg = (col >> 8 & 255) * 45 / 100, b = (col & 255) * 45 / 100;
+				col = argb(255, int(r), int(gg), int(b));
+			}
+			uint8_t* p = &rgba[(size_t(y) * size_t(texW_) + size_t(x)) * 4];
+			p[0] = uint8_t(col >> 16), p[1] = uint8_t(col >> 8), p[2] = uint8_t(col), p[3] = 255;
+		}
+	ui_->set_texture("ctw:map", ron::gfx::make_rgba(texW_, texH_, rgba.data(), false), texW_, texH_);
+	texReady_ = true;
+}
+
+// ---------------------------------------------------------------- text
+
+std::string CtwWin::tribeName(int t) const {
+	const CtwGame& g = *s_->game;
+	if (t < 0 || size_t(t) >= g.tribes.size()) return "?";
+	return g.tribes[size_t(t)].name.empty() ? g.tribes[size_t(t)].key : g.tribes[size_t(t)].name;
+}
+
+std::string CtwWin::nodeName(int n) const {
+	const CtwGame& g = *s_->game;
+	return n >= 0 && size_t(n) < g.nodes.size() ? g.nodes[size_t(n)].name : "?";
+}
+
+uint32_t CtwWin::tribeColor(int t) const {
+	static const uint8_t kPal[24][3] = {
+	    {200, 40, 40},  {40, 90, 210},  {230, 200, 40}, {40, 160, 60},  {150, 60, 190}, {240, 130, 30},
+	    {40, 190, 200}, {220, 90, 160}, {120, 80, 40},  {130, 200, 80}, {90, 90, 160},  {200, 160, 120},
+	    {160, 30, 90},  {30, 120, 120}, {180, 180, 60}, {100, 140, 220}, {210, 110, 90}, {80, 60, 120},
+	    {60, 140, 80},  {230, 170, 200}, {140, 110, 30}, {70, 170, 160}, {190, 70, 50},  {120, 150, 150}};
+	const CtwGame& g = *s_->game;
+	if (t == g.player_tribe) return argb(255, 245, 245, 245);
+	const uint8_t* c = kPal[size_t(std::max(0, t)) % 24];
+	return argb(255, c[0], c[1], c[2]);
+}
+
+// The popup's localized text: loc_str_array entry `loc` (else the literal text), $NAME<n> replaced by argument n.
+std::string CtwWin::popupText(const CtwPopup& p) const {
+	std::string t = p.loc >= 0 ? fe_->locString(uint32_t(p.loc), std::string()) : p.text;
+	if (t.empty()) t = !p.text.empty() ? p.text : p.kind;
+	std::string out;
+	for (size_t i = 0; i < t.size();) {
+		if (t[i] == '$') {
+			size_t j = i + 1;
+			while (j < t.size() && std::isupper(uint8_t(t[j]))) ++j;
+			size_t k = j;
+			while (k < t.size() && std::isdigit(uint8_t(t[k]))) ++k;
+			if (k > j && j > i + 1) {
+				const size_t a = size_t(std::atoi(t.substr(j, k - j).c_str()));
+				out += a < p.args.size() ? p.args[a] : t.substr(i, k - i);
+				i = k;
+				continue;
+			}
+		}
+		out += t[i++];
+	}
+	if (p.loc < 0 && !p.args.empty() && t == p.kind)
+		for (const std::string& a : p.args) out += " " + a;
+	return out;
+}
+
+void CtwWin::message(const std::string& s) {
+	news_.push_back(s);
+	if (news_.size() > 60) news_.erase(news_.begin());
+}
+
+// BasePop::exec: a dialog of the front end, its frames run by the app's event loop until a button closes it.
+int CtwWin::modal(const std::string& text, const std::vector<std::string>& buttons) {
+	if (testing_) {
+		std::fprintf(stderr, "ctw modal: %s\n", text.c_str());
+		return 0;
+	}
+	int result = -1;
+	bool done = false;
+	fe_->openDialog(text, buttons, [&](int b, const std::string&) {
+		result = b;
+		done = true;
+	});
+	while (!done && fe_->dialogOpen()) {
+		if (!g_pump_frame || !g_pump_frame()) break;
+	}
+	if (!done && fe_->dialogOpen()) fe_->closeDialog();
+	return result;
+}
+
+int CtwWin::popup(CtwGame&, const CtwPopup& p) {
+	const std::string text = popupText(p);
+	message(text);
+	int r = 0;
+	if (p.yes_no) r = modal(text, {"Yes", "No"}) == 0 ? 0 : -1;
+	else modal(text, {"OK"});
+	CtwOp op;
+	op.kind = CtwOpKind::Popup, op.a = r;
+	s_->journal.ops.push_back(op);
+	return r;
+}
+
+// ConquestPickCardWin: the player picks one card of several.
+int CtwWin::pick_card(CtwGame& g, const std::vector<CtwCard>& cards) {
+	if (cards.empty()) return 0;
+	std::vector<std::string> b;
+	for (const CtwCard& c : cards) b.push_back(g.card_name(c, true));
+	const int r = std::clamp(modal("Choose a bonus card.", b), 0, int(cards.size()) - 1);
+	CtwOp op;
+	op.kind = CtwOpKind::PickCard, op.a = r;
+	s_->journal.ops.push_back(op);
+	return r;
+}
+
+// ---------------------------------------------------------------- the campaign's steps
+
+void CtwWin::tick() {
+	if (busy_ || mode_ != Mode::Map || !s_->game || s_->in_battle || s_->battle_pending) return;
+	busy_ = true;
+	CtwGame& g = *s_->game;
+	g.ui = this;
+	if (g.game_end) {
+		if (!g.win.end_screen_shown) {
+			g.win.end_screen_shown = 1;
+			std::string t = g.end_game_title.empty() ? std::string("The campaign is over.") : g.end_game_title;
+			if (!g.end_game_text.empty()) t += "\n\n" + g.end_game_text;
+			message(t);
+			modal(t, {"OK"});
+		}
+	} else if (g.win.negotiate_from >= 0) {
+		const CtwDiploOffer& o = g.offer;
+		std::string t = "Message from the " + tribeName(g.win.negotiate_from) + ": we propose ";
+		t += o.offer_type.empty() ? std::string("an exchange") : o.offer_type;
+		t += ".";
+		auto list = [&](const std::string& who, int trib, const std::vector<std::string>& terr,
+		                const std::vector<std::string>& cards) {
+			std::string s;
+			if (trib > 0) s += " " + std::to_string(trib) + " tribute;";
+			for (const std::string& n : terr) {
+				const int k = g.find_node(n);
+				s += " " + (k >= 0 ? nodeName(k) : n) + ";";
+			}
+			for (const std::string& c : cards) s += " " + c + ";";
+			return s.empty() ? std::string() : "\n" + who + s;
+		};
+		t += list("You give:", o.tribe_trib, o.tribe_terr, o.tribe_cards);
+		t += list("They give:", o.tribe2_trib, o.tribe2_terr, o.tribe2_cards);
+		if (!o.response.empty()) t += "\n\n" + o.response;
+		const bool yes = modal(t, {"Accept", "Decline"}) == 0;
+		message(t + (yes ? " (accepted)" : " (declined)"));
+		CtwOp op;
+		op.kind = CtwOpKind::Offer, op.a = yes;
+		act(op);
+	} else if (g.win.picking_node == 1 || g.win.picking_node == 7 || g.win.picking_node == 10) {
+		// The player clicks the map (clickNode).
+	} else if (g.win.nuke_effect) {
+		modal("Nuclear missiles strike their targets.", {"OK"});
+		act(op_of(CtwOpKind::FinishNuke));
+	} else if (g.win.invade) {
+		const CtwNodeLink& lk = g.alink(g.link);
+		const std::string t = "The " + tribeName(g.node_master(lk.from)) + " are invading " + nodeName(lk.to) + " from " +
+		                      nodeName(lk.from) + ".";
+		int b = modal(t, {"Fight", "Offer tribute", "Withdraw"});
+		if (b == 1) {
+			if (act(op_of(CtwOpKind::Bribe)) == 1) {
+				message(t + " They accepted the tribute.");
+				b = -2;
+			} else {
+				b = modal("The invaders refused the tribute.", {"Fight", "Withdraw"});
+				if (b == 1) b = 2;
+			}
+		}
+		if (b == 0) {
+			act(op_of(CtwOpKind::Fight));
+			s_->battle_pending = true;
+			if (onBattle) onBattle();
+		} else if (b == 2 || b < 0) {
+			if (b != -2) {
+				message(t + " You withdrew.");
+				act(op_of(CtwOpKind::Skip));
+			}
+		}
+	} else if (g.ret_from_scen < 0) {
+		// The player's turn.
+	} else if (aiPause_-- <= 0) {
+		ctw_run_ai_phase(g, 1);
+		aiPause_ = 2;
+		if (g.ret_from_scen < 0) {
+			sel_ = link_ = -1;
+			cardSel_.assign(g.leaders[size_t(g.player_tribe)].bonus_cards.size(), 0);
+		}
+	}
+	busy_ = false;
+}
+
+void CtwWin::clickNode(int node) {
+	CtwGame& g = *s_->game;
+	if (node < 0 || busy_) return;
+	busy_ = true;
+	if (g.win.picking_node == 1) act(op_of(CtwOpKind::PlaceArmy, node));
+	else if (g.win.picking_node == 7) act(op_of(CtwOpKind::RemoveArmy, node));
+	else if (g.win.picking_node == 10) act(op_of(CtwOpKind::NukeTarget, node));
+	else if (g.ret_from_scen < 0 && !g.game_end) {
+		int best = -1;
+		for (size_t i = 0; i < g.available_links.size(); ++i) {
+			if (g.alink(int(i)).to != node) continue;
+			if (best < 0 || g.available_links[i].first == sel_) best = int(i);
+		}
+		if (best >= 0) {
+			link_ = best;
+			sel_ = g.available_links[size_t(best)].first;
+		} else {
+			sel_ = node;
+			link_ = -1;
+		}
+	}
+	busy_ = false;
+}
+
+void CtwWin::attack() {
+	CtwGame& g = *s_->game;
+	if (link_ < 0 || size_t(link_) >= g.available_links.size() || g.ret_from_scen >= 0 || busy_) return;
+	busy_ = true;
+	CtwOp op;
+	op.kind = CtwOpKind::Attack, op.a = link_;
+	for (uint8_t c : cardSel_) op.v.push_back(c);
+	const CtwNodeLink lk = g.alink(link_);
+	const int r = act(op);
+	link_ = sel_ = -1;
+	busy_ = false;
+	if (r == 2) {
+		s_->battle_pending = true;
+		if (onBattle) onBattle();
+	} else if (r == 0) {
+		message("The " + tribeName(g.node_master(lk.to)) + " paid tribute rather than fight for " + nodeName(lk.to) + ".");
+	} else {
+		message(nodeName(lk.to) + " was overrun.");
+	}
+}
+
+void CtwWin::endTurn() {
+	CtwGame& g = *s_->game;
+	if (g.ret_from_scen >= 0 || busy_) return;
+	busy_ = true;
+	if (act(op_of(CtwOpKind::EndTurn)) != 0) link_ = sel_ = -1;
+	busy_ = false;
+}
+
+int CtwWin::act(CtwOp op) {
+	s_->journal.ops.push_back(op);
+	return ctw_apply_op(*s_->game, op);
+}
+
+// The journal to <saves>/<campaign> - <nation>.ronctw (ConquestSaveGame; ctw_journal.hpp).
+void CtwWin::saveCampaign(bool quiet) {
+	const CtwGame& g = *s_->game;
+	CtwJournal& j = s_->journal;
+	j.title = s_->campaign.name + " - " + tribeName(g.player_tribe);
+	j.round = g.cur_round;
+	if (s_->save_path.empty()) {
+		std::string name = g.map_id + " - " + tribeName(g.player_tribe);
+		for (char& c : name)
+			if (c == '/' || c == '\\' || c == ':') c = '_';
+		s_->save_path = (std::filesystem::path(savegame::folder()) / (name + ".ronctw")).string();
+	}
+	std::ofstream out(s_->save_path, std::ios::binary);
+	out << ctw_journal_write(j);
+	const bool ok = bool(out);
+	if (!quiet || !ok) modal(ok ? "The campaign is saved." : "The campaign could not be saved to " + s_->save_path, {"OK"});
+}
+
+// ConquestLoadGame: the campaign rebuilt from its journal.
+void CtwWin::loadCampaign(const std::string& path) {
+	std::ifstream in(path, std::ios::binary);
+	std::stringstream ss;
+	ss << in.rdbuf();
+	CtwJournal j;
+	std::string err;
+	if (!ctw_journal_read(ss.str(), j, &err)) {
+		modal("This save could not be read: " + err, {"OK"});
+		return;
+	}
+	auto g = std::make_unique<CtwGame>();
+	try {
+		s_->campaign = load_ctw_campaign(*s_->files, j.map_file);
+		if (!ctw_replay(*g, *s_->files, *s_->rules, *s_->crules, s_->campaign, j, &err)) {
+			modal("This save does not match the install's campaign: " + err, {"OK"});
+			return;
+		}
+	} catch (const std::exception& e) {
+		modal(std::string("This save could not be loaded: ") + e.what(), {"OK"});
+		return;
+	}
+	g->ui = this;
+	s_->game = std::move(g);
+	s_->journal = std::move(j);
+	s_->save_path = path;
+	mode_ = Mode::Map;
+	news_.clear();
+	sel_ = link_ = -1;
+	if (!loadMap()) {
+		modal("The campaign's map image could not be read.", {"OK"});
+		s_->game.reset();
+		mode_ = Mode::Pick;
+	}
+}
+
+// ---------------------------------------------------------------- drawing
+
+void CtwWin::button(const Btn& b, bool hot) {
+	const IfaceRect R = b.r.offset(-fe_->originX(), -fe_->originY());
+	fe_->popupButton_label_state_font(R, b.label, !b.enabled ? 0 : hot ? 1 : 0, ui_->font(14, -1));
+	if (!b.enabled) {
+		ui_->next_layer();
+		ui_->fill(float(b.r.l), float(b.r.t), float(b.r.w()), float(b.r.h()), argb(140, 0, 0, 0));
+	}
+}
+
+void CtwWin::draw(int ui_w, int ui_h) {
+	ui_w_ = ui_w, ui_h_ = ui_h;
+	btns_.clear();
+	ui_->next_window();
+	ui_->fill(0, 0, float(ui_w), float(ui_h), argb(255, 18, 20, 24));
+	ui_->next_layer();
+	if (mode_ == Mode::Pick) drawPick(ui_w, ui_h);
+	else drawMap(ui_w, ui_h);
+	for (size_t i = 0; i < btns_.size(); ++i) {
+		ui_->next_layer();
+		button(btns_[i], int(i) == hot_);
+	}
+}
+
+void CtwWin::layoutPick(int ui_w, int ui_h) {
+	listRect_ = {40, ui_w / 2 - 20, 90, ui_h - 120};
+	nationRect_ = {ui_w / 2 + 20, ui_w - 40, 250, ui_h - 200};
+}
+
+void CtwWin::drawPick(int ui_w, int ui_h) {
+	layoutPick(ui_w, ui_h);
+	const int f = ui_->font(14, -1), fb = ui_->font(22, -1);
+	ui_->text_centered(fb, "Conquer the World", {0, ui_w, 20, 70}, kWhite, kBlack);
+	// The campaigns.
+	ui_->fill(float(listRect_.l), float(listRect_.t), float(listRect_.w()), float(listRect_.h()), argb(200, 30, 34, 40));
+	ui_->frame(float(listRect_.l), float(listRect_.t), float(listRect_.w()), float(listRect_.h()), argb(255, 120, 110, 80));
+	ui_->next_layer();
+	const int rowH = 26;
+	for (size_t i = 0; i < entries_.size(); ++i) {
+		const int y = listRect_.t + 6 + int(i) * rowH;
+		if (y + rowH > listRect_.b) break;
+		if (int(i) == entry_) ui_->fill(float(listRect_.l + 2), float(y), float(listRect_.w() - 4), float(rowH), argb(255, 90, 80, 40));
+		ui_->text(f, entries_[i].name, float(listRect_.l + 10), float(y + 5), kWhite, kBlack);
+	}
+	if (entries_.empty()) {
+		ui_->text(f, "No campaign found in the install's conquest folder.", float(listRect_.l + 10), float(listRect_.t + 10),
+		          kWhite, kBlack);
+		btns_.push_back({{ui_w / 2 - 80, ui_w / 2 + 80, ui_h - 90, ui_h - 60}, "Back", [this]() {
+			                 if (onClose) onClose();
+		                 }});
+		return;
+	}
+	if (!saves_.empty()) {
+		int sy = listRect_.t + 12 + int(entries_.size()) * rowH;
+		ui_->text(f, "Saved campaigns:", float(listRect_.l + 10), float(sy), argb(255, 230, 210, 150), kBlack);
+		sy += 24;
+		for (const SaveEntry& se : saves_) {
+			if (sy + 30 > listRect_.b) break;
+			const std::string path = se.path;
+			btns_.push_back({{listRect_.l + 10, listRect_.r - 10, sy, sy + 26}, "Load: " + se.title,
+			                 [this, path]() { loadCampaign(path); }});
+			sy += 30;
+		}
+	}
+	const Entry& e = entries_[size_t(std::clamp(entry_, 0, int(entries_.size()) - 1))];
+	// The description, the nations and the difficulty.
+	int y = listRect_.t;
+	for (const std::string& line : wrap(*ui_, f, e.desc, nationRect_.w())) {
+		ui_->text(f, line, float(nationRect_.l), float(y), kWhite, kBlack);
+		y += 18;
+	}
+	nationRect_.t = std::max(nationRect_.t, y + 40);
+	ui_->text(f, "Nation:", float(nationRect_.l), float(nationRect_.t - 24), argb(255, 230, 210, 150), kBlack);
+	for (size_t i = 0; i < e.nations.size(); ++i) {
+		const int ny = nationRect_.t + int(i) * 22;
+		if (ny + 22 > nationRect_.b) break;
+		if (int(i) == nation_) ui_->fill(float(nationRect_.l), float(ny), float(nationRect_.w()), 22, argb(255, 90, 80, 40));
+		ui_->text(f, e.nations[i].second, float(nationRect_.l + 8), float(ny + 3), kWhite, kBlack);
+	}
+	const int dy = ui_h - 170;
+	ui_->text(f, std::string("Difficulty: ") + kDifficulty[difficulty_], float(nationRect_.l), float(dy), kWhite, kBlack);
+	btns_.push_back({{nationRect_.l + 200, nationRect_.l + 240, dy - 6, dy + 20}, "<", [this]() {
+		                 difficulty_ = std::max(0, difficulty_ - 1);
+	                 }});
+	btns_.push_back({{nationRect_.l + 250, nationRect_.l + 290, dy - 6, dy + 20}, ">", [this]() {
+		                 difficulty_ = std::min(5, difficulty_ + 1);
+	                 }});
+	btns_.push_back({{ui_w / 2 - 180, ui_w / 2 - 20, ui_h - 90, ui_h - 60}, "Back", [this]() {
+		                 if (onClose) onClose();
+	                 }});
+	btns_.push_back({{ui_w / 2 + 20, ui_w / 2 + 180, ui_h - 90, ui_h - 60}, "Start", [this]() { startCampaign(); }});
+}
+
+void CtwWin::layoutMap(int ui_w, int ui_h) {
+	panelRect_ = {ui_w - kPanelW, ui_w, 0, ui_h};
+	newsRect_ = {0, ui_w - kPanelW, ui_h - 130, ui_h};
+	const IfaceRect area{0, ui_w - kPanelW, 0, ui_h - 130};
+	const float sc = std::min(float(area.w()) / float(std::max(1, maskW_)), float(area.h()) / float(std::max(1, maskH_)));
+	const int w = int(float(maskW_) * sc), h = int(float(maskH_) * sc);
+	mapRect_ = {area.l + (area.w() - w) / 2, area.l + (area.w() - w) / 2 + w, area.t + (area.h() - h) / 2,
+	            area.t + (area.h() - h) / 2 + h};
+}
+
+bool CtwWin::nodeScreen(int node, float* x, float* y) const {
+	const CtwGame& g = *s_->game;
+	if (node < 0 || size_t(node) >= g.nodes.size()) return false;
+	const int k = s_->campaign.find_country(g.nodes[size_t(node)].id);
+	if (k < 0 || maskW_ <= 0) return false;
+	const CtwCountry& c = s_->campaign.countries[size_t(k)];
+	const float sc = float(mapRect_.w()) / float(maskW_);
+	*x = float(mapRect_.l) + float(c.x) * sc;
+	*y = float(mapRect_.t) + float(c.y) * sc;
+	return true;
+}
+
+int CtwWin::nodeAt(int x, int y) const {
+	if (!mapRect_.contains(x, y) || maskW_ <= 0) return -1;
+	const int mx = (x - mapRect_.l) * maskW_ / std::max(1, mapRect_.w());
+	const int my = (y - mapRect_.t) * maskH_ / std::max(1, mapRect_.h());
+	if (mx < 0 || my < 0 || mx >= maskW_ || my >= maskH_) return -1;
+	const int k = pick_[size_t(my) * size_t(maskW_) + size_t(mx)];
+	return k < 0 ? -1 : s_->game->find_node(s_->campaign.countries[size_t(k)].id);
+}
+
+void CtwWin::drawMap(int ui_w, int ui_h) {
+	CtwGame& g = *s_->game;
+	layoutMap(ui_w, ui_h);
+	const uint64_t key = ownershipKey();
+	if (!texReady_ || key != texKey_) {
+		rebuildMapTexture();
+		texKey_ = key;
+	}
+	const int f = ui_->font(12, -1), fm = ui_->font(14, -1), fb = ui_->font(18, -1);
+	// The map.
+	{
+		const float l = float(mapRect_.l), t = float(mapRect_.t), r = float(mapRect_.r), b = float(mapRect_.b);
+		const float xy[8] = {l, t, r, t, r, b, l, b};
+		const float uv[8] = {0, 0, float(texW_), 0, float(texW_), float(texH_), 0, float(texH_)};
+		ui_->add_quad("ctw:map", xy, uv, kWhite, ron::gfx::UiType::Normal);
+	}
+	ui_->next_layer();
+	auto dots = [&](float x0, float y0, float x1, float y1, uint32_t c) {
+		const float d = std::hypot(x1 - x0, y1 - y0);
+		for (float s = 0; s < d; s += 5) {
+			const float u = s / std::max(1.0f, d);
+			ui_->fill(x0 + (x1 - x0) * u - 1.5f, y0 + (y1 - y0) * u - 1.5f, 3, 3, c);
+		}
+	};
+	const bool myTurn = g.ret_from_scen < 0 && !g.game_end && g.win.picking_node < 0 && !g.win.invade;
+	if (myTurn) {
+		for (size_t i = 0; i < g.available_links.size(); ++i) {
+			float x0, y0, x1, y1;
+			if (!nodeScreen(g.available_links[i].first, &x0, &y0) || !nodeScreen(g.alink(int(i)).to, &x1, &y1)) continue;
+			dots(x0, y0, x1, y1, int(i) == link_ ? argb(255, 255, 60, 40) : argb(200, 255, 220, 120));
+		}
+	}
+	ui_->next_layer();
+	// Armies, capitals and names.
+	std::vector<int> armies(g.nodes.size(), 0);
+	for (const auto& list : g.pieces)
+		for (const CtwPiece& p : list)
+			if (p.node >= 0 && size_t(p.node) < armies.size()) armies[size_t(p.node)]++;
+	for (size_t n = 0; n < g.nodes.size(); ++n) {
+		float x, y;
+		if (!nodeScreen(int(n), &x, &y)) continue;
+		const CtwNode& node = g.nodes[n];
+		const bool hl = int(n) == sel_ || (link_ >= 0 && g.alink(link_).to == int(n));
+		if (node.is_capital()) ui_->frame(x - 9, y - 9, 18, 18, argb(255, 255, 215, 0));
+		if (hl) ui_->frame(x - 12, y - 12, 24, 24, argb(255, 255, 60, 40));
+		if (armies[n] > 0) {
+			const std::string a = std::to_string(armies[n]);
+			const int w = ui_->text_width(fm, a) + 8;
+			ui_->fill(x - float(w) / 2, y - 8, float(w), 16, argb(220, 0, 0, 0));
+			ui_->text_centered(fm, a, {int(x) - w / 2, int(x) + w / 2, int(y) - 8, int(y) + 8}, kWhite, kBlack);
+		}
+		const int tw = ui_->text_width(f, node.name);
+		ui_->text(f, node.name, x - float(tw) / 2, y + 10, kWhite, kBlack);
+	}
+	// The news.
+	ui_->fill(float(newsRect_.l), float(newsRect_.t), float(newsRect_.w()), float(newsRect_.h()), argb(235, 24, 26, 30));
+	ui_->next_layer();
+	{
+		std::vector<std::string> lines;
+		for (auto it = news_.rbegin(); it != news_.rend() && lines.size() < 7; ++it)
+			for (const std::string& l : wrap(*ui_, f, *it, newsRect_.w() - 20)) {
+				if (lines.size() >= 7) break;
+				lines.push_back(l);
+			}
+		int y = newsRect_.t + 8;
+		for (const std::string& l : lines) {
+			ui_->text(f, l, float(newsRect_.l + 10), float(y), argb(255, 220, 220, 210), kBlack);
+			y += 16;
+		}
+	}
+	// The panel.
+	ui_->fill(float(panelRect_.l), 0, float(panelRect_.w()), float(ui_h), argb(255, 34, 30, 26));
+	ui_->fill(float(panelRect_.l), 0, 2, float(ui_h), argb(255, 120, 100, 60));
+	ui_->next_layer();
+	const int px = panelRect_.l + 14, pw = panelRect_.w() - 28;
+	int y = 14;
+	auto line = [&](int font, const std::string& s, uint32_t c = kWhite) {
+		for (const std::string& l : wrap(*ui_, font, s, pw)) {
+			ui_->text(font, l, float(px), float(y), c, kBlack);
+			y += font == fb ? 24 : 18;
+		}
+	};
+	line(fb, s_->campaign.name, argb(255, 240, 215, 140));
+	const int P = g.player_tribe;
+	line(fm, "Round " + std::to_string(g.cur_round) + ", age " + std::to_string(g.cur_age + 1));
+	if (P >= 0) {
+		const CtwLeader& L = g.leaders[size_t(P)];
+		line(fm, tribeName(P) + " (" + L.name + ")", tribeColor(P));
+		line(f, "Tribute " + std::to_string(L.tribute) + "   Armies " + std::to_string(g.num_armies(P)) + "   Territories " +
+		             std::to_string(g.nodes_controlled(P, false)));
+	}
+	y += 8;
+	std::string status;
+	if (g.game_end) status = "The campaign is over.";
+	else if (g.win.picking_node == 1) status = "Place an army: click one of your territories.";
+	else if (g.win.picking_node == 7) status = "Disband an army: click one of your territories.";
+	else if (g.win.picking_node == 10) status = "Choose the targets of your nuclear missiles.";
+	else if (g.ret_from_scen >= 0) status = "The other nations are moving...";
+	else status = "Your turn: click a territory to attack, or end the turn.";
+	line(f, status, argb(255, 230, 210, 150));
+	y += 6;
+	const int bw = pw, bh = 28;
+	auto addBtn = [&](const std::string& label, std::function<void()> act, bool enabled = true) {
+		btns_.push_back({{px, px + bw, y, y + bh}, label, std::move(act), enabled});
+		y += bh + 6;
+	};
+	if (myTurn && link_ >= 0 && size_t(link_) < g.available_links.size()) {
+		const CtwNodeLink& lk = g.alink(link_);
+		const int def = g.node_master(lk.to);
+		line(fm, "Attack " + nodeName(lk.to) + (def >= 0 ? " (" + tribeName(def) + ")" : std::string(" (unclaimed)")) +
+		             " from " + nodeName(g.available_links[size_t(link_)].first),
+		     argb(255, 255, 120, 90));
+		if (!g.battle_info_text.empty()) line(f, g.battle_info_text);
+		// The tactical cards to play.
+		const CtwLeader& L = g.leaders[size_t(P)];
+		if (cardSel_.size() != L.bonus_cards.size()) cardSel_.assign(L.bonus_cards.size(), 0);
+		bool any = false;
+		for (size_t i = 0; i < L.bonus_cards.size(); ++i) {
+			const CtwCard& c = L.bonus_cards[i];
+			if (c.type < 0 || size_t(c.type) >= g.crules->bonus_cards.items.size() ||
+			    g.crules->bonus_cards.items[size_t(c.type)].data[0] != 0)
+				continue;  // strategic
+			if (!any) line(f, "Bonus cards for this battle:", argb(255, 230, 210, 150));
+			any = true;
+			const std::string label = std::string(cardSel_[i] ? "[x] " : "[ ] ") + g.card_name(c, true);
+			btns_.push_back({{px, px + bw, y, y + 22}, label, [this, i]() {
+				                 CtwGame& gg = *s_->game;
+				                 const CtwLeader& LL = gg.leaders[size_t(gg.player_tribe)];
+				                 if (i >= cardSel_.size()) return;
+				                 if (!cardSel_[i])
+					                 for (size_t j = 0; j < cardSel_.size(); ++j)  // one of each card that does not stack
+						                 if (j != i && cardSel_[j] && LL.bonus_cards[j].type == LL.bonus_cards[i].type &&
+						                     gg.crules->bonus_cards.items[size_t(LL.bonus_cards[i].type)].data[4] == 0)
+							                 return;
+				                 cardSel_[i] = !cardSel_[i];
+			                 }});
+			y += 26;
+		}
+		addBtn("Attack!", [this]() { attack(); });
+	}
+	if (myTurn) addBtn("End Turn", [this]() { endTurn(); });
+	y = ui_h - 88;
+	btns_.push_back({{px, px + bw, y, y + bh}, "Save Campaign", [this]() { saveCampaign(false); }});
+	y = ui_h - 50;
+	btns_.push_back({{px, px + bw, y, y + bh}, "Main Menu", [this]() {
+		                 if (modal("Leave the campaign? It goes on where you left it until you quit the game.",
+		                           {"Leave", "Cancel"}) == 0 &&
+		                     onClose)
+			                 onClose();
+	                 }});
+	// The territory under the mouse.
+	const int over = nodeAt(mx_, my_);
+	if (over >= 0) {
+		const CtwNode& n = g.nodes[size_t(over)];
+		const int m = g.node_master(over);
+		std::string t = n.name + (m >= 0 ? " - " + tribeName(m) : std::string(" - unclaimed"));
+		if (n.is_capital() && !n.capital_name.empty()) t += ", capital " + n.capital_name;
+		if (n.bonus_card.type >= 0) t += ", card: " + g.card_name(n.bonus_card, true);
+		ui_->next_layer();
+		const int w = ui_->text_width(f, t) + 12;
+		const float tx = float(std::min(mx_ + 16, mapRect_.r - w)), ty = float(my_ + 18);
+		ui_->fill(tx, ty, float(w), 20, argb(230, 0, 0, 0));
+		ui_->text(f, t, tx + 6, ty + 3, kWhite, kBlack);
+	}
+}
+
+// ---------------------------------------------------------------- input
+
+bool CtwWin::mouseDown(int x, int y, bool right) {
+	mx_ = x, my_ = y;
+	if (right) {
+		link_ = sel_ = -1;
+		return true;
+	}
+	for (Btn& b : btns_)
+		if (b.r.contains(x, y)) {
+			if (b.enabled && b.act) {
+				fe_->click();
+				const auto act = b.act;  // the action may rebuild btns_
+				act();
+			}
+			return true;
+		}
+	if (mode_ == Mode::Pick) {
+		const int rowH = 26;
+		if (listRect_.contains(x, y)) {
+			const int i = (y - listRect_.t - 6) / rowH;  // (the saves below are buttons)
+			if (i >= 0 && i < int(entries_.size()) && i != entry_) entry_ = i, nation_ = 0;
+		} else if (nationRect_.contains(x, y) && !entries_.empty()) {
+			const int i = (y - nationRect_.t) / 22;
+			if (i >= 0 && i < int(entries_[size_t(entry_)].nations.size())) nation_ = i;
+		}
+		return true;
+	}
+	if (s_->game) clickNode(nodeAt(x, y));
+	return true;
+}
+
+void CtwWin::mouseMoved(int x, int y) {
+	mx_ = x, my_ = y;
+	hot_ = -1;
+	for (size_t i = 0; i < btns_.size(); ++i)
+		if (btns_[i].r.contains(x, y)) hot_ = int(i);
+}
+
+void CtwWin::scroll(int, int, double) {}
+
+bool CtwWin::key(const KeyEvent& e) {
+	if (!e.down) return false;
+	if (e.ch == 27 || e.keyCode == 53) {
+		if (mode_ == Mode::Pick) {
+			if (onClose) onClose();
+		} else {
+			link_ = sel_ = -1;
+		}
+		return true;
+	}
+	if ((e.ch == '\r' || e.ch == '\n') && mode_ == Mode::Pick) {
+		startCampaign();
+		return true;
+	}
+	return false;
+}

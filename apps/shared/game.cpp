@@ -216,6 +216,7 @@ std::function<bool()> g_pump_frame;
 std::unique_ptr<ron::net::Lan> g_lan;
 // The skirmish setup of a solo game (a LAN game uses g_lan->setup()).
 ron::net::Setup g_setup;
+ron::sim::CtwGame* g_ctw = nullptr;
 
 // Applies a skirmish setup to the scenario players (before Game::load; every peer does the same) and returns the seat
 // of each peer. Without per-player settings: peer 0 takes the first human seat, peer i the i-th computer seat.
@@ -560,15 +561,18 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 				ron::sim::LoadOptions lo;
 				lo.lang_suffix = ron::language_suffix(ron::current_language());  // display names only
 				_simRules = std::make_unique<ron::sim::Rules>(ron::sim::load_rules(files, lo));
+				if (g_ctw) ron::sim::ctw_battle_rules(*_simRules, *g_ctw);  // the battle's barbarians
 				ron::sim::start_game(*_simRules, ron::sim::GameSetup());
 				_art = ron::sim::load_anim_source(files, *_simRules);
 				_game = std::make_unique<ron::sim::Game>();
 				_game->anims = _art.get();
+				if (g_ctw) ron::sim::ctw_begin_battle(*_game, *g_ctw);
 				if (g_difficulty >= 0) _game->info.difficulty = uint8_t(g_difficulty);
 				std::vector<int32_t> seats;
 				if (g_lan || !g_setup.players.empty()) {
 					ron::Scenario msc = sc;
 					seats = apply_setup(msc, g_lan ? g_lan->setup() : g_setup, g_lan ? g_lan->peers() : 1);
+					if (g_ctw) ron::net::ctw_apply_battle_header(msc, *g_ctw);
 					for (int32_t seat : seats)
 						if (seat < 0) throw std::runtime_error("a player has no seat on this map");
 					ron::net::apply_game_options(*_game, g_lan ? g_lan->setup() : g_setup);
@@ -594,6 +598,7 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 				// Scenario, general powers and AI production scripts (sim/script_host.hpp).
 				const ron::sim::ScriptLoadReport srep = ron::sim::script_host_load(*_game, files, path, sc);
 				for (const std::string& e : srep.errors) std::fprintf(stderr, "script: %s\n", e.c_str());
+				if (g_ctw) ron::sim::ctw_build_battle(*_game, *g_ctw);  // the campaign's layer: cards, scripts, reinforcements
 				_curView = ron::sim::make_view(*_game);
 				_prevView = _curView;
 				indexPrevView();

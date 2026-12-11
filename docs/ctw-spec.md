@@ -405,5 +405,89 @@ Known gaps:
 - Not ported yet:
   - the reinforcements' places and arrival (find_reinforcement_loc, wonder 0x211);
   - the wonders destroyed and the cities read back for process_results;
-  - the front end's flow (stage 4).
+  - the front end's flow: see section 5.
+  - The reinforcements' places need the campaign map's geometry. ConquestCountries::starting_coords_ws and
+    get_scenario_map_rect map a country's map texels to the battle map's world coordinates, and ConquestGame::
+    map_to_wcoord reads ConquestWin's map width (+0xde4).
+  - find_reinforcement_loc @78a3d0, read from its disassembly (the decompilation is garbled):
+    - the country index is `link[1]` (from) when map styles 0..3 and 8 set param_5, `link[0]` for styles 4, 6
+      and 7, and `link[1]` for style 5;
+    - the angle comes from find_angle((coord[node] - coord[c]) * 100), in degrees (0, 90, 180 and 270 nudged by
+      one);
+    - the army enters on the map edge where the line from map_to_wcoord's point at that angle leaves the map.
+      The slope is cos/sin of the angle times the map's diagonal, and the four quadrants are cut differently.
+    - place_reinforcements @798880 (Game::do_frame) places an army once tick > time. With time -1, it waits
+      instead for the leader's civic epoch to reach ctw_wonder_min_civics (wonder 0x211's armies).
+    These come with the map geometry.
 
+## 5. The interface (apps/shared/ctw_win.*)
+
+The original draws the campaign on a 3D world map (ConquestWin with the map's TEXTURE tiles, camera and pieces).
+The port draws it in 2D:
+- The map's country-pick texture (`<map>.png` next to the map XML, each COUNTRY in its red / green / blue) is
+  recoloured by each node's master, darker at the borders.
+- On top of the map: the army counts, the capitals, the names, and the player's available links as dotted lines.
+- A side panel shows the round, the age, the tribute and the territories. With a link chosen, it shows the attack,
+  the tactical cards to play, and the battle script's advice (battle_info_text).
+- The news shows the campaign's popups.
+
+The window steps the campaign between frames, never while drawing (`FrontEnd::tick`, called by App::frame). It
+handles what the campaign waits for (`ctw_waiting`, ConquestWin::exec's order of checks), in this order:
+1. Game end: the end text.
+2. Offer: an AI offer to the player, through ConquestNegotiateWin. The campaign keeps the offer, its sides swapped
+   (`CtwGame::offer`); `ctw_player_answer_offer` applies it (offer_transfer then offer_set_stances).
+3. PickNode: picking_node 1 (place an army), 7 (disband an army) or 10 (nuke targets). The player clicks a node.
+4. NukeEffect: `ctw_finish_nuke_effect`.
+5. Invade (ConquestInvadeWin):
+   - fight: `ctw_player_fight_invasion`, then the battle;
+   - offer tribute: `ctw_player_bribe_invasion`; if refused, fight or withdraw;
+   - withdraw: `ctw_player_skip_invasion`.
+6. PlayerTurn:
+   - a click on a target picks the link, preferring the selected source node;
+   - Attack plays `ctw_player_attack` with the chosen tactical cards. Two cards of a type that does not stack
+     (data[4] 0) cannot both be chosen.
+   - End Turn plays `ctw_end_turn`.
+7. Ai: one `ctw_run_ai_phase(g, 1)` step every few frames.
+
+The campaign's synchronous popups (BasePop::exec) are modal dialogs of the front end. The app's event loop runs
+nested frames until a button closes them (g_pump_frame). The text is the translated_strings entry `loc`;
+`$NAME<n>` stands for argument n (for example `$NODE0`, `$TRIBE1`).
+
+A battle is a normal game:
+1. App::startCtwBattle builds it from `net::ctw_battle_setup` and sets `g_ctw`.
+2. MapRenderer::init adds the campaign's layer:
+   - `ctw_battle_rules` before start_game;
+   - `ctw_apply_battle_header` after apply_setup;
+   - `ctw_begin_battle` before Game::load;
+   - `ctw_build_battle` after script_host_load.
+3. When the player leaves the game, App::finishCtwBattle reads `ctw_read_battle`, applies it
+   (`ctw_battle_finished`) and reopens the campaign's window.
+4. A battle that cannot be built counts as lost.
+
+Not ported:
+- the 3D map;
+- the strategic cards played from the map (play_strategic_card) and the card purchases;
+- the diplomacy window opened by the player (ConquestDiploWin);
+- the advisors' and the news' own windows (the news is a list of lines).
+
+## 6. Saves (sim/ctw_journal.*)
+
+The campaign logic draws only from the campaign's Random, so a save is a journal of the player's decisions:
+- the map file;
+- the setup options (nation, difficulty, seed, random flags, name);
+- the decisions in order: Attack (link and chosen cards), EndTurn, PlaceArmy, RemoveArmy, NukeTarget, FinishNuke,
+  Fight, Bribe, Skip, Offer and Battle (the whole CtwBattleResult);
+- the answer to every popup and card pick, in the order the campaign asked them.
+
+`ctw_replay` runs ctw_setup_game, then applies each decision once `ctw_waiting` is no longer Ai. Until then it runs
+the AI phase one step at a time, as the interface does; the journal answers the popups. A popup the journal does
+not answer, or an answer with no popup, means the save does not fit the install, and the load fails.
+
+The file is text (`RONCTW 1`, one line per entry, strings %-escaped). It is saved as
+`<saves>/<map id> - <nation>.ronctw`: by the Save button, then again after each battle. The campaign screen lists
+these saves.
+
+This format is the port's own. The original's ConquestSaveGame writes ConquestGame::walk_data, which is not read.
+
+`ron-ctw-check --play` records its decisions the same way, writes and reads the journal back, and replays it. It
+then compares the two campaigns: round, game end, and each tribe's nodes, armies, tribute, cards and owners.

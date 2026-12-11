@@ -21,6 +21,7 @@
 #include "sim/script_host.hpp"
 #include "sim/ctw_campaign.hpp"
 #include "sim/ctw_game.hpp"
+#include "sim/ctw_journal.hpp"
 #include "sim/rules.hpp"
 
 namespace {
@@ -84,9 +85,26 @@ int rnd(int n) {
 }
 
 // The player's side of --play: always skip.
+ron::sim::CtwJournal g_journal;  // --play records the decisions; the replay must give the same campaign
+int act(ron::sim::CtwGame& g, ron::sim::CtwOpKind k, int a = 0, std::vector<int32_t> v = {}) {
+	ron::sim::CtwOp op;
+	op.kind = k, op.a = a, op.v = std::move(v);
+	g_journal.ops.push_back(op);
+	return ron::sim::ctw_apply_op(g, op);
+}
 struct AutoUi : ron::sim::CtwUi {
 	int popups = 0;
-	int popup(ron::sim::CtwGame&, const ron::sim::CtwPopup&) override { return popups++, 0; }
+	int popup(ron::sim::CtwGame&, const ron::sim::CtwPopup&) override {
+		ron::sim::CtwOp op;
+		g_journal.ops.push_back(op);  // Popup, answer 0
+		return popups++, 0;
+	}
+	int pick_card(ron::sim::CtwGame&, const std::vector<ron::sim::CtwCard>&) override {
+		ron::sim::CtwOp op;
+		op.kind = ron::sim::CtwOpKind::PickCard;
+		g_journal.ops.push_back(op);
+		return 0;
+	}
 	bool skip_attack_pref(ron::sim::CtwGame&) override { return !g_attack; }
 };
 
@@ -113,7 +131,9 @@ void fight(ron::sim::CtwGame& g, int win_pct) {
 			std::printf("        tactical FAILED: %s\n", e.what());
 		}
 	}
-	ctw_battle_finished(g, r);
+	const CtwOp op = ctw_battle_op(g, r);
+	g_journal.ops.push_back(op);
+	ctw_apply_op(g, op);
 }
 
 int autoplay(ron::sim::CtwGame& g, int rounds) {
@@ -127,29 +147,42 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 			if (g.win.picking_node == 1 || g.win.picking_node == 7) {
 				bool done = false;
 				for (size_t n = 0; n < g.nodes.size() && !done; ++n)
-					done = g.win.picking_node == 1 ? ctw_player_place_army(g, int(n)) : ctw_player_remove_army(g, int(n));
+				{
+					// Only a node the API takes goes in the journal.
+					CtwGame probe = g;
+					probe.ui = nullptr;
+					const bool ok = g.win.picking_node == 1 ? ctw_player_place_army(probe, int(n)) : ctw_player_remove_army(probe, int(n));
+					if (ok) done = act(g, g.win.picking_node == 1 ? CtwOpKind::PlaceArmy : CtwOpKind::RemoveArmy, int(n)) != 0;
+				}
 				if (!done) g.win.picking_node = -1;
 				continue;
 			}
 			if (g.win.picking_node == 10) {
 				bool any = false;
-				for (size_t n = 0; n < g.nodes.size() && g.win.picking_node == 10; ++n) any |= ctw_player_nuke_target(g, int(n));
+				for (size_t n = 0; n < g.nodes.size() && g.win.picking_node == 10; ++n) {
+					CtwGame probe = g;
+					probe.ui = nullptr;
+					if (ctw_player_nuke_target(probe, int(n))) any |= act(g, CtwOpKind::NukeTarget, int(n)) != 0;
+				}
 				if (!any && g.win.picking_node == 10) g.win.picking_node = -1, g.win.nuke_effect = 1;
 				nukes++;
 				continue;
 			}
 			if (g.win.nuke_effect) {
-				ctw_finish_nuke_effect(g);
+				act(g, CtwOpKind::FinishNuke);
+				continue;
+			}
+			if (g.win.negotiate_from >= 0) {
+				act(g, CtwOpKind::Offer, 0);
 				continue;
 			}
 			if (g.win.invade) {
 				if (g_attack) {
-					ctw_player_fight_invasion(g);
+					act(g, CtwOpKind::Fight);
 					fight(g, 50);
 					continue;
 				}
-				g.win.invade = 0;
-				ctw_player_skip_invasion(g);
+				act(g, CtwOpKind::Skip);
 				continue;
 			}
 			if (g.ret_from_scen < 0) {
@@ -176,17 +209,24 @@ int autoplay(ron::sim::CtwGame& g, int rounds) {
 					            st && !st->custom_map.empty() ? (" map " + st->custom_map).c_str() : "", pl.c_str());
 				}
 				if (g_attack && !g.available_links.empty()) {
-					const int r = ctw_player_attack(g, rnd(int(g.available_links.size())));
+					const int r = act(g, CtwOpKind::Attack, rnd(int(g.available_links.size())));
 					if (r == 2) {
 						fight(g, 60);
 						continue;
 					}
 				}
-				if (!ctw_end_turn(g)) break;
+				if (!act(g, CtwOpKind::EndTurn)) break;
 				continue;
 			}
 			const int before = g.num_armies(g.player_tribe);
-			const int s = ctw_run_ai_phase(g, std::getenv("CTW_LOG") ? 1 : 1000);
+			// One step at a time, stopping where the interface (and a replay) would: the same decision points.
+			int s = 0;
+			while (s < 1000 && ctw_waiting(g) == CtwWait::Ai) {
+				const int k = ctw_run_ai_phase(g, 1);
+				if (k == 0) break;
+				s += k;
+				if (std::getenv("CTW_LOG")) break;
+			}
 			if (std::getenv("CTW_LOG") && g.num_armies(g.player_tribe) != before)
 				std::printf("      player armies %d -> %d (round %d, next_tribe %d step_ai %d picking %d)\n", before,
 				            g.num_armies(g.player_tribe), g.cur_round, g.next_tribe, g.step_ai, g.win.picking_node);
@@ -352,7 +392,44 @@ int main(int argc, char** argv) {
 		for (const auto& n : g.nodes) cards_on_map += n.bonus_card.type >= 0;
 		std::printf("    %d node cards; warnings %zu\n", cards_on_map, g.warnings.size());
 		for (const auto& w : g.warnings) std::printf("    ! %s\n", w.c_str());
+		g_journal = ron::sim::CtwJournal();
+		g_journal.map_file = m;
+		g_journal.opts = o;
+		g_journal.skip_attack = !g_attack;
 		if (play > 0) problems += autoplay(g, play);
+		if (play > 0) {
+			// The save: the journal written, read back and replayed must give the same campaign.
+			ron::sim::CtwJournal j;
+			std::string err;
+			ron::sim::CtwGame g2;
+			const std::string text = ron::sim::ctw_journal_write(g_journal);
+			if (!ron::sim::ctw_journal_read(text, j, &err) || !ron::sim::ctw_replay(g2, files, rules, crules, c, j, &err)) {
+				std::printf("    replay FAILED: %s\n", err.c_str());
+				problems++;
+			} else {
+				// The interface goes on with the AI phase from the last decision, as the played campaign did.
+				ron::sim::CtwUi quiet;
+				g2.ui = &quiet;
+				for (int k = 0; k < 100000 && ron::sim::ctw_waiting(g2) == ron::sim::CtwWait::Ai; ++k)
+					if (ron::sim::ctw_run_ai_phase(g2, 1) == 0) break;
+				g2.ui = nullptr;
+				auto sig = [](const ron::sim::CtwGame& x) {
+					std::string r = std::to_string(x.cur_round) + "/" + std::to_string(x.game_end) + "/" + std::to_string(x.ret_from_scen);
+					for (int t = 0; t < ron::sim::kCtwTribes; ++t)
+						r += " " + std::to_string(x.nodes_controlled(t, true)) + ":" + std::to_string(x.num_armies(t)) + ":" +
+						     std::to_string(x.leaders[size_t(t)].tribute) + ":" + std::to_string(x.leaders[size_t(t)].bonus_cards.size());
+					for (const auto& n : x.nodes) r += "," + std::to_string(n.owner);
+					return r;
+				};
+				const bool same = sig(g) == sig(g2);
+				std::printf("    replay: %zu decisions (%zu bytes), %s\n", g_journal.ops.size(), text.size(),
+				            same ? "same campaign" : "DIFFERENT campaign");
+				if (!same) {
+					std::printf("      played   %s\n      replayed %s\n", sig(g).c_str(), sig(g2).c_str());
+					problems++;
+				}
+			}
+		}
 	}
 	return problems ? 1 : 0;
 }

@@ -247,7 +247,8 @@ void do_diplomacy(CtwGame& g, int who) {
 				return;
 			}
 			offer_swap_tribes(offer);
-			g.win.negotiate_from = who;  // ConquestNegotiateWin::exec (the interface, stage 4)
+			g.offer = offer;
+			g.win.negotiate_from = who;  // ConquestNegotiateWin::exec (the interface)
 			g.log.push_back("negotiate offer from " + tribe_name(g, who) + ": " + offer.offer_type);
 		}
 		return;
@@ -640,3 +641,18 @@ void play_strategic_card(CtwGame& g, int who, int card, int target) {
 }
 
 }  // namespace ron::sim::ctw
+
+namespace ron::sim {
+
+void ctw_player_answer_offer(CtwGame& g, bool accept) {
+	if (g.win.negotiate_from < 0) return;
+	if (accept) {
+		ctw::offer_transfer(g, g.offer);
+		ctw::offer_set_stances(g, g.offer);
+	}
+	g.log.push_back(std::string("negotiate offer ") + (accept ? "accepted" : "declined"));
+	g.win.negotiate_from = -1;
+	g.offer = CtwDiploOffer();
+}
+
+}  // namespace ron::sim
