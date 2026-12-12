@@ -251,9 +251,9 @@ int32_t check_capture(Game& g, Object& t, int32_t o, int32_t who) {
 			if (vector_dist(std::abs(ob->x - b.x), std::abs(ob->y - b.y)) > reach) continue;
 			int32_t v = capture_value(*ob);
 			if (v != 0 && !ob->is_unit && cw == owner) {
-				// The defender's own buildings: garrison (num_inside: TODO(garrison), 0) + 6, forts + 12; the attacker
+				// The defender's own buildings: occupants + 6, forts + 12; the attacker
 				// now sees them.
-				v = 0 + (type_is(*ob->ptype, ptype::kFortX) ? 12 : 6) + v;
+				v = object_num_inside(g, *ob, false) + (type_is(*ob->ptype, ptype::kFortX) ? 12 : 6) + v;
 				if (!(ob->visible & (1 << who))) {
 					ob->visible = int8_t(ob->visible | (1 << who));
 					object_update_local_seen(g, *ob);
@@ -1058,13 +1058,12 @@ void game_daemon_process_victory(Game& g) {
 			}
 		}
 	}
-	// ---- score victory (3): the best (team) score reaching the goal (LeaderData::get_team_score: the team average
-	// needs semaphore byte0 & 0x80, not modelled; the leader's own score).
+	// ---- score victory (3): the best team score reaching the goal.
 	if (vic == 3) {
 		int32_t best = 0, bv = 0;
 		for (int32_t i = 0; i < 8; i++) {
 			if (!valid_active(LD(g, i))) continue;
-			if (bv < LD(g, i).score) bv = LD(g, i).score, best = i;
+			if (bv < get_team_score(g, i)) bv = get_team_score(g, i), best = i;
 		}
 		if (list_value(g, "scores", g.info.score_goal) <= bv) leader_victory(g, best, 4, 0);
 	}
@@ -1097,14 +1096,48 @@ void game_daemon_process_victory(Game& g) {
 				int32_t best = 0, bv = 0;
 				for (int32_t i = 0; i < 8; i++) {
 					if (!valid_active(LD(g, i))) continue;
-					if (bv < LD(g, i).score) bv = LD(g, i).score, best = i;
+					if (bv < get_team_score(g, i)) bv = get_team_score(g, i), best = i;
 				}
 				leader_victory(g, best, 6, 0);
 			}
 		}
 	}
-	// ---- musical chairs (5) and economic victory (8): TODO(victory): Game.on_team (Game::init_teams) and
-	// LeaderData::get_economic are not ported.
+	if (vic == 8) {
+		int32_t best = -1, value = -1;
+		for (int32_t i = 0; i < 8; i++) if (valid_active(LD(g, i))) {
+			const int32_t e = get_team_economic(g, i);
+			if (e > value) value = e, best = i;
+		}
+		if (best >= 0 && value >= list_value(g, "econwins", g.info.econwin)) leader_victory(g, best, 5, 0);
+	}
+	if (vic == 5 && g.frame != 0) {
+		const int64_t period = int64_t(list_value(g, "chairs", g.info.chairs)) * 900;
+		if (period <= 0 || g.frame - int64_t(g.musical_chairs) < period) return;
+		g.musical_chairs = g.frame;
+		std::array<int, 4> count{};
+		int active = 0;
+		for (int i = 0; i < 8; i++) if (valid_active(LD(g, i))) {
+			active++;
+			const int t = g.info.team[size_t(i)];
+			if (t >= 0 && t < 4) count[size_t(t)]++;
+		}
+		bool teams = g.info.team_style != 0 && g.info.team_style != 8 && g.info.team_style != 11;
+		int members = 0;
+		for (int n : count) { members += n; if (n == 1) teams = false; }
+		if (members != active) teams = false;
+		std::vector<int> losers;
+		for (int t = teams ? 0 : -1; t < (teams ? 4 : 0); t++) {
+			int best = -1, value = 0; bool tied = false;
+			for (int i = 0; i < 8; i++) if (valid_active(LD(g, i)) && (t < 0 || g.info.team[size_t(i)] == t)) {
+				const int score = LD(g, i).score;
+				if (best < 0 || score < value) best = i, value = score, tied = false;
+				else if (score == value) tied = true;
+			}
+			if (best >= 0 && !tied) losers.push_back(best);
+		}
+		for (int i : losers) leader_defeat(g, i, 4, -1, 0);
+		if (!losers.empty()) game_check_victory(g);
+	}
 }
 
 // ---------------------------------------------------------------- Build::process step 4

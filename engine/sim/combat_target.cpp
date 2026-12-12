@@ -5,6 +5,8 @@
 #include <algorithm>
 
 #include "sim/ai.hpp"
+#include "sim/air.hpp"
+#include "sim/garrison.hpp"
 #include "sim/combat_internal.hpp"
 #include "sim/spells.hpp"
 #include "sim/economy.hpp"
@@ -30,14 +32,13 @@ bool tree_at(const Game& g, int32_t x, int32_t y) {
 	return g.world.in_t(tx, ty) && (g.world.t(tx, ty) & tmask::kMedium) == tmask::kTree;
 }
 
-// UnitData::is_flying_high / is_flying_low (@60a310 / @60a140): air units are not simulated. TODO(air).
+// Classify airborne targets using the flight order and its approach to the target or home base.
 bool is_flying_high(const Game& g, const Object& t) {
-	(void)g;
-	return t.is_unit && t.ptype->domain == kDomainAir && !(t.ptype->unit_flags & utflag::kHelicopter);
+	return t.is_unit && t.ptype->domain == kDomainAir && !(t.ptype->unit_flags & utflag::kHelicopter) &&
+	       static_cast<const Unit&>(t).on_map() && !ron::sim::is_flying_low(g, static_cast<const Unit&>(t));
 }
 bool is_flying_low(const Game& g, const Object& t) {
-	(void)g, (void)t;
-	return false;
+	return t.is_unit && ron::sim::is_flying_low(g, static_cast<const Unit&>(t));
 }
 bool can_carry_air(const Object& s) {
 	return type_is(*s.ptype, 447, true) || type_is(*s.ptype, 351, true) || type_is(*s.ptype, 520, true);
@@ -325,7 +326,7 @@ int32_t compare_target(Game& g, Object& s, int32_t ox, int32_t whom, bool unchec
 		if (!raid) {
 			int32_t a = t.ptype->attack;
 			if (aaB && s.ptype->domain != kDomainAir) a = 0;
-			const bool empty_city = (t.flags & objflag::kCity) && true;  // TODO(garrison): num_inside(0) == 0
+			const bool empty_city = (t.flags & objflag::kCity) && object_num_inside(g, t, false) == 0;
 			if (!empty_city) {
 				if (a != 0 && !human_s) {
 					if (has_objmask(s, objmask::kSiege)) v += 1000000;

@@ -468,11 +468,30 @@ void ammo_inc_time(Game& g, Ammo& a) {
 	}
 }
 
-// ObjectData::count_inside(COUNT_GARRISON_ARROWS) @64dda0. TODO(garrison): the inside_down chain is not built by
-// the loader yet, so no occupant contributes.
+// ObjectData::count_inside(COUNT_GARRISON_ARROWS) @64dda0: eligible occupants of the inside_down chain.
 int32_t count_garrison_arrows(const Game& g, const Build& b) {
-	(void)g, (void)b;
-	return 0;
+	int32_t sum = 0, o = b.inside_down, who = b.inside_down_who;
+	for (int guard = 0; o >= 0 && guard < kUnitLimit; guard++) {
+		const Object* ob = g.object(who, o);
+		if (!ob) break;
+		if (ob->is_unit && ob->alive()) {
+			const Unit& u = static_cast<const Unit&>(*ob);
+			if (u.o_up < 0 && !(u.unit_masks & umask::kDecoy) && (u.ptype->obj_masks & objmask::kFoot) &&
+			    !(u.ptype->unit_flags & 0x20000)) {
+				const int32_t mil = tribe_can_type(g, who, ptype::kMilitia) ? ptype::kMilitia : get_graft(g, who, ptype::kMilitia);
+				if (type_is(*u.ptype, ptype::kMilitia) ||
+				    (type_is(*u.ptype, ptype::kPeasants) && has_tech(g, who, mil)))
+					sum += (g.type(current_upgrade(g, who, mil)).attack / 10 + 2) / 3;
+				else {
+					int32_t v = obj_attack(g, u) / 10;
+					if (obj_max_range(g, u) == 0) v = (v + 1) / 2;
+					sum += v;
+				}
+			}
+		}
+		o = ob->inside_down; who = ob->inside_down_who;
+	}
+	return sum;
 }
 
 bool build_find_target(Game& g, Build& b) {

@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "sim/economy.hpp"
+#include "sim/ai.hpp"
 #include "sim/production_internal.hpp"
 #include "sim/trig.hpp"
 
@@ -902,8 +903,7 @@ int32_t get_handicap(const Game& g, int32_t who) {
 	const Leader& l = LD(g, who);
 	int32_t i = l.handicap;
 	if (!g.multiplayer) {
-		int32_t d = g.info.difficulty;
-		if (g.scripted_rules && !g.ctw && l.difficulty >= 0) d = l.difficulty;
+		const int32_t d = get_diff(g, who);
 		const bool human = (l.flags & leaderflag::kHuman) != 0;
 		if (d == 0 && human) i += 10;
 		else if (d == 1 && human) i += 5;
@@ -922,14 +922,7 @@ int32_t get_gather_handicap(const Game& g, int32_t who) {
 		if (!g.multiplayer) return 0;
 		return get_handicap(g, who);
 	}
-	int32_t d;
-	if (g.multiplayer) {
-		d = l.difficulty;
-	} else if (((g.scripted_rules) && !g.ctw) && l.difficulty >= 0) {
-		d = l.difficulty;
-	} else {
-		d = g.info.difficulty;
-	}
+	const int32_t d = get_diff(g, who);
 	switch (d) {
 	case 0: return -35;
 	case 1: return -15;

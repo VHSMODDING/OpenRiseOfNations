@@ -1,0 +1,155 @@
+// Integration regressions. Requires the user's original game data; never modifies it.
+#include <cstdio>
+#include <memory>
+#include <stdexcept>
+#include "assets/chunk.hpp"
+#include "assets/files.hpp"
+#include "assets/scenario.hpp"
+#include "net/setup.hpp"
+#include "sim/ai.hpp"
+#include "sim/air.hpp"
+#include "sim/anim_assets.hpp"
+#include "sim/capture.hpp"
+#include "sim/checksum.hpp"
+#include "sim/combat.hpp"
+#include "sim/economy.hpp"
+#include "sim/garrison.hpp"
+#include "sim/orders.hpp"
+#include "sim/production.hpp"
+#include "sim/script_host.hpp"
+#include "sim/snapshot.hpp"
+
+using namespace ron;
+using namespace ron::sim;
+namespace {
+int tests = 0;
+void check(bool ok, const char* message) {
+ if (!ok) throw std::runtime_error(message);
+ ++tests; std::printf("OK %s\n", message);
+}
+bhs::VP call(ScriptHost& h, const char* name, std::initializer_list<int> values) {
+ const auto* f = h.rt.registry.find(bhs::to_u16(name));
+ if (!f || !h.rt.natives[size_t(f->index)]) throw std::runtime_error(name);
+ std::vector<bhs::VP> args; for (int v : values) args.push_back(bhs::make_int(v));
+ bhs::NativeCall c{h.rt, *f, args}; return h.rt.natives[size_t(f->index)](c);
+}
+}
+int main(int argc, char** argv) {
+ std::setvbuf(stdout, nullptr, _IONBF, 0);
+ try {
+  if (argc != 2) throw std::runtime_error("usage: ron-regression <game directory>");
+  GameFiles files(argv[1]); Rules rules = load_rules(files); start_game(rules, GameSetup());
+  auto art = load_anim_source(files, rules);
+  Scenario base = parse_scenario(read_file(files.resolve("scenario/Tutorial5_Trial/tut5.scx")));
+  base.has_settings = true; base.game_rules = 0; base.victory = 0;
+  auto make = [&](net::Setup setup = {}, bool multiplayer = false) {
+   auto g = std::make_unique<Game>(); g->anims = art.get();
+   Scenario sc = base;
+   net::apply_setup(sc, setup, 1); net::apply_game_options(*g, setup, multiplayer);
+   g->load(files, sc, rules, 12345);
+   return g;
+  };
+  net::Setup setup; setup.difficulty = 2;
+  for (const auto& p : base.players) {
+   net::Setup::Player c; c.who = p.who; c.peer = p.who == 0 ? 0 : -1;
+   c.difficulty = p.who == 1 ? 5 : 2; c.team = 0; setup.players.push_back(c);
+  }
+  auto configured = make(setup);
+  check(get_diff(*configured, 1) == 5, "individual difficulty overrides global difficulty");
+  check(get_gather_handicap(*configured, 1) == 50, "economic difficulty uses the same setting");
+  check(configured->info.team[0] == 0 && configured->info.team[1] == 0 && configured->info.num_sides == 1,
+        "team IDs and side count match the lobby");
+  configured->info.team_style = 12;
+  configured->leaders[0].score = 100; configured->leaders[1].score = 300;
+  check(get_team_score(*configured, 0) == 200, "team score averages teammates");
+  auto multi = make(setup, true);
+  check(multi->multiplayer && get_diff(*multi, 1) == 5, "multiplayer mode is applied before loading");
+  auto g = make();
+  g->leaders[2].flags = 3;
+  g->info.start_order = {0, 2, 1, 3, 4, 5, 6, 7};
+  check(get_target(*g, 0) == 2, "target follows starting positions");
+  g->leaders[2].flags = 0; g->info.start_order = {0, 1, 2, 3, 4, 5, 6, 7};
+  check(g->info.num_nations == 2 && g->info.num_players == 2, "participant counts are loaded");
+  auto checksum = [&] { return net::state_checksum(*g, make_view(*g)); };
+  auto before = checksum(); g->info.difficulty++;
+  check(checksum() != before, "checksum detects game settings");
+  before = checksum(); g->leaders[1].bucket[0] += 1000;
+  check(checksum() != before, "checksum detects resources");
+  Unit* u = nullptr;
+  for (auto& p : g->objects[0].units) if (p && p->alive() && p->on_map()) { u = p.get(); break; }
+  check(u != nullptr, "test citizen exists");
+  before = checksum(); u->damage++;
+  check(checksum() != before, "checksum detects damage");
+  before = checksum(); g->leaders[1].tech[70] ^= 1;
+  check(checksum() != before, "checksum detects technologies");
+  before = checksum(); g->armies[1][0].target_who++;
+  check(checksum() != before, "checksum detects army targets");
+  g->cannon_time_who = 1; g->cannon_time_stamp = 123;
+  const auto snapshot = snapshot_save(*g); const auto digest = state_digest(*g);
+  g->cannon_time_who = -1; g->cannon_time_stamp = 0;
+  std::string error;
+  check(snapshot_load(*g, snapshot, &error), "snapshot round trip");
+  check(g->cannon_time_who == 1 && g->cannon_time_stamp == 123 && state_digest(*g) == digest,
+        "snapshot preserves temporary state and digest");
+  auto broken = snapshot; broken[4] ^= 1;
+  check(!snapshot_load(*g, broken, &error), "incompatible snapshot rejected before loading");
+  g = make();
+  int unit = -1;
+  for (const auto& p : g->objects[0].units) if (p && p->alive() && p->on_map()) { unit = p->o; break; }
+  ScriptHost host(*g);
+  g->scen.ignore_orders = 1; g->scen.objects_ignoring_orders[0].push_back(unit);
+  check(bhs::value_int(call(host, "unit_patrol_order", {1, unit, 5, 5}).get()) == 1 &&
+        !g->unit(0, unit)->orders.empty(), "script patrol creates an order even for script-controlled units");
+  check(g->scen.ignore_orders == 1 && host.todo_calls.empty(), "script control restored without stub calls");
+  auto file = std::make_unique<bhs::RtFile>(); file->scripts.emplace_back();
+  file->scripts[0].static_vars.push_back(bhs::make_int(1));
+  g->scripts = std::make_unique<ScriptHost>(*g); g->scripts->rt.files.push_back(std::move(file));
+  before = checksum(); g->scripts->rt.files[0]->scripts[0].static_vars[0]->i = 2;
+  check(checksum() != before, "checksum detects script variables");
+  g = make();
+  leader_set_diplo(*g, 0, 1, 2);
+  check(g->game_over, "last alliance triggers victory");
+  g = make(); g->info.victory = 8; g->info.econwin = 0;
+  g->leaders[0].income.fill(16000);
+  check(get_economic(*g, 0) >= 100, "economic score uses income");
+  game_daemon_process_victory(*g);
+  check((g->leaders[0].flags & leaderflag::kVictory) && g->leaders[0].victory_type == 5,
+        "economic victory triggers at the income goal");
+  g = make(); g->info.victory = 5; g->info.chairs = 0;
+  g->leaders[0].score = 100; g->leaders[1].score = 100; g->frame = 100000;
+  game_daemon_process_victory(*g);
+  check(!(g->leaders[0].flags & leaderflag::kDefeated) && !(g->leaders[1].flags & leaderflag::kDefeated),
+        "musical chairs preserves tied leaders");
+  g->leaders[1].score = 1; g->frame += 100000;
+  game_daemon_process_victory(*g);
+  check(g->leaders[1].flags & leaderflag::kDefeated, "musical chairs eliminates the lowest score");
+  g = make();
+  const City& city = g->cities[0][0]; Build* b = g->build(0, city.o);
+  check(b != nullptr, "test city exists");
+  const int arrows = get_garrison_arrows(*g, *b);
+  int infantry = -1;
+  for (int t = 50; t < 402; t++) if (g->type(t).loaded && g->type(t).attack > 100 &&
+      (uint32_t(g->type(t).obj_masks) & objmask::kFoot) && !(g->type(t).unit_flags & 0x20000) &&
+      type_can_garrison(*g, g->type(t), b->type)) { infantry = t; break; }
+  check(infantry >= 0, "garrison test infantry exists");
+  const int soldier = init_unit(*g, 0, infantry, b->x, b->y);
+  check(soldier >= 0, "garrison test infantry created");
+  unit_go_inside(*g, *g->unit(0, soldier), b->o, 0);
+  check(get_garrison_arrows(*g, *b) > arrows, "garrison occupants increase fire rate");
+  // Defence weapons must emit the projectile events from their own model.
+  g = make();
+  check(find_free(*g, 0, kBuildBase, kBuildLimit, 1) < 0, "invalid forced building slot rejected");
+  const int aa = init_build_site(*g, 0, 523, 12000, 12000, true, -1);
+  const int plane = init_unit(*g, 1, 287, 12300, 12300);
+  check(aa >= 0 && plane >= 0, "anti-air test objects created");
+  b = g->build(0, aa); Unit* target = g->unit(1, plane);
+  target->x = b->x + 300; target->y = b->y + 300; target->visible = -1;
+  b->flags |= objflag::kActive; b->near_o = int16_t(plane); b->near_who = 1;
+  b->attack_ox = int16_t(plane); b->attack_whom = 1; b->build_masks |= 4;
+  const int counter = g->ammo_counter;
+  for (int i = 0; i < 100; i++) wall_inc_time(*g, *b);
+  check(g->ammo_counter > counter, "anti-air animation emits projectiles");
+  std::printf("%d regressions passed\n", tests);
+  return 0;
+ } catch (const std::exception& e) { std::fprintf(stderr, "FAIL %s\n", e.what()); return 1; }
+}

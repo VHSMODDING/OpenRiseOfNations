@@ -21,10 +21,10 @@ std::vector<int32_t> apply_setup(ron::Scenario& sc, const Setup& st, int peers);
 
 // The options that live in GameInfo rather than in the scenario (technology cost, resource setting): call on the new
 // Game before Game::load.
-void apply_game_options(sim::Game& g, const Setup& st);
+void apply_game_options(sim::Game& g, const Setup& st, bool multiplayer = false);
 
-// The state checksum LAN peers compare every turn: the frame, the random seed, every live unit's slot, type and place
-// (`v` = sim::make_view(g) of the current frame).
+// Portable checksum of simulation, production, combat, diplomacy and script state, shared with ron-sim.
+// The view argument is retained for callers; the hash reads the authoritative Game state.
 uint32_t state_checksum(const sim::Game& g, const sim::GameView& v);
 
 }  // namespace ron::net

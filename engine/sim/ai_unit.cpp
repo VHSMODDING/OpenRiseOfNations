@@ -1,5 +1,5 @@
 // Per-unit AI (docs/ai-spec.md 12.6): the AI branches of Unit::think after the economy part, Unit::think_scout
-// (T1-T6), Unit::think_spellcaster (the S1 draw; casting is not simulated), Unit::find_goody_box and
+// (T1-T6), Unit::think_spellcaster (including its spell orders), Unit::find_goody_box and
 // Unit::explore_goody (G1 draws).
 //
 // Evidence (local, gitignored): re/decomp/ai/Unit_think@005f6e40.c, Unit_think_scout@005f6010.c,
@@ -13,6 +13,8 @@
 #include "sim/economy.hpp"
 #include "sim/orders.hpp"
 #include "sim/spells.hpp"
+#include "sim/transport.hpp"
+#include "sim/garrison.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
@@ -215,6 +217,72 @@ void explore_goody(Game& g, Unit& u) {  // Unit::explore_goody @5f9780
 	g.events.push_back(e);
 }
 
+// Choose a safe coastal destination on another landmass connected by the same sea.
+static int32_t think_civilian_transport(Game& g, Unit& u) {
+	if (!u.on_map() || !unit_can_transport(u) || u.ptype->domain != 0) return 0;
+	const int32_t region = tregion_at(g, u.x, u.y);
+	if (region < 0 || region >= 64) return 0;
+	const Leader& L = LD(g, u.who);
+	int32_t best = -1, bx = -1, by = -1;
+	for (int32_t r = 1; r < 64; r++) {
+		const Region& target = g.regions.r[size_t(r)];
+		if (r == region || target.size < 6 || (target.scouted & (1u << u.who))) continue;
+		if (!(g.regions.r[size_t(region)].coast & target.coast)) continue;
+		const bool worker = u.type == 50 || u.type == 51;
+		if (worker && L.reg_peasants[size_t(r)] > L.reg_xport_peasants[size_t(r)]) continue;
+		for (const WCoord& c : target.coords) {
+			const WData& d = g.world.w(c.x, c.y);
+			if (d.who >= 0 && !is_ally(g, u.who, d.who)) continue;
+			bool coast = false;
+			for (int k = 1; k < 9; k++) {
+				const int x = c.x + move_x[k], y = c.y + move_y[k];
+				if (!g.world.in_w(x, y)) continue;
+				const int sea = g.world.w(x, y).region;
+				if (sea >= 64 && sea < 128 && g.regions.is_coast(region, sea) && g.regions.is_coast(r, sea)) coast = true;
+			}
+			if (!coast || unit_invalid_loc(g, u, c.x * 4 + 2, c.y * 4 + 2, false, false, false, false, false)) continue;
+			const int value = vector_dist(c.x * 768 + 384 - u.x, c.y * 768 + 384 - u.y) *
+			                  std::max(1, danger_at_w(g, u.who, c.x, c.y));
+			if (best < 0 || value < best) best = value, bx = c.x, by = c.y;
+		}
+	}
+	if (bx < 0) return 0;
+	Group group; group_clear(group, -1); group_add(g, group, u.o, u.who, 0, 0);
+	const int id = groups_push_group(g, u.who, group, 1);
+	if (id < 0) return 0;
+	group_action_move_near(g, g.groups.g[size_t(id)], bx * 768 + 384, by * 768 + 384, 0, kQueueNew, false, 0,
+	                       (u.unit_masks & umask::kAutoExplore) ? kExploreTo : kMoveTo, 0, -1, -1, 0);
+	return 1;
+}
+
+static void think_carry(Game& g, Unit& u) {
+	if (!u.on_map() || !u.orders.empty()) return; // the original route remains authoritative
+	if (u.inside_down < 0) {
+		if (type_is(*u.ptype, ptype::kTransportBarge)) unit_die(g, u, 0);
+		return;
+	}
+	const Unit* cargo = g.unit(u.inside_down_who, u.inside_down);
+	if (!cargo) return;
+	int32_t tx = -1, ty = -1;
+	const int army = object_get_army(g, *cargo);
+	if (army >= 0 && army < 16) {
+		const Army& a = g.armies[size_t(cargo->who)][size_t(army)];
+		if (a.valid) { tx = a.muster_x * 768 + 384; ty = a.muster_y * 768 + 384; }
+	}
+	if (tx < 0) {
+		int32_t dist = -1;
+		for (const City& c : g.cities[size_t(u.who)]) if (c.valid()) {
+			int d = vector_dist(c.x - u.x, c.y - u.y);
+			if (c.city_flags & cityflag::kUnderAttack) d /= 4;
+			if (dist < 0 || d < dist) dist = d, tx = c.x, ty = c.y;
+		}
+	}
+	if (tx < 0) return;
+	Group group; group_clear(group, -1); group_add(g, group, u.o, u.who, 0, 0);
+	const int id = groups_push_group(g, u.who, group, 1);
+	if (id >= 0) group_action_move_near(g, g.groups.g[size_t(id)], tx, ty, 0, kQueueNew, false, 0, kMoveTo, 0, -1, -1, 0);
+}
+
 // ---------------------------------------------------------------- think_scout (T1-T6)
 
 int32_t think_scout(Game& g, Unit& u, int32_t region_mode) {  // Unit::think_scout @5f6010
@@ -368,10 +436,10 @@ int32_t think_scout(Game& g, Unit& u, int32_t region_mode) {  // Unit::think_sco
 		}
 	}
 	if (best > 99999998) {
-		// Nothing to explore: the region counts as scouted (TODO(regions): the Region.scouted BitMask is not kept).
+		g.regions.r[size_t(R & 127)].scouted |= uint8_t(1u << who);
 		if (dom == 1) return unit_add_to_army(g, u) >= 0 ? 1 : 0;
 		if ((u.type == 50 || u.type == 51) && !auto_explore && L.reg_cities[size_t(R & 63)] == 0) return 0;
-		return 0;  // TODO(ai-spec 12.6.3): Unit::think_civilian_transport(0)
+		return think_civilian_transport(g, u);
 	}
 	return issue(tx, ty);
 }
@@ -383,7 +451,8 @@ void think_ai(Game& g, Unit& u, bool tick) {
 	const Leader& L = LD(g, u.who);
 	if (L.flags & leaderflag::kCoopSolo) return;  // step 12
 	if (u.ptype->carry != 0 && !type_is(*u.ptype, ptype::kCarrier, true)) {
-		return;  // step 13: TODO(ai-spec 12.6.3) think_carry (auto-transports)
+		think_carry(g, u);
+		return;
 	}
 	if (is_supply(u) || is_hero(u)) {  // step 14
 		unit_add_to_army(g, u);

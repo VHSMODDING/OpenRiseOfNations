@@ -331,9 +331,10 @@ struct GameInfo {
 	uint8_t starting_resources = 0;  // the frame-0 ally share of explored areas needs this or reveal_map != 0
 	uint8_t game_rules = 0;          // 8: team-0 starting cities share their explored area with everyone
 	uint32_t flags = 0;              // GameInfo.flags: 4 = no tribe bonuses
-	// GameInfo difficulty (LeaderData::get_diff in single player; 0 = easiest). TODO: from the lobby / scenario
-	// settings; 2 (moderate) until then.
+	// Global fallback difficulty; explicit per-player choices take precedence (0 = easiest).
 	uint8_t difficulty = 2;
+	std::array<int8_t, 8> start_order{0, 1, 2, 3, 4, 5, 6, 7};
+	std::array<int8_t, 8> player_difficulty{-1, -1, -1, -1, -1, -1, -1, -1};
 	std::array<int8_t, 8> team{-1, -1, -1, -1, -1, -1, -1, -1};  // GameInfo.player[get_player(who)].team, -1 none
 	// Production settings (production-spec 2, 7): the tech span TypeData::get_preq reads live, the research price /
 	// speed setting (rules "techcost", 3 = standard), victory / elimination modes, pop limit index, players and
@@ -341,8 +342,7 @@ struct GameInfo {
 	int32_t starting_technology = 0, starting_technology2 = 0, ending_technology = 7;
 	uint8_t tech_cost = 3, victory = 0, elimination = 0, pop_limit = 5, starting_resources2 = 0;
 	int32_t num_players = 2, num_nations = 2;
-	// Game.num_sides (Game::init_teams @58ae70: teams with members plus team-less players; only get_armageddon reads
-	// it here). TODO(teams): computed from the lobby teams; 2 until init_teams is ported.
+	// Number of starting camps: distinct teams plus independent nations.
 	int32_t num_sides = 2;
 	// AI settings (ai-spec 0, 14): the map style (scenario header 0xd8), the lobby player flags (GameInfo.player[p].flags:
 	// 0x1000 rusher, 0x2000 boomer; none in scenarios), the wonder-victory setting index.

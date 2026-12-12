@@ -186,6 +186,10 @@ void walk(Ar& a, Game& g) {
 	M(g.victory_checked);
 	M(g.musical_chairs);
 	M(g.player_speed);
+	M(g.cannon_time_who);
+	M(g.cannon_time_stamp);
+	M(g.attrition_warn_frame);
+	M(g.pop_cap_frame);
 	M(g.nukes);
 	M(g.pop_warned);
 	M(g.caravan_warned);
@@ -234,7 +238,8 @@ uint32_t snapshot_layout() {
 	                        sizeof(Guy), sizeof(PathData), sizeof(World), sizeof(WData), sizeof(CollBlock),
 	                        sizeof(City), sizeof(Army), sizeof(Type), sizeof(ScenarioData), sizeof(GoodObj), sizeof(HerdRec),
 	                        sizeof(Ammo), sizeof(Group), sizeof(FormData), sizeof(Region)};
-	uint32_t h = 2166136261u;
+	// Explicit schema revision: bump whenever the walk or a field meaning changes.
+	uint32_t h = 2166136261u ^ 0x00000002u;
 	for (size_t s : sizes) h = (h ^ uint32_t(s)) * 16777619u;
 	return h;
 }

@@ -6,6 +6,7 @@
 #include <string>
 
 #include "sim/game.hpp"
+#include "sim/checksum.hpp"
 #include "mapgen/mapgen.hpp"
 
 namespace ron::net {
@@ -66,13 +67,30 @@ void apply_options(ron::Scenario& sc, const Setup::Options& o) {
 
 }  // namespace
 
-void apply_game_options(sim::Game& g, const Setup& st) {
+void apply_game_options(sim::Game& g, const Setup& st, bool multiplayer) {
+	g.multiplayer = multiplayer;
+	if (st.difficulty >= 0) g.info.difficulty = uint8_t(std::clamp(st.difficulty, 0, 5));
+	g.info.team.fill(-1);
+	g.info.player_difficulty.fill(-1);
+	for (const auto& p : st.players) {
+		if (p.who < 0 || p.who >= 8) continue;
+		if (p.difficulty >= 0) g.info.player_difficulty[size_t(p.who)] = int8_t(std::clamp(p.difficulty, 0, 5));
+		if (p.team >= 0 && p.team <= 8) g.info.team[size_t(p.who)] = int8_t(p.team);
+	}
 	const Setup::Options& o = st.options;
 	if (o.tech_cost >= 0) g.info.tech_cost = uint8_t(o.tech_cost);
 	if (o.resources >= 0) g.info.starting_resources = uint8_t(o.resources);
 	if (o.reveal >= 0) g.info.reveal_map = uint8_t(o.reveal);
 	mapgen::Params mp;
-	if (mapgen::decode(st.scenario, mp)) g.info.starting_town = uint8_t(mp.start_town);  // 0 nomad
+	if (mapgen::decode(st.scenario, mp)) {
+		g.info.starting_town = uint8_t(mp.start_town);
+		const int players = std::clamp(mp.players, 1, 8);
+		std::stable_sort(g.info.start_order.begin(), g.info.start_order.begin() + players, [&](int a, int b) {
+			const int ta = size_t(a) < mp.teams.size() && mp.teams[size_t(a)] >= 0 ? mp.teams[size_t(a)] : 100 + a;
+			const int tb = size_t(b) < mp.teams.size() && mp.teams[size_t(b)] >= 0 ? mp.teams[size_t(b)] : 100 + b;
+			return ta < tb;
+		});
+	}
 }
 
 std::vector<int32_t> apply_setup(ron::Scenario& sc, const Setup& st, int peers) {
@@ -133,15 +151,9 @@ std::vector<int32_t> apply_setup(ron::Scenario& sc, const Setup& st, int peers) 
 }
 
 uint32_t state_checksum(const sim::Game& g, const sim::GameView& v) {
-	uint32_t h = 2166136261u;
-	auto mix = [&](uint32_t x) { h = (h ^ x) * 16777619u; };
-	mix(uint32_t(g.frame));
-	mix(g.rng.seed());
-	for (const sim::UnitView& u : v.units) {
-		if (!u.alive) continue;
-		mix(uint32_t(u.who)), mix(uint32_t(u.o)), mix(uint32_t(u.type)), mix(uint32_t(u.x)), mix(uint32_t(u.y));
-	}
-	return h;
+	(void)v;
+	const uint64_t h = sim::state_digest(g);
+	return uint32_t(h) ^ uint32_t(h >> 32);
 }
 
 }  // namespace ron::net

@@ -69,7 +69,7 @@ void leaders_strategy_all(Game& g) {
 
 void leader_plan_strategy(Game& g, int32_t who) {
 	Leader& L = LD(g, who);
-	const int32_t period = int32_t(200 / int64_t(g.ai_speed));
+	const int32_t period = std::max(1, 200 / std::clamp(g.ai_speed, 1, 200));
 	const int32_t c = (who * 25 + g.frame) % period;
 	if (L.production_ai != 0) {
 		leader_production_ai(g, who);
