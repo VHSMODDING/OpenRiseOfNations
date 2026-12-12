@@ -92,7 +92,7 @@ int32_t get_govs_taken(const Game& g, int32_t who);              // @6d69f0
 // LeaderData::researching(t, bld, only_bld, exact) @6db510.
 bool researching(const Game& g, int32_t who, int32_t t, int32_t bld, bool only_bld, bool exact);
 bool has_tech_queued(const Game& g, int32_t who, int32_t t);     // @6d73b0
-int32_t get_first_library(const Game& g, int32_t who);           // @6db6c0
+int32_t get_first_library(const Game& g, int32_t who, int32_t exclude = -1);  // @6db6c0
 int32_t get_building_cities(const Game& g, int32_t who);         // @6e06f0
 int32_t get_buildings(const Game& g, int32_t who, int32_t t, int32_t n);  // @6e0680 (adds the `to` chain)
 int32_t get_queued(const Game& g, int32_t who, int32_t t, int32_t base);  // @6e0d50

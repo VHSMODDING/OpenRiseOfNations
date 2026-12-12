@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -87,6 +88,60 @@ std::unique_ptr<Game> make_game(const Rules& rules, const Case& c) {
 	return g;
 }
 
+// Production-spec 7.10. Keep stdout identical to production-ref.mjs on success.
+void check_library_close(const Rules& rules) {
+	auto g = make_game(rules, Case{});
+	Leader& l = g->leaders[0];
+	auto library = [&](int32_t index) -> Build& {
+		const int32_t o = find_free(*g, 0, kBuildBase, kBuildLimit, kBuildBase + index);
+		Build& b = *g->build(0, o);
+		b.type = ptype::kLibrary;
+		b.ptype = &g->type(b.type);
+		b.flags = objflag::kValid | objflag::kActive;
+		b.city = int16_t(index);
+		b.build_queue.init(10);
+		l.num_buildings[size_t(b.type - kBuilds)]++;
+		return b;
+	};
+	Build& first = library(0);
+	Build& inactive = library(1);
+	inactive.flags &= ~objflag::kActive;
+	Build& second = library(2);
+	Build& last = library(3);
+	const int32_t age_cost[6] = {17, 0, 0, 23, 0, 0}, tech_cost[6] = {0, 31, 0, 0, 0, 0};
+	first.build_queue.set_queue(0, kAges, age_cost, false);
+	first.build_queue.set_queue(1, ptype::kWrittenWord, tech_cost, false);
+	first.build_queue.queue[0].job_counter = 123;
+	first.queued = 2;
+	l.num_queued[kAges] = l.ages_queued = 1;
+	l.num_queued[ptype::kWrittenWord] = l.epochs_queued = 1;
+
+	// A demolition belongs to its own building. Append behind it and leave it there on the next transfer.
+	second.build_queue.set_queue(0, ptype::kDisband, nullptr, false);
+	second.queued = 1;
+	build_close_production(*g, first, 0);
+	if (inactive.queued || second.queued != 3 || second.build_queue.get_queue(0) != ptype::kDisband ||
+	    second.build_queue.get_queue(1) != kAges || second.build_queue.get_job_counter(1) != 123 ||
+	    second.build_queue.get_queue(2) != ptype::kWrittenWord ||
+	    l.ages_queued != 1 || l.epochs_queued != 1 || l.bucket[0] || l.bucket[1] || l.bucket[3])
+		throw std::runtime_error("library closure: research did not transfer intact");
+
+	// Only one free slot behind the destination's own demolition. Refund the excess job.
+	last.build_queue.init(2);
+	last.build_queue.set_queue(0, ptype::kDisband, nullptr, false);
+	last.queued = 1;
+	build_close_production(*g, second, 0);
+	if (last.queued != 2 || last.build_queue.get_queue(0) != ptype::kDisband ||
+	    last.build_queue.get_queue(1) != kAges || last.build_queue.get_job_counter(1) != 123 ||
+	    l.ages_queued != 1 || l.epochs_queued || l.bucket[0] || l.bucket[1] != 31 || l.bucket[3])
+		throw std::runtime_error("library closure: incorrect append or overflow refund");
+
+	build_close_production(*g, last, 0);
+	if (l.bucket[0] != 17 || l.bucket[1] != 31 || l.bucket[3] != 23 || l.ages_queued || l.epochs_queued ||
+	    l.num_queued[kAges] || l.num_queued[ptype::kWrittenWord])
+		throw std::runtime_error("last library: expected one full refund and no pending research");
+}
+
 std::string fmt_cost(const int32_t* c) {
 	static const char* kRes[6] = {"food", "timber", "wealth", "knowledge", "metal", "oil"};
 	std::string s;
@@ -158,6 +213,7 @@ int main(int argc, char** argv) {
 		const ron::GameFiles files(argv[1]);
 		Rules rules = load_rules(files);
 		start_game(rules, GameSetup());
+		check_library_close(rules);
 		std::printf("| Case | Cost | train/construct time (1/100 frame) | frames | note |\n|---|---|---|---|---|\n");
 		for (int32_t k : {0, 1, 4, 9, 29}) {
 			Case c;

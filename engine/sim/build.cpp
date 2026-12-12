@@ -1068,6 +1068,25 @@ void build_disband(Game& g, Build& b, bool full) {
 
 // ---------------------------------------------------------------- closing (Build::close / Wall::close)
 
+// Production-spec 7.10. The closing library is still active until object_close, so exclude it
+// from the successor search but keep it as the queue owner for cancellations.
+static void close_library_queue(Game& g, Build& b) {
+	if (!b.queued || get_first_library(g, b.who) != b.o) return;
+	const int32_t next = get_first_library(g, b.who, b.o);
+	if (next < 0) {
+		build_clean_queue(g, b, true);
+		return;
+	}
+	Build& dst = *g.build(b.who, next);
+	const int32_t start = b.build_queue.get_queue(0) == ptype::kDisband ? 1 : 0;
+	// Fixed-size queues: refund any tail that cannot fit, while preserving earlier jobs.
+	const int32_t room = std::max(0, dst.build_queue.queue_size - dst.queued);
+	while (b.queued > start + room) build_unqueue(g, b, b.queued - 1, true);
+	for (int32_t i = start; i < b.queued; i++)
+		dst.build_queue.queue[size_t(dst.queued++)] = b.build_queue.queue[size_t(i)];
+	b.queued = int16_t(start);
+}
+
 void build_close_production(Game& g, Build& b, int32_t dt) {
 	const int32_t who = b.who;
 	Leader& l = LD(g, who);
@@ -1079,10 +1098,8 @@ void build_close_production(Game& g, Build& b, int32_t dt) {
 	const bool was_active = (b.flags & objflag::kActive) != 0;
 	const bool was_city = (b.flags & objflag::kCity) != 0;
 	if (was_valid) {
-		if (!type_is(*b.ptype, ptype::kLibrary)) {
-			build_clean_queue(g, b, !g.editor);
-		}
-		// TODO(spec 7.10): a closing first library hands its items to the next library (or refunds them).
+		if (type_is(*b.ptype, ptype::kLibrary)) close_library_queue(g, b);
+		else build_clean_queue(g, b, !g.editor);
 		l.flags |= leaderflag::kRecompute;
 		if (was_active) {
 			if ((b.ptype->build_flags & 0x10) || b.city >= 0) wall_decrement_stats(g, b);
