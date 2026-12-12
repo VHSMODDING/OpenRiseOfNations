@@ -1,0 +1,7 @@
+re/decomp/turrets
+Transform<float>::rotate
+Transform<float>::fill_matrix
+^fast_angle_to_degrees
+^angle_to_degrees
+GraphicPieces::get_type$
+GraphicPieces::get_gpiece_type

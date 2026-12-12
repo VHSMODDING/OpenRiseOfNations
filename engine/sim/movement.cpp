@@ -449,9 +449,27 @@ int32_t move_step(Game& g, Unit& u, Order& m, int32_t speed) {
 	}
 	int32_t walk = kCharWalk;
 	if (u.cavarch_o >= 0 && (u.ptype->unit_flags & 0x200000)) {
-		// TODO(combat): fires-while-moving: each squad guy gets the turret target (guy +0x8e/+0x9f) and
-		// Guy::set_all_pivots; without a target node on guy 0 the target is dropped (cavarch_o = -1, guy pivots
-		// reset), else the walk animation is CHAR_ATTACKWALK.
+		// Fires-while-moving: each squad guy aims its turret at the target; when guy 0 has no pivot on it the target
+		// is dropped and the first pivot swings back to the hull (des 0, flags bit 0), else the walk is ATTACKWALK.
+		for (int32_t i = 0; i < u.guy_mark && size_t(i) < u.guys.size(); i++) {
+			Guy& gy = u.guys[size_t(i)];
+			gy.ox = u.cavarch_o;
+			gy.whom = u.cavarch_who;
+			guy_set_all_pivots(g, u, gy);
+		}
+		if (u.guys[0].des_node_flags == 0) {
+			u.cavarch_o = -1;
+			for (int32_t i = 0; i < u.guy_mark && size_t(i) < u.guys.size(); i++) {
+				Guy& gy = u.guys[size_t(i)];
+				uint32_t d = 0u - uint32_t(gy.turret_angles[0]);
+				gy.des_turret_angles[0] = 0;
+				if (d > 0x80000000u) d = ~d;
+				gy.des_node_flags = int16_t(uint16_t(gy.des_node_flags) | 1u);
+				if (d < 0xaaaaaaau) gy.node_flags = int16_t(uint16_t(gy.node_flags) | 1u);
+			}
+		} else {
+			walk = kCharAttackWalk;
+		}
 	}
 	const int32_t x0 = u.x, y0 = u.y;
 	const int32_t Dx = m.dest_x - x0, Dy = m.dest_y - y0;

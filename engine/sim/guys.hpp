@@ -68,6 +68,17 @@ void guy_set_new_location(Game& g, Unit& u, Guy& gy, int32_t x, int32_t y, bool 
 void guy_set_new_z(Guy& gy, int32_t z, bool now);                                        // Guy::set_new_z @5d86c0
 void guy_update_z(Game& g, Unit& u, Guy& gy);                                            // Guy::update_z @5d9950
 void guy_move(Game& g, Unit& u, Guy& gy);                                   // Guy::move @5d9240
+
+// ---- turrets (combat-spec 4.17)
+// GraphicPieces::get_type @902540 for unit and bird pieces (-1 otherwise).
+int32_t gpiece_type(int32_t piece);
+// GraphicPieces::get_position @90b750 (unit pieces): attach slot `node` of `piece` posed at (anim, frame), turned by
+// `angle` degrees (and, for a node whose pivot (node & 3) < nrestr, by pivots[node & 3] about its pivot node), y
+// negated and scaled by guy_scale * piece scale. False (and zeros) without an AttachPos entry.
+bool piece_position(const Game& g, int32_t piece, int32_t node, int32_t anim, int32_t frame, float angle,
+                    const float* pivots, int32_t nrestr, float out[3]);
+void guy_reset_pivots(const Game& g, Guy& gy, int32_t keep);  // Guy::reset_pivots @5d8a80
+int32_t guy_set_all_pivots(Game& g, Unit& u, Guy& gy);        // Guy::set_all_pivots @5d8bc0
 void guy_process(Game& g, Unit& u, Guy& gy);                                // Guy::process @5e0230
 // Guy::set_anim @5da300. Callers pass p2 = 0 except the group idle (p2 = 1 skips the "same category, still
 // running" early-out); p3 = 1 lets DEFAULT pick idle variants and ATTACK2 pick attack variants.

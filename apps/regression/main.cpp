@@ -24,6 +24,9 @@
 #include "sim/script_host.hpp"
 #include "sim/snapshot.hpp"
 #include "sim/spline.hpp"
+#include "sim/rules_xml.hpp"
+#include "sim/guys.hpp"
+#include "sim/trig.hpp"
 
 using namespace ron;
 using namespace ron::sim;
@@ -261,6 +264,41 @@ int main(int argc, char** argv) {
     while (m->ammo[0].in_use() && frames < 40) { ammo_inc_time_all(*m); frames++; }
     check(!m->ammo[0].in_use() && frames < int(full) && std::abs(m->ammo[0].ex - tu->x) < tu->ptype->target_size,
           "spline projectiles hit a target on their path early");
+  }
+  {  // turrets (combat-spec 4.17): pivot restrictions, Guy::set_all_pivots and the muzzle offset
+    auto m = make();
+    int ds = -1;
+    for (int t = 50; t < 402 && ds < 0; t++)
+      if (m->type(t).loaded && to_utf8(m->type(t).graph_name) == "DESTROYER") ds = t;
+    int mn = 0, mx = 0;
+    check(ds >= 0 && art->pivot_count(ds) == 3 && art->pivot_limits(ds, 6, &mn, &mx) && mn == 50 && mx == -50,
+          "turrets: destroyer pivot restrictions");
+    const City& c0 = m->cities[0][0]; const Build* cb = m->build(0, c0.o);
+    const int sh = init_unit(*m, 0, ds, cb->x + 3000, cb->y);
+    Unit* su = sh >= 0 ? m->unit(0, sh) : nullptr;
+    check(su && (su->guys[0].guy_flags & 0x100) && su->guys[0].turret_angles[2] == int32_t(0x80000000u) &&
+          su->guys[0].turret_angles[0] == 0, "turrets: guys start with the pivots at the middle of their arcs");
+    Guy& gy = su->guys[0];
+    // A target straight ahead: the two bow turrets reach it, the stern turret (arc beyond +-50 degrees) does not.
+    const int tx = su->x + sin_a(gy.angle, 3000), ty = su->y - cos_a(gy.angle, 3000);
+    const int tgt = init_unit(*m, 1, infantry, tx, ty);
+    check(tgt >= 0 && set_attack(*m, *su, tgt, 1) == 0 && gy.des_node_flags == 3 && gy.node_flags == 3,
+          "turrets: set_all_pivots aims the pivots that can reach the target");
+    // The stern muzzle: posed at its release frame, about its pivot (behind the hull centre), turned by the pivot.
+    float pv[3], mz[3], mz2[3];
+    const float facing = float(fast_angle_degrees(gy.angle));
+    float piv[4] = {0, 0, 0, 0};
+    const auto* ev = art->release_events(gy.gpiece);
+    const ReleaseEvent* e2 = nullptr;
+    if (ev) for (const auto& e : *ev) if (e.node == 2 && !e2) e2 = &e;
+    check(e2 && piece_position(*m, gy.gpiece, 6, e2->anim, e2->frame, facing, nullptr, 0, pv) &&
+              piece_position(*m, gy.gpiece, 2, e2->anim, e2->frame, facing, piv, 3, mz),
+          "turrets: muzzle positions exist for the release frames");
+    piv[2] = 180.f;
+    piece_position(*m, gy.gpiece, 2, e2->anim, e2->frame, facing, piv, 3, mz2);
+    const float d1x = mz[0] - pv[0], d1y = mz[1] - pv[1], d2x = mz2[0] - pv[0], d2y = mz2[1] - pv[1];
+    check(std::abs(d1x + d2x) < 0.01f && std::abs(d1y + d2y) < 0.01f && std::abs(d1x) + std::abs(d1y) > 10.f,
+          "turrets: a pivot turn swings the muzzle about the pivot node");
   }
   std::printf("%d regressions passed\n", tests);
   return 0;

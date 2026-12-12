@@ -1,0 +1,9 @@
+re/analysis/turret_callers.txt
+1
+Guy::set_all_pivots
+Guy::reset_pivots
+Guy::set_pivot_angle
+GraphicPieces::get_position
+GraphicPieces::init_position
+GraphicPieces::has_restrictions
+GraphicPieces::get_restrictions

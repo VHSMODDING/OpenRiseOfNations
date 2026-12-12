@@ -1,10 +1,14 @@
 #include "sim/anim_assets.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <functional>
 
+#include "assets/bh3.hpp"
+#include "assets/bha.hpp"
 #include "assets/chunk.hpp"
+#include "assets/pose.hpp"
 #include "assets/rules.hpp"
 #include "assets/xml.hpp"
 #include "sim/placement.hpp"
@@ -119,6 +123,16 @@ AssetAnimSource::AssetAnimSource(const GameFiles& files, const Rules& rules) : f
 		const XmlElement* list = root ? root->child("UNITS") : nullptr;
 		for (size_t k = 0; list && k < list->children.size(); k++) {
 			const XmlElement& u = list->children[k];
+			if (u.name == "RESTRICTION") {
+				// init_pivot_restrictions: name, node (-1), minangle, maxangle (floats; stored as a float Vector
+				// and read back as int by get_restrictions).
+				Restriction r;
+				r.node = u.get_int("node", -1);
+				r.min_deg = int32_t(u.get_float("minangle", 0.0f));
+				r.max_deg = int32_t(u.get_float("maxangle", 0.0f));
+				restrictions_[upper(u.get("name"))].push_back(r);
+				continue;
+			}
 			if (u.name != "UNIT") continue;
 			UnitArt art;
 			art.model = normalize_game_path(u.get("model"));
@@ -382,6 +396,92 @@ std::string AssetAnimSource::anim_entry_name(int32_t piece, int32_t anim) const 
 
 std::unique_ptr<AssetAnimSource> load_anim_source(const GameFiles& files, const Rules& rules) {
 	return std::make_unique<AssetAnimSource>(files, rules);
+}
+
+}  // namespace ron::sim
+
+namespace ron::sim {
+
+// ---------------------------------------------------------------- turrets
+
+int32_t AssetAnimSource::pivot_count(int32_t type) const {
+	if (type < 0 || size_t(type) >= graph_.size() || graph_[size_t(type)].empty()) return 0;
+	auto it = restrictions_.find(graph_[size_t(type)]);
+	return it == restrictions_.end() ? 0 : int32_t(it->second.size());
+}
+
+bool AssetAnimSource::pivot_limits(int32_t type, int32_t node, int32_t* min_deg, int32_t* max_deg) const {
+	*min_deg = *max_deg = 0;
+	if (type < 0 || size_t(type) >= graph_.size() || graph_[size_t(type)].empty()) return false;
+	auto it = restrictions_.find(graph_[size_t(type)]);
+	if (it == restrictions_.end()) return false;
+	bool found = false;
+	for (const Restriction& r : it->second) {
+		if (r.node != node) continue;
+		*min_deg = r.min_deg, *max_deg = r.max_deg;  // the last entry for the node wins
+		found = true;
+	}
+	return found;
+}
+
+// GraphicPieces::init_position's posing (place_hierarchy at cur_time = frame * 67 ms, angle 0): the world translation of
+// every attach slot's node. The pose uses libm (slerp), so the results are rounded to 1/1024 model unit: the table is
+// a lockstep input and must come out the same on every platform.
+const AssetAnimSource::Pose* AssetAnimSource::posed(int32_t piece, int32_t anim, int32_t frame) const {
+	const int64_t key = (int64_t(piece) << 24) | (int64_t(anim & 0xff) << 16) | int64_t(frame & 0xffff);
+	auto it = poses_.find(key);
+	if (it != poses_.end()) return it->second.get();
+	std::unique_ptr<Pose> pose;
+	const UnitArt* a = art(piece);
+	if (a && a->model_ok) {
+		try {
+			const BH3Model model = parse_bh3(read_file(files_.resolve(a->model)));
+			if (!model.meshes.empty()) {
+				Animation an;
+				bool has_anim = false;
+				const Entry* e = entry(piece, anim);
+				if (e && e->obj) {
+					const std::string path = files_.resolve(e->file);
+					if (!path.empty()) {
+						an = parse_bha(read_file(path));
+						has_anim = true;
+					}
+				}
+				std::vector<PosedVertex> verts;
+				std::vector<Xform> world;
+				pose_model(model, has_anim ? &an : nullptr, uint32_t(frame) * 67u, verts, &world);
+				const std::array<int, kAttachSlots> slots = attach_slots(model);
+				pose = std::make_unique<Pose>();
+				auto q = [](float v) { return float(std::nearbyint(double(v) * 1024.0) / 1024.0); };
+				for (int s = 0; s < kAttachSlots; s++) {
+					const int n = slots[size_t(s)];
+					if (n < 0 || size_t(n) >= world.size()) continue;
+					pose->has[size_t(s)] = true;
+					pose->pos[size_t(s)] = {q(world[size_t(n)].t.x), q(world[size_t(n)].t.y), q(world[size_t(n)].t.z)};
+				}
+			}
+		} catch (...) {
+			pose.reset();
+		}
+	}
+	const Pose* r = pose.get();
+	poses_.emplace(key, std::move(pose));
+	return r;
+}
+
+bool AssetAnimSource::attach_pos(int32_t piece, int32_t node, int32_t anim, int32_t frame, float out[3]) const {
+	out[0] = out[1] = out[2] = 0.0f;
+	if (node < 0 || node >= kAttachSlots) return node == -1 && art(piece) && art(piece)->model_ok;
+	const Pose* p = posed(piece, anim, frame);
+	if (!p || !p->has[size_t(node)]) return false;
+	float x = p->pos[size_t(node)][0], y = p->pos[size_t(node)][1], z = p->pos[size_t(node)][2];
+	// Unit pieces: an ammo node is relative to its pivot node (the bird and building ranges are not used here).
+	if (node < 4 || node > 7) {
+		const size_t pv = size_t((node & 3) + 4);
+		if (p->has[pv]) x = x - p->pos[pv][0], y = y - p->pos[pv][1], z = z - p->pos[pv][2];
+	}
+	out[0] = x, out[1] = y, out[2] = z;
+	return true;
 }
 
 }  // namespace ron::sim

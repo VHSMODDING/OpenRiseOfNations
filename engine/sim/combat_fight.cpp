@@ -619,14 +619,21 @@ void init_combat_data(Game& g) {
 // ---------------------------------------------------------------- state helpers
 
 int32_t set_attack(Game& g, Unit& u, int32_t ox, int32_t whom) {
-	(void)g;
-	// @5fce70: every squad guy remembers the target. TODO(turrets): Guy::set_all_pivots for pieces with pivot
-	// restrictions (asset data).
+	// @5fce70: every squad guy remembers the target; turrets (the unit piece has pivot restrictions, a ranged type,
+	// a live unit on the map or a building as target) aim each guy's pivots and return the last guy's
+	// Guy::set_all_pivots (1: every pivot can reach the target within 45 degrees of the hull).
 	for (int32_t i = 0; i < u.guy_mark && size_t(i) < u.guys.size(); i++) {
 		u.guys[size_t(i)].ox = int16_t(ox);
 		u.guys[size_t(i)].whom = int8_t(whom);
 	}
-	return 0;
+	if (!g.anims || u.guys.empty()) return 0;
+	if (g.anims->pivot_count(gpiece_type(u.guys[0].gpiece)) == 0) return 0;  // UnitData::get_gpiece: guy 0's piece
+	if (raw_max_range(g, *u.ptype) == 0 || ox < 0 || whom < 0) return 0;
+	const Object* t = obj_at(g, ox, whom);
+	if (!t || !((is_live_unit(*t) && on_map(*t)) || is_wall(*t)) || u.guy_mark <= 0) return 0;
+	int32_t r = 0;
+	for (int32_t i = 0; i < u.guy_mark && size_t(i) < u.guys.size(); i++) r = guy_set_all_pivots(g, u, u.guys[size_t(i)]);
+	return r;
 }
 
 void set_attacking(Game& g, Unit& u, int32_t whom) {
@@ -806,13 +813,27 @@ void guy_execute_events(Game& g, Unit& u, Guy& gy) {
 	}
 	pkg.ox = ox;
 	pkg.whom = whom;
+	// GameDataPackage pivot_angles (fast_angle_to_degrees of each turret angle, all 0 when every angle is 0) and the
+	// facing in degrees for get_position.
+	float pivots[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+	if (gy.turret_angles[0] | gy.turret_angles[1] | gy.turret_angles[2] | gy.turret_angles[3])
+		for (int k = 0; k < 4; k++) pivots[k] = float(fast_angle_degrees(uint32_t(gy.turret_angles[size_t(k)])));
+	const int32_t nrestr = g.anims->pivot_count(gpiece_type(gy.gpiece));
 	for (const ReleaseEvent& e : *evs) {
 		if (e.anim != cur_anim || !(last_time < e.frame) || !(uint32_t(e.frame) <= cur_time)) continue;
 		const bool gtarget = u.order_type() == kAttackGround || u.order_type() == kAirAttackGround;
 		if (!((whom != -1 && ox != -1) || gtarget)) continue;
-		// TODO(combat-spec 4.17): pivot restrictions and the muzzle offset (GraphicPieces::get_position) are not
-		// computed; the shot starts at the guy.
+		// A turret fires only once its pivot is on target (node_flags bit, Guy::process / set_all_pivots).
+		const int32_t k = int32_t(int8_t(e.node)) & 3;
+		if (nrestr != 0 && k < nrestr && !(uint16_t(gy.node_flags) & (1u << k))) continue;
+		// The muzzle: the release node posed at this frame, turned by the facing and the pivot (combat-spec 4.17).
+		float off[3];
+		piece_position(g, u.guys[0].gpiece, int32_t(int8_t(e.node)), e.anim, e.frame,
+		               float(fast_angle_degrees(gy.angle)), pivots, nrestr, off);
 		AmmoPackage p = pkg;
+		p.x = pkg.x + int32_t(off[0]);
+		p.y = pkg.y + int32_t(off[1]);
+		p.z = pkg.z + int32_t(off[2]);
 		p.gpiece = e.ammo;
 		p.angle = uint32_t(e.node);
 		add_ammo(g, p);

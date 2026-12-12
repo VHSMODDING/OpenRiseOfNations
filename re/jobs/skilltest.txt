@@ -1,0 +1,3 @@
+re/decomp/skilltest
+SkillTestWin::.*
+Game::run_skilltest

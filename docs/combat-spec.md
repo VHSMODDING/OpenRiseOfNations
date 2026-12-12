@@ -2225,20 +2225,49 @@ Bombard, 304 Bomber, 314 Cruise Missile, 315 Nuclear Missile, 351 Aircraft Carri
    rescale (movement-spec). **Looping flags** `animmgr.loopings[action]`.
 3. **Which actions exist** in a piece's AnimationPacket (`get_animobj`): the attack variant falls back to ATTACK2, and
    TURN_LEFT/RIGHT to DEFAULT.
-4. **Muzzle offsets**: `GraphicPieces::get_position(gpiece, node, anim, frame, angle°, pivot°, restrictions)` @90b750
-   returns a float vector from a table precomputed by `GraphicPieces::init_position` (pivot nodes 4–7 and each release
-   node at every event frame). It is rotated about z by the guy angle in degrees (and by the pivot angle when
-   restricted) and scaled by `guy_scale·piece scale` (+0x88) or `build_scale`. Truncated and added to the ammo start
-   point, so it changes the flight time and trajectory. Needs the BH3 node hierarchy + BHA pose at that frame ❓
-   (asset/animation work; §11).
-5. **Pivot restrictions** (`GraphicPieces.pivot_restrictions[type − 50]` +0x14): gate releases on turret alignment;
-   `node_flags` from `Guy::process` turret stepping.
+4. ✅ **Muzzle offsets**: `GraphicPieces::get_position(gpiece, node, anim, frame, angle°, pivot°, restrictions)` @90b750
+   reads the AttachPos table that `GraphicPieces::init_position` @901820 fills at load (`init_unit_events`: pivot
+   slots 4–7 at (anim 0, frame 0), and for every RELEASEEVENT / PLANERELEASE frame the pivot slots 4–7 plus the
+   release node at (event anim, event frame); `verify_load` adds slots 7–11). An entry is the world translation of
+   the slot's node with the hierarchy posed at `frame·67` ms, angle 0 (`place_hierarchy`); for an ammo slot of a unit
+   (outside 4–7) minus the translation of its pivot slot `(node & 3) + 4` when the model has one (whether or not the
+   type has restrictions). No slot node: no entry; get_position then returns zeros.
+   get_position, unit pieces: if `node & 3 < restrictions` and pivot angles are given, `P = get_position(pivot slot,
+   same anim/frame, angle, no pivots)`, unscaled by `1/(guy_scale·scale)` with y negated back, then
+   `out = P + R(pivot[k] + angle)·pos` and y negated; otherwise `out = R(angle)·pos`, y negated. `R(d)` is
+   `Transform<float>::rotate((int)d, z)` → quaternion `(0, 0, sin, cos)` of the half-degree tables
+   (`Quat<float>::set` @420c70) → `Matrix<float>::fill` @420df0; an index ≥ 360 reads past the 360-entry tables in the
+   original (taken modulo 360 in the port, which only negates the quaternion). Finally `out *= guy_scale · RData
+   scale` (+0x88). `execute_game_events` passes the unit's piece (`UnitData::get_gpiece` = guy 0's piece), the event
+   anim and frame, `fast_angle_to_degrees(guy angle)` and the package `pivot_angles` = `fast_angle_to_degrees` of
+   each turret angle (all 0 when the four are 0); `restrictions = has_restrictions(guy piece)`.
+   Port: `AssetAnimSource::attach_pos` poses with `pose_model` (libm slerp) and rounds each translation to 1/1024
+   model unit so every platform builds the same table; `piece_position` in guys.cpp.
+5. ✅ **Pivot restrictions** (`init_pivot_restrictions` @8ebfe0): every `<RESTRICTION name node minangle maxangle>` of
+   `ROOT > UNITS` whose name equals (case ignored) the type's GRAPH name, in file order. `has_restrictions` = the
+   entry count; `get_restrictions(type − 50, node)` = (int) min/max of the last entry for the node (0/0 without).
+   - `Guy::init_real`: `reset_pivots(1)`, then `guy_flags |= 0x100` when the piece's type has entries.
+   - `Guy::reset_pivots(keep)` @5d8a80: for nodes 4..count+3: `des[k] = degrees_to_angle((min + max) / 2)` (truncating),
+     `− 0x80000000` when `max < min` (the arc wraps behind); `keep` also sets the current angle. Called with 0 by
+     `find_melee_target` for fire-while-moving units that found no target.
+   - `Guy::set_all_pivots` @5d8bc0 (0 without flag 0x100 or entries): clears `node_flags` and `des_node_flags`; no live
+     target and no ATTACK_GROUND → 1. Target point: the ATTACK_GROUND point or the target's x/y. Per pivot node k:
+     `pos = get_position(guy piece, k, 0, 0, degrees(angle − 0x80000000), no pivots)`, `a = find_angle(tx − unit.x −
+     (int)pos.x, ty − unit.y − (int)pos.y)`, `f = degrees(a − guy angle)` folded to −180..180. `|f| > 45` → result 0
+     (the hull must still turn). Outside `[min, max]` (or, when `min ≥ max`, inside the gap `max < f < min`) → result 0
+     and the pivot keeps its angle. Else `des[k] = a − guy angle`, `des_node_flags |= bit`, and `node_flags |= bit`
+     when `|des − cur| < 0xaaaaaaa`. Callers: `Unit::set_attack` (unit piece has entries, raw `max_range ≠ 0`, target a
+     live unit on the map or a building; returns the last guy's result, so `fight` skips turning the hull when 1),
+     `Guy::move` (hold_attack cases), `Unit::move_step` (fire-while-moving; `des_node_flags == 0` on guy 0 drops the
+     target and sends pivot 0 back to 0).
+   - Releases wait for `node_flags` bit `node & 3` (§4.4 execute_game_events); `Guy::process` steps each turret
+     15°/frame and sets the bit on arrival.
 6. Crew guy track offsets (movement-spec §9.3) and z from the terrain mesh (start/impact z).
 
 ### 4.18 Open questions
 1. ✅ Spline projectiles (`calc_from_dir`, `calc_nuke_spline`, homing): §4.8 step 12, §4.9 step 3.
-2. ❓ `GraphicPieces::init_position` / `get_position`: the exact float pipeline for muzzle offsets (rotation helper
-   `Transform<float>::rotate` taking degrees; scale).
+2. ✅ `GraphicPieces::init_position` / `get_position`: §4.17 items 4–5. The port's posing of the BH3/BHA hierarchy
+   (pose.cpp) is assumed to match `place_hierarchy` at angle 0; not compared against the original's table.
 3. ❓ The global start offset for OBJMASK_MISSILE shooters (`graphic_events`+0xc8..+0xd0): its value and writer.
 4. 🟡 `guy_flags & 4` (double-speed attack anim) has no setter in the binary. Confirm by scanning `walk_data` loads
    too.

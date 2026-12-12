@@ -239,7 +239,7 @@ Les défauts de raccordement des réglages, scripts, garnisons, défenses, victo
 le 2026-12-12 sont corrigés et couverts par `ron-regression`. Le choix des destinations de traversée et la
 reprise des barges sont opérationnels ; la reproduction exacte de toutes les variantes de transport du jeu
 d’origine demande encore des comparaisons dédiées. Le LAN sur un vrai PC Windows reste à vérifier.
-L'audit du 2026-12-12 (journal) liste les écarts confirmés : tourelles, menus absents
+L'audit du 2026-12-12 (journal) liste les écarts confirmés : menus absents (tourelles faites le 2026-12-12)
 (rush rules, brouillage, pousseurs, régénération des escouades, provocations, déclarations de guerre des styles
 d'équipes et IA think_scout / think_civilian_transport faits le 2026-12-12). Les 813 fonctions de script ont toutes une implémentation depuis
 le 2026-12-12 (journal « Fonctions de script restantes »).
@@ -2141,3 +2141,21 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Le logo du projet (`menu-logo.png`) redevient le logo par défaut du menu principal ; `RON_EE_LOGO=1` affiche le logo
   EE du jeu (`frontend.cpp` loadMenuLogo, docs/ui-port.md). Capture vérifiée : logo « Open », barre « v1.0.0 »,
   crédit « Open Rise Of Nations by VHSModding & ben-wright-1 ».
+
+### 2026-12-12 — Tourelles (pivots et bouches de tir)
+
+- Données : `AnimSource::pivot_count / pivot_limits` (RESTRICTION de unit_graphics.xml par nom GRAPH, dernière entrée
+  du nœud) et `attach_pos` (table AttachPos de `GraphicPieces::init_position` : nœud d'attache posé à `image·67` ms,
+  angle 0, relatif à son pivot pour les nœuds de munition). Pose par `pose_model`, arrondie au 1/1024 d'unité modèle
+  pour que Mac et Windows construisent la même table (la pose passe par libm).
+- Simulation (guys.cpp) : `gpiece_type`, `piece_position` (get_position @90b750, rotation par les tables de
+  demi-degrés et `Matrix<float>::fill`), `guy_reset_pivots` (@5d8a80) et `guy_set_all_pivots` (@5d8bc0). Branché dans
+  `Guy::init_real` (reset_pivots(1), guy_flags 0x100), `Guy::move` (cas hold_attack), `Unit::set_attack` (renvoie le
+  résultat du dernier guy : `fight` ne tourne plus la coque quand les tourelles atteignent la cible),
+  `Unit::move_step` (tir en mouvement, abandon de la cible sans pivot), `find_melee_target` (reset_pivots(0)).
+- Tirs : `guy_execute_events` attend que le pivot soit aligné (bit `node_flags`) et part de la bouche
+  (`get_position` du nœud de l'événement, décalage tronqué ajouté à x/y/z).
+- combat-spec 4.17 (points 4 et 5) et 4.18 mis à jour ; `ron-regression` : 5 tests tourelles (restrictions du
+  destroyer, angles initiaux, visée, positions de bouche, rotation autour du pivot), 53/53.
+- Contrôles : europe 3000 images déterministe ; ctw-check sur les quatre cartes : code 0 ; `build-mac.sh` et build
+  Windows : code 0.

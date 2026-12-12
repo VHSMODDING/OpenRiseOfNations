@@ -1,8 +1,8 @@
 // Guys and the unit-side calls that drive them (docs/movement-spec.md sections 5, 9.2, 9.3, 10.1; docs/frame-spec.md
 // sections 7-9). Ported from re/decomp/move_guy (Guy_*.c, GuyData_*.c, asm/) and re/decomp/move (Unit_set_*).
 //
-// Not maintained here (render-only state the original keeps in the same objects): gpiece (Guy::update_gpiece),
-// pivots and turret limits (Guy::reset_pivots / set_all_pivots), bank / pitch (GuyData +0x44..+0x50, walked but not
+// Turrets (Guy::reset_pivots / set_all_pivots, GraphicPieces::get_position) are below, from re/decomp/turrets
+// (combat-spec 4.17). Not maintained here (render-only state the original keeps in the same objects): bank / pitch (GuyData +0x44..+0x50, walked but not
 // in our Guy), turret_inc (+0x40, walked), last_norm, curr_bbox, the river cache, the per-node event arrays
 // (+0xc4..+0xe0) and the render-time copies (+0xbc/+0xc0) written by set_anim.
 //
@@ -25,6 +25,9 @@
 #include "sim/groups.hpp"
 #include "sim/movement.hpp"
 #include "sim/trig.hpp"
+#include "sim/anims.hpp"
+#include "sim/rules_xml.hpp"
+#include "sim/spline.hpp"
 
 // The terrain z and walk-ratio math must be single-precision IEEE with no fused multiply-add.
 #if defined(__clang__)
@@ -544,8 +547,7 @@ void guy_init_real(Game& g, Unit& u, Guy& gy, int32_t keep) {
 	if (anim_packet(g, gy) && !anim_has(g, gy, gy.cur_anim)) gy.cur_anim = 0;
 	gy.turret_angles = {};
 	gy.des_turret_angles = {};
-	// TODO(render data): Guy::reset_pivots(1) sets turret_angles / des_turret_angles from the graphics piece's pivot
-	// restrictions (degrees_to_angle of each limit).
+	guy_reset_pivots(g, gy, 1);
 	if (keep == 0) {
 		// bank, last_bank, pitch, last_pitch = 0 (not in Guy)
 		gy.des_x = 0;
@@ -560,7 +562,7 @@ void guy_init_real(Game& g, Unit& u, Guy& gy, int32_t keep) {
 	gy.avg_speed = 0;
 	gy.track_dx = 0;
 	gy.track_dy = 0;
-	// TODO(render data): guy_flags 0x100 (turret) when GraphicPieces::pivot_restrictions has pivots for the type.
+	if (g.anims && g.anims->pivot_count(gpiece_type(gy.gpiece)) != 0) gy.guy_flags |= 0x100;  // turrets
 	if (anim_has(g, gy, kCharTurnRight)) gy.guy_flags |= 8;  // packet has more than 22 actions incl. TURN_RIGHT
 	const Type& t = *u.ptype;
 	if ((t.unit_flags2 & 4) == 0) {
@@ -734,7 +736,7 @@ void guy_move(Game& g, Unit& u, Guy& gy) {
 			} else {
 				if (h <= 1) guy_set_anim(g, u, gy, kCharAttack1, 0, 1);
 				else guy_set_anim(g, u, gy, h, 0, 0);
-				// Guy::set_all_pivots: turrets only (guy_flags 0x100, render data; TODO).
+				guy_set_all_pivots(g, u, gy);
 				gy.hold_attack = 0;
 				gy.stopped = 1;
 			}
@@ -751,7 +753,7 @@ void guy_move(Game& g, Unit& u, Guy& gy) {
 					if (h > 1) guy_set_anim(g, u, gy, h, 0, 0);
 					else guy_set_anim(g, u, gy, kCharAttack1, 0, 1);
 				}
-				// set_all_pivots for the hold_attack cases (turrets; TODO).
+				if (h != 0) guy_set_all_pivots(g, u, gy);
 				gy.stopped = 0;
 			}
 			if (!(gy.guy_flags & 2)) guy_turn_towards(g, u, gy, gy.des_angle, 0, true);
@@ -803,6 +805,136 @@ void guy_move(Game& g, Unit& u, Guy& gy) {
 		gy.stopped = 0;
 	}
 	gy.avg_speed = (gy.avg_speed * 3 + gy.last_speed) / 4;
+}
+
+// ---------------------------------------------------------------- turrets (combat-spec 4.17)
+
+int32_t gpiece_type(int32_t piece) {
+	using namespace gpiece;
+	if (piece >= kFirstUnit && piece < kTotalUnit) return piece == kTotalUnit - 1 ? 0x4d : piece % kPerStyle + 0x32;
+	if (piece >= kFirstBird && piece < kFirstBird + kNumBird) return (piece - kFirstBird) / 3 + 0x192;
+	return -1;
+}
+
+namespace {
+
+// Transform<float>::rotate(deg, (0, 0, 1)) on an identity transform, then fill_matrix (Matrix<float>::fill @420df0):
+// the quaternion (0, 0, sin, cos) of the half-degree tables (Quat<float>::set @420c70). The tables have 360 entries;
+// an index of 360..719 (pivot + facing) reads past them in the original. Taken modulo 360 here, which negates the
+// quaternion and gives the same matrix.
+void rot_matrix(int32_t deg, float m[16]) {
+	for (int i = 0; i < 16; i++) m[i] = (i % 5 == 0) ? 1.0f : 0.0f;
+	if (deg == 0) return;
+	const float sn = half_degree_sin(deg), cs = half_degree_cos(deg);
+	const float x = 0.0f * sn, y = 0.0f * sn, z = 1.0f * sn, w = cs;
+	const float z2 = z + z, y2 = y + y, xx2 = x * (x + x), wx2 = w * (x + x);
+	m[12] = m[13] = m[14] = m[3] = m[7] = m[11] = 0.0f;
+	m[15] = 1.0f;
+	m[0] = 1.0f - (z * z2 + y * y2);
+	m[4] = w * z2 + x * y2;
+	m[1] = x * y2 - w * z2;
+	m[8] = x * z2 - w * y2;
+	m[2] = w * y2 + x * z2;
+	m[5] = 1.0f - (z * z2 + xx2);
+	m[9] = wx2 + y * z2;
+	m[6] = y * z2 - wx2;
+	m[10] = 1.0f - (y * y2 + xx2);
+}
+
+}  // namespace
+
+bool piece_position(const Game& g, int32_t piece, int32_t node, int32_t anim, int32_t frame, float angle,
+                    const float* pivots, int32_t nrestr, float out[3]) {
+	out[0] = out[1] = out[2] = 0.0f;
+	float p[3];
+	if (!g.anims || !g.anims->attach_pos(piece, node, anim, frame, p)) return false;
+	float sc = 1.0f, tx = 0.0f, ty = 0.0f;
+	g.anims->track(piece, &sc, &tx, &ty);
+	float m[16];
+	const int32_t k = node & 3;
+	if (k < nrestr && pivots) {
+		piece_position(g, piece, k + 4, anim, frame, angle, nullptr, 0, out);
+		const float inv = 1.0f / (kGuyScale * sc);
+		const float oy = out[1];
+		out[0] = out[0] * inv;
+		out[1] = -oy * inv;
+		out[2] = out[2] * inv;
+		rot_matrix(int32_t(pivots[k] + angle), m);
+		const float y0 = out[1];
+		out[0] = out[0] + (p[0] * m[0] + p[1] * m[4] + p[2] * m[8]);
+		out[1] = -(p[0] * m[1] + p[1] * m[5] + p[2] * m[9] + y0);
+		out[2] = out[2] + (p[0] * m[2] + p[1] * m[6] + p[2] * m[10]);
+	} else {
+		rot_matrix(int32_t(angle), m);
+		out[0] = p[0] * m[0] + p[1] * m[4] + p[2] * m[8];
+		out[1] = -(p[0] * m[1] + p[1] * m[5] + p[2] * m[9]);
+		out[2] = p[0] * m[2] + p[1] * m[6] + p[2] * m[10];
+	}
+	const float s = kGuyScale * sc;  // units (gpiece type 0)
+	out[0] = out[0] * s;
+	out[1] = s * out[1];
+	out[2] = out[2] * s;
+	return true;
+}
+
+void guy_reset_pivots(const Game& g, Guy& gy, int32_t keep) {
+	const int32_t n = g.anims ? g.anims->pivot_count(gpiece_type(gy.gpiece)) : 0;
+	// (A type with more than four entries would write past des_turret_angles in the original; none does.)
+	for (int32_t k = 4; k < n + 4 && k < 8; k++) {
+		int32_t mn = 0, mx = 0;
+		g.anims->pivot_limits(gy.type, k, &mn, &mx);
+		uint32_t a = uint32_t(degrees_to_angle((mn + mx) / 2));
+		if (mx < mn) a -= 0x80000000u;
+		gy.des_turret_angles[size_t(k - 4)] = int32_t(a);
+		if (keep) gy.turret_angles[size_t(k - 4)] = int32_t(a);
+	}
+}
+
+int32_t guy_set_all_pivots(Game& g, Unit& u, Guy& gy) {
+	if (!(gy.guy_flags & 0x100) || !g.anims) return 0;
+	const int32_t n = g.anims->pivot_count(gy.type);
+	if (n == 0) return 0;
+	gy.node_flags = 0;
+	gy.des_node_flags = 0;
+	const Object* t = (gy.ox >= 0 && gy.whom >= 0 && gy.whom < kNumLeaders) ? g.object(gy.whom, gy.ox) : nullptr;
+	const bool ground = u.order_type() == kAttackGround;
+	if (!(t && t->alive()) && !ground) return 1;
+	int32_t tx, ty;
+	if (ground) {
+		const Order* f = u.front();
+		tx = f ? f->x : 0;
+		ty = f ? f->y : 0;
+	} else {
+		tx = t->x;
+		ty = t->y;
+	}
+	int32_t ret = 1;
+	const float facing = float(angle_degrees(gy.angle - 0x80000000u));
+	for (int32_t k = 4; k < n + 4 && k < 8; k++) {
+		int32_t mn = 0, mx = 0;
+		g.anims->pivot_limits(gy.type, k, &mn, &mx);
+		float pos[3];
+		piece_position(g, gy.gpiece, k, 0, 0, facing, nullptr, n, pos);
+		const uint32_t a = find_angle(tx - u.x - int32_t(pos[0]), ty - u.y - int32_t(pos[1]));
+		float f = float(angle_degrees(a - gy.angle));
+		if (f > 180.0f) f = f - 360.0f;
+		if (f > 45.0f || f < -45.0f) ret = 0;
+		bool ok;
+		if (mn < mx) ok = !(float(mn) > f) && !(f > float(mx));
+		else ok = !(float(mn) > f) || !(f > float(mx));
+		if (!ok) {
+			ret = 0;
+			continue;
+		}
+		const uint32_t des = a - gy.angle;
+		gy.des_turret_angles[size_t(k - 4)] = int32_t(des);
+		uint32_t d = des - uint32_t(gy.turret_angles[size_t(k - 4)]);
+		if (d > 0x80000000u) d = ~d;
+		const uint16_t bit = uint16_t(1u << (k - 4));
+		gy.des_node_flags = int16_t(uint16_t(gy.des_node_flags) | bit);
+		if (d < 0xaaaaaaau) gy.node_flags = int16_t(uint16_t(gy.node_flags) | bit);
+	}
+	return ret;
 }
 
 void guy_process(Game& g, Unit& u, Guy& gy) {
