@@ -482,7 +482,7 @@ GatherCalc build_type_calc_gather(Game& g, int32_t type, bool assume, int32_t ci
 			const int32_t wx = wcoord_of(cx), wy = wcoord_of(cy);
 			const int32_t region = w.in_w(wx, wy) ? w.w(wx, wy).region : -1;
 			mtn = mountains_find_nearest(g, cx, cy, region, &dm);
-			cliff = -1;  // CliffsData::find_nearest: the stock maps have no cliffs (world-spec 3.4). TODO(cliffs).
+			cliff = -1;  // CliffsData::find_nearest: the stock maps have no cliffs (world-spec 3.4), so this stays -1.
 			dc = 0;
 		} else {
 			mtn = list->mtn;
@@ -491,7 +491,7 @@ GatherCalc build_type_calc_gather(Game& g, int32_t type, bool assume, int32_t ci
 		if (cliff >= 0 && mtn >= 0 && dc < dm) mtn = -1;
 		in.slots = 0;
 		if (mtn < 0) {
-			// TODO(cliffs): CliffsData::gather_size and the claimed-tile test over the cliff's tiles.
+			// (CliffsData::gather_size and the claimed-tile test: unreachable, no stock map has cliffs.)
 		} else if (R < dm) {
 			mtn = -1;
 		} else {

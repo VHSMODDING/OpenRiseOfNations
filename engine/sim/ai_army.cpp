@@ -874,7 +874,7 @@ void find_target(Game& g, Army& A) {
 			                                        ptype::kFarm, 0);
 			if (b >= 0) {
 				Build* fb = g.build(best_who, b);
-				(void)fb;  // TODO(ai-spec 12.11.8): the per-player byte +0x62 of the farm (ever_seen?) gets bit(me).
+				if (fb) fb->ever_seen = uint8_t(fb->ever_seen | (1u << (me & 7)));  // WallData +0x62: the army now knows the farm
 				group_action_stance(g, GR(g, gid), 5);
 				group_action_attack(g, GR(g, gid), b, best_who, 1, kQueueNew, 0);
 				group_action_move_to(g, GR(g, gid), Lu->x, Lu->y, kQueueLast, false, 0, kMoveTo, 0, -1, -1, 0);
@@ -991,7 +991,7 @@ bool find_besieged_city(Game& g, Army& A) {  // @6f58b0 (city_mark bound of the 
 		if (!(LD(g, p).flags & leaderflag::kValid) || !(p == me || mutual(g, me, p))) continue;
 		const auto& cl = g.cities[size_t(p)];
 		for (int32_t i = 0; i < Lme.city_mark; i++) {
-			if (size_t(i) >= cl.size()) break;  // TODO(ai-spec 12.11.9): the original reads past p's list
+			if (size_t(i) >= cl.size()) break;  // original bug (ai-spec 12.11.9): it reads past p's list
 			const City& C = cl[size_t(i)];
 			if (!C.valid()) continue;
 			if (A.navy == 0) {

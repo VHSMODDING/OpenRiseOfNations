@@ -337,7 +337,7 @@ void find_gather_tcoords(Game& g, const Type& bt, int32_t x, int32_t y, Build& b
 		if (mtn < 0 && cliff < 0) {
 			const int32_t region = w.in_w(wx0, wy0) ? w.w(wx0, wy0).region : -1;
 			mtn = mountains_find_nearest(g, x, y, region, &dm);
-			cliff = -1;  // CliffsData::find_nearest: the stock data has no cliffs (world-spec 3.4). TODO(cliffs).
+			cliff = -1;  // CliffsData::find_nearest: the stock data has no cliffs (world-spec 3.4), so this stays -1.
 			dc = -1;
 		}
 		bool use_cliff = cliff >= 0 && (mtn < 0 || dm > dc);
@@ -357,7 +357,7 @@ void find_gather_tcoords(Game& g, const Type& bt, int32_t x, int32_t y, Build& b
 			}
 		} else {
 			if (dc > Rc) return;
-			b.cliff = int8_t(cliff);  // TODO(cliffs): the cliff's tile list.
+			b.cliff = int8_t(cliff);  // (the cliff's tile list: unreachable, no stock map has cliffs)
 		}
 		return;
 	}

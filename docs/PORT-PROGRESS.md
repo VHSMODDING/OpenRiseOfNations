@@ -2350,3 +2350,8 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   premier tour d'inactivité puis toutes les 32 trames ; transport arrivé : action_eject_all sur un groupe local ;
   check_target_path teste SpellTypeData::is_valid_target ; script `get_spell_name` rend le nom du sort.
 - 56/56, europe déterministe, CtW 4/4.
+- Suite : bonus américain des bombardiers gratuits (LeaderData::get_support_count @6da110 : americans_free_bomber par
+  base aérienne et sa chaîne `to`), coût des déclarations de guerre diminué de 10 par envahisseur (TypeData::get_cost,
+  Leader +0x290 `invaders`, offset vérifié), raid IA sur une ferme : bit `ever_seen` (+0x62). Les TODO qui décrivaient
+  des lectures hors tableau de l'original (repaths[8+], circle_radius, liste de villes) ou des falaises (aucune carte
+  d'origine n'en a) deviennent des notes.

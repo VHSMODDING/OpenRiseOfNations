@@ -1,0 +1,4 @@
+re/decomp/todos3
+LeaderData::get_support_count.*
+TypeData::get_cost$
+TypeData::get_cost\b.*

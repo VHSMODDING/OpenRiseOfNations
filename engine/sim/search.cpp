@@ -102,7 +102,7 @@ int32_t find_unit_with_radius(const Game& g, int32_t x, int32_t y, int32_t searc
 			}
 		}
 	} else {
-		// TODO: a radius whose circle index exceeds 64 reads past circle_radius in the original; the full scan is used.
+		// Original quirk: a radius whose circle index exceeds 64 reads past circle_radius in the original; the full scan is used.
 		for (int32_t p = 0; p < 8; p++) {
 			if (!(g.leaders[size_t(p)].flags & leaderflag::kValid)) continue;
 			const int32_t mark = g.objects[size_t(p)].unit_mark;

@@ -482,7 +482,14 @@ int32_t get_support_count(const Game& g, int32_t who, int32_t t) {
 	int32_t n = l.num_queued[size_t(t)] + (t < kEndUnits ? l.num_units[size_t(t - kUnits)] : 0);
 	if (t == 315 || t == 316) n += l.nukes_used;
 	if (t == 313 || t == 314) n += l.missiles_used;
-	// TODO(spec 2.10.2): the American free-bomber term (operand of get_buildings undecoded).
+	// Americans (tribe bonus 0x14): bombers (is 0x130) are free up to americans_free_bomber per airbase (+ the
+	// airbase's `to` chain through get_buildings).
+	if (tb(g, who, 0x14) && is_t(g, t, 0x130)) {
+		int32_t bases = l.num_buildings[size_t(ptype::kAirbase - kBuilds)];
+		const int32_t to = g.type(ptype::kAirbase).to;
+		if (to >= 0) bases += get_buildings(g, who, to, l.num_buildings[size_t(to - kBuilds)]);
+		n = std::max(0, n - K("americans_free_bomber") * bases);
+	}
 	return n;
 }
 
@@ -533,7 +540,7 @@ int32_t get_cost(const Game& g, int32_t t, int32_t r, int32_t who, int32_t o, in
 			if (t >= kDeclareWar && t < kDeclareWar + 8) {
 				const int32_t target = t - kDeclareWar;
 				v *= cost_factor_dow(g, who, target, t);
-				if (!is_ally(g, who, target)) v = std::max(0, v - 10 * 0);  // TODO(diplomacy): invaders[target]
+				if (!is_ally(g, who, target)) v = std::max(0, v - 10 * LD(g, who).invaders[size_t(target)]);  // Leader +0x290
 			} else if (t >= 676 && t < 684) {
 				v *= cost_factor_dow(g, who, t - 676, t);
 			}

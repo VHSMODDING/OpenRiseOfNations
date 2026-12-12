@@ -199,7 +199,7 @@ bool front_is_move(const Unit& u) {
 
 // is_blocked_at on the linear TData index, as the original reads it: the corridor test of calc_cost probes up to 3
 // tiles outside the current one, and a column off the left/right edge reads the neighbouring row's tile.
-// TODO(movement-spec 8.1): an index before row 0 or after the last row reads memory outside TData in the original;
+// Original quirk (movement-spec 8.1): an index before row 0 or after the last row reads memory outside TData in the original;
 // treated as not blocked here.
 bool blocked_lin(const World& w, int32_t tx, int32_t ty, bool iroquois) {
 	const int64_t i = int64_t(ty) * w.tile_xs + tx;
@@ -387,7 +387,7 @@ int32_t find_upath_body(Game& g, std::vector<PathData>& stack, int32_t x, int32_
 }
 
 int32_t repaths_of(const Game& g, int32_t who) {
-	// TODO(movement-spec 6): who 8/9 index past GameDaemon.repaths[8] in the original (the following fields).
+	// Original quirk (movement-spec 6): who 8/9 index past GameDaemon.repaths[8] in the original (the following fields).
 	return (who >= 0 && who < int32_t(g.daemon.repaths.size())) ? g.daemon.repaths[size_t(who)] : 0;
 }
 

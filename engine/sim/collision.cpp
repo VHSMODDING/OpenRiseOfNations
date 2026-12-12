@@ -33,7 +33,7 @@ struct Slots {
 
 // GameDaemon::repaths is indexed by the player byte; gaia (9) would index past the 8 entries in the original.
 int32_t& repaths_of(Game& g, int32_t who) {
-	static int32_t scratch = 0;  // TODO(frame-spec): what the original reads for who >= 8 (memory after repaths)
+	static int32_t scratch = 0;  // original quirk: who >= 8 reads the memory after repaths (unknowable; a scratch)
 	if (who >= 0 && who < int32_t(g.daemon.repaths.size())) return g.daemon.repaths[size_t(who)];
 	scratch = 0;
 	return scratch;
