@@ -854,17 +854,26 @@ void install_ui_funcs(ScriptHost& h) {
 		h.xml_curr.reset();
 		h.xml_parent.reset();
 		h.xml_root.reset();
+		h.xml_open_file.clear();
 	};
 	auto xml_valid = [&h]() { return h.xml_root && h.xml_curr; };  // check_xml_valid
-	def("close_file", [close_xml](NativeCall&) {
+	def("close_file", [&h, close_xml](NativeCall&) {
+		if (!h.xml_open_file.empty() && h.xml_root) write_profile_xml(h.xml_open_file, *h.xml_root);  // XML::save
 		close_xml();
 		return make_int(0);
 	});
-	def("open_file", [&h, close_xml](NativeCall& c) {
+	def("open_file", [&g, &h, close_xml](NativeCall& c) {
+		// @9fe080: <app directory>\<file> (an empty name: the "script_io.xml" preference); XML::init reads it, or
+		// starts a new document when it is absent.
 		close_xml();
-		const std::string key = lower(u8(c.arg_str(0)));
+		std::string key = lower(u8(c.arg_str(0)));
+		if (key.empty()) key = "script_io.xml";
 		auto& doc = h.xml_files[key];
-		if (!doc) doc = std::make_shared<ScriptHost::XmlNode>();  // XML::init: a new document when the file is absent
+		if (!script_profile_dir().empty() && !mp(g)) {
+			doc = read_profile_xml(key);
+			h.xml_open_file = key;
+		}
+		if (!doc) doc = std::make_shared<ScriptHost::XmlNode>();
 		h.xml_root = doc;
 		h.xml_parent = doc;
 		h.xml_curr = doc;
@@ -970,7 +979,7 @@ void install_ui_funcs(ScriptHost& h) {
 		const ScriptInput& in = input(g);
 		return make_int(in.attached && in.graphic_clock >= 0 ? in.graphic_clock : int32_t(int64_t(g.frame) * 1000 / 15));
 	});
-	def("get_player_profile_name", [&g](NativeCall&) { return make_string(bhs::to_u16(input(g).player_profile_name)); });
+	def("get_player_profile_name", [&g](NativeCall&) { return make_string(bhs::utf8_to_u16(input(g).player_profile_name)); });
 	def("speed_control_disable", [&g](NativeCall&) {
 		pres(g).speed_control_disabled = true;
 		return make_int(1);

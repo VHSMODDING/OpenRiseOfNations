@@ -1938,8 +1938,8 @@ Vérifié en lançant les outils, pas seulement en relisant ce fichier.
   régénération des membres morts d'une escouade non portée ; attrition de territoire sous les rush rules (période 16)
   jamais appliquée (`construct.cpp`, `peace = ... && false`) et test des quais `check_enemy_adjacent` absent ;
   déclarations de guerre automatiques des styles d'équipes après les rush rules et provocations (taunts) absentes ;
-  tourelles (pivots) traitées comme décor ; IA : think_scout et think_civilian_transport absents.
-- **Menus encore absents** (réponse « pas encore disponible ») : éditeur de scénarios, tests d'aptitude (skilltest),
+  IA : think_scout et think_civilian_transport absents.
+- **Menus encore absents** (réponse « pas encore disponible ») : éditeur de scénarios,
   éditeur de scripts, parties enregistrées (solo et multi), QuickMatch, classements, GameSpy. Écran de configuration :
   manquent la description du scénario, la version, Options / Inviter, le chat MP, les mods, les styles d'équipes autres
   que Diplomatie / Équipes perso et les préréglages 6/7/8/10/11. La ligne « l'interface est terminée » de « Reste à
@@ -2159,3 +2159,16 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   destroyer, angles initiaux, visée, positions de bouche, rotation autour du pivot), 53/53.
 - Contrôles : europe 3000 images déterministe ; ctw-check sur les quatre cartes : code 0 ; `build-mac.sh` et build
   Windows : code 0.
+
+### 2026-12-12 — Tests d'aptitude (skilltest) et fichiers de profil des scripts
+
+- Nouvelle fenêtre `apps/shared/skilltestwin.cpp` (SkillTestWin) : lit `skilltest.xml` (variante localisée), liste
+  défilante de 5 tests (boutons numérotés, flèches), description, classement (5 meilleurs scores de
+  `skilltestresults.xml`, initialisés par les SCORE_DATA par défaut, triés selon `score_type`), Retour. Entrée
+  « skilltest » du menu solo active, `--menu skilltest` pour les snapshots ; le retour d'une partie lancée depuis
+  cette fenêtre y ramène (`frontEndReturnTo`).
+- Scripts : `open_file` / `close_file` / `file_exists` / `file_remove` lisent et écrivent le fichier XML dans le
+  dossier de profil (hors multijoueur), ce qui permet aux scénarios de test d'enregistrer les scores ;
+  `get_player_profile_name` renvoie le nom du joueur des préférences. `utf8_to_u16` (bhs_common) pour les accents.
+- `ron-regression` : test d'écriture / relecture du fichier de profil, 54/54 ; europe 3000 images déterministe ;
+  ctw-check sur les quatre cartes : code 0 ; `build-mac.sh` et build Windows : code 0. Snapshot vérifié (accents OK).

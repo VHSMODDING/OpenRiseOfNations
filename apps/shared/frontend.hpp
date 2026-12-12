@@ -22,6 +22,7 @@
 #include "tutorialwin.hpp"
 #include "workshopwin.hpp"
 #include "host.hpp"
+#include "skilltestwin.hpp"
 #include "logo_quad.hpp"
 #include "platform.hpp"
 #include "renderer.hpp"
@@ -47,6 +48,8 @@ struct FrontEndHost {
 	// Conquer the World: the app's campaign (null when unavailable), and its battle set up (session->battle_pending).
 	virtual CtwSession* frontEndCtwSession() { return nullptr; }
 	virtual void frontEndCtwBattle() {}
+	// The menu screen to reopen when the next game ends (Game::run_skilltest reopens SkillTestWin after each test).
+	virtual void frontEndReturnTo(const std::string& screen) { (void)screen; }
 };
 
 namespace fe {
@@ -252,6 +255,9 @@ private:
 	std::unique_ptr<OptionsWin> _opts;  // Options & Profiles
 	std::unique_ptr<CtwWin> _ctwWin;    // Conquer the World
 	std::unique_ptr<TutorialWin> _tutWin;  // Learn to Play (kTutorials)
+	std::unique_ptr<SkillTestWin> _skillWin;  // Skill Test (kSkillScreen)
+	void showSkillTest();
+	bool skillWin() const;
 	void openTutorialWin();
 	bool tutorialWin() const { return _screen == fe::kTutorials && _tutWin; }
 	bool _ctwClose = false;

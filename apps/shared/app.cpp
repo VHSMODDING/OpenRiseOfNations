@@ -21,6 +21,7 @@
 #include "sim/ctw_tactical.hpp"
 #include "setup_screen.hpp"
 #include "sim/rules.hpp"
+#include "sim/script_host.hpp"
 #include "sim/rules_xml.hpp"
 
 // ---------------------------------------------------------------- options
@@ -213,7 +214,7 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 		} else if (a == "--menu") {
 			o.menu = true;
 			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load",
-			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about"};
+			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about", "skilltest"};
 			for (const char* s : screens) {
 				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
 			}
@@ -566,6 +567,8 @@ void App::frontEndLoad(const std::string& path) {
 }
 
 void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load) {
+	// The scripts' open_file / close_file profile files (skilltestresults.xml ...) live in the preferences folder.
+	ron::sim::set_script_profile_dir(pref_dir());
 	if (menu_) {
 		menu_->setBusy("Loading…");
 		drawFrame();
@@ -959,7 +962,11 @@ void App::frame() {
 	if (returnToMenu_ && !nested_) {
 		returnToMenu_ = false;
 		if (ctw_ && ctw_->in_battle) finishCtwBattle();
-		else showMenu("main");
+		else {
+			const std::string back = menuReturn_.empty() ? std::string("main") : menuReturn_;
+			menuReturn_.clear();
+			showMenu(back);
+		}
 	}
 	lanTick();
 	drawFrame();

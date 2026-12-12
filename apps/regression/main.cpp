@@ -1,5 +1,6 @@
 // Integration regressions. Requires the user's original game data; never modifies it.
 #include <algorithm>
+#include <filesystem>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -22,6 +23,7 @@
 #include "sim/orders.hpp"
 #include "sim/production.hpp"
 #include "sim/script_host.hpp"
+#include "script/bhs_vm.hpp"
 #include "sim/snapshot.hpp"
 #include "sim/spline.hpp"
 #include "sim/rules_xml.hpp"
@@ -299,6 +301,37 @@ int main(int argc, char** argv) {
     const float d1x = mz[0] - pv[0], d1y = mz[1] - pv[1], d2x = mz2[0] - pv[0], d2y = mz2[1] - pv[1];
     check(std::abs(d1x + d2x) < 0.01f && std::abs(d1y + d2y) < 0.01f && std::abs(d1x) + std::abs(d1y) > 10.f,
           "turrets: a pivot turn swings the muzzle about the pivot node");
+  }
+  {  // the scripts' profile XML files (open_file .. close_file) persist in the profile directory, as the skill tests need
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "ron-regression-profile";
+    fs::remove_all(dir); fs::create_directories(dir);
+    set_script_profile_dir(dir.string() + "/");
+    auto px = make();
+    ScriptHost ph(*px);
+    auto callv = [&](const char* name, std::vector<bhs::VP> args) {
+      const auto* f = ph.rt.registry.find(bhs::to_u16(name));
+      if (!f || !ph.rt.natives[size_t(f->index)]) throw std::runtime_error(name);
+      bhs::NativeCall c{ph.rt, *f, args}; return ph.rt.natives[size_t(f->index)](c);
+    };
+    auto S = [](const char* v) { return bhs::make_string(bhs::to_u16(v)); };
+    callv("open_file", {S("skilltestresults.xml")});
+    callv("file_set_category", {S("ceaging1"), bhs::make_int(1)});
+    callv("file_set_category", {S("SCORE_DATA"), bhs::make_int(0)});
+    callv("file_write_attrib", {S("name"), S("Tester")});
+    callv("file_write_attrib", {S("score"), S("99")});
+    callv("close_file", {});
+    auto doc = read_profile_xml("skilltestresults.xml");
+    const bool saved = doc && !doc->children.empty() && doc->children[0]->name == "ceaging1" &&
+                       !doc->children[0]->children.empty() && doc->children[0]->children[0]->attribs.size() == 2;
+    callv("open_file", {S("skilltestresults.xml")});
+    callv("file_set_category", {S("ceaging1"), bhs::make_int(1)});
+    callv("file_sort_entries", {S("SCORE_DATA"), S("score"), bhs::make_int(1)});
+    const std::string back = bhs::to_utf8(bhs::value_string(callv("file_read_attrib", {S("name"), S("--")}).get()));
+    callv("close_file", {});
+    set_script_profile_dir("");
+    fs::remove_all(dir);
+    check(saved && back == "Tester", "script profile files are written and read back from the profile directory");
   }
   std::printf("%d regressions passed\n", tests);
   return 0;

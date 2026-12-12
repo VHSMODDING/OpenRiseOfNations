@@ -6395,7 +6395,7 @@ void MapRenderer::fillScriptInput() {
 	// the script starts within a frame is never reported finished before it was heard.
 	in->sound_state = (_audio && _audio->voice_playing()) ? 0 : -1;
 	in->graphic_clock = int32_t(_timeMs);
-	in->player_profile_name = "Player";
+	in->player_profile_name = prefs::get("PlayerName", "Player");  // PlayerProfile current name (get_player_profile_name)
 	// Saves: what the scripts will read this frame, by change.
 	std::vector<uint8_t> state = savegame::encode_input(*in, _pendingWarnings), change;
 	if (savegame::diff_input(_inputState, state, change)) _inputLog.push_back({_game->frame, std::move(change)});

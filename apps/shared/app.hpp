@@ -156,6 +156,7 @@ private:
 	bool showMenu(const std::string& screen);
 	void startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load = {});
 	void frontEndLoad(const std::string& path) override;
+	void frontEndReturnTo(const std::string& screen) override { menuReturn_ = screen; }
 	void apply_mods();
 	void apply_language();
 	float uiScale();
@@ -175,6 +176,7 @@ private:
 	std::string dir_;
 	std::unique_ptr<FrontEnd> menu_;
 	std::unique_ptr<MapRenderer> game_;
+	std::string menuReturn_;  // the menu screen the next game's end reopens ("" = the main menu)
 	bool quit_ = false, returnToMenu_ = false, nested_ = false, displayApplied_ = false;
 	enum class Lan { None, Lobby, Joined } lanState_ = Lan::None;
 	std::string lobbyScenario_;

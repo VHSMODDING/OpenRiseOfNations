@@ -1122,13 +1122,14 @@ void install_more_funcs(ScriptHost& h) {
 			if (bhs::ieq(bhs::to_u16(ch->name), name)) v.push_back(ch);
 		return v;
 	};
-	def("file_exists", [&h](NativeCall& c) {  // a profile file opened this session, or a game file
+	def("file_exists", [&h](NativeCall& c) {  // a profile file (opened this session or on disk), or a game file
 		const U16 name = c.arg_str(0);
 		if (name.empty()) return make_int(-1);
 		std::string key = u8s(name);
 		std::string low = key;
 		for (char& ch : low) ch = char(std::tolower(uint8_t(ch)));
 		if (h.xml_files.count(low)) return make_int(1);
+		if (!h.game.multiplayer && read_profile_xml(low)) return make_int(1);
 		return make_int(h.files && !h.files->resolve(key).empty() ? 1 : 0);
 	});
 	def("file_entry_exists", [&h, xml_valid, children_named](NativeCall& c) {  // @9fe810: 1 / -1
@@ -1172,6 +1173,7 @@ void install_more_funcs(ScriptHost& h) {
 		for (auto it = ch.begin(); it != ch.end(); ++it) {
 			if (bhs::ieq(bhs::to_u16((*it)->name), name)) {
 				ch.erase(it);
+				if (!h.xml_open_file.empty() && h.xml_root) write_profile_xml(h.xml_open_file, *h.xml_root);  // XML::save
 				return make_int(1);
 			}
 		}

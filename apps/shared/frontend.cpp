@@ -3,6 +3,7 @@
 #include "assets/strings.hpp"
 #include "savegame.hpp"
 #include "updater.hpp"
+#include "sim/script_host.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -40,8 +41,8 @@ constexpr uint32_t kWhite = 0xFFFFFFFF, kBlack = 0xFF000000;
 const uint32_t kLabel = rgb(212, 212, 212), kSecondary = rgb(189, 205, 216), kButtonShadow = rgb(64, 64, 64);
 
 const char* const kDifficulty[6] = {"Easiest", "Easy", "Moderate", "Tough", "Tougher", "Toughest"};
-const char* const kScreenNames[10] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods", "load", "options", "credits", "ctw"};
-constexpr int kOptionsScreen = 7, kCreditsScreen = 8, kCtwScreen = 9;
+const char* const kScreenNames[11] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods", "load", "options", "credits", "ctw", "skilltest"};
+constexpr int kOptionsScreen = 7, kCreditsScreen = 8, kCtwScreen = 9, kSkillScreen = 10;
 constexpr int kModsScreen = 5;
 constexpr int kSetupScreen = 4;
 constexpr int kSetupCell = 1000;  // + row * 8 + cell
@@ -320,6 +321,10 @@ void FrontEnd::showScreen(const std::string& name) {
 		showCredits();
 		return;
 	}
+	if (name == "skilltest") {
+		showSkillTest();
+		return;
+	}
 	if (name == "about") {  // Tools & Extras > About
 		showScreen("main");
 		loadPage("OPTIONS", "about");
@@ -475,7 +480,8 @@ void FrontEnd::menuAction(const std::string& name) {
 	} else if (name == "credits") showCredits();
 	else if (name == "about") showAbout();
 	else if (name == "ctw") showCtw();
-	else if (name == "editor" || name == "skilltest" || name == "script_ide" || name == "solo_recorded" ||
+	else if (name == "skilltest") showSkillTest();
+	else if (name == "editor" || name == "script_ide" || name == "solo_recorded" ||
 	         name == "mp_recorded" || name == "steamqm" || name == "steamleaderboards" || name == "gamespy")
 		openDialog(tr("This feature is not available yet in OpenRiseOfNations."), {tr("OK")}, [](int, const std::string&) {});
 	else if (name == "back") {
@@ -1139,6 +1145,7 @@ void FrontEnd::renderInto(int dw, int dh, const rg::Output& out, Sz points) {
 	} else if (loadWin()) drawLoadWin(L);
 	else if (tutorialWin()) _tutWin->draw(_ox, _oy);
 	else if (workshopWin()) _workshop->draw(_ox, _oy);
+	else if (skillWin()) _skillWin->draw(_ox, _oy);
 	else drawList(L);
 	drawAbout();
 	drawPopup();
@@ -1175,6 +1182,36 @@ void FrontEnd::showMods() {
 }
 
 bool FrontEnd::workshopWin() const { return int(_screen) == kModsScreen && _workshop; }
+
+// Skill Test: TopMenu::check_result -> Game::run_skilltest, which shows SkillTestWin on scenario/skilltest.xml, plays
+// the chosen test and shows the window again when it ends, until Back.
+void FrontEnd::showSkillTest() {
+	showScreen("main");
+	loadPage("SOLO", "skilltest");
+	_screen = Screen(kSkillScreen);
+	ron::sim::set_script_profile_dir(pref_dir());  // skilltestresults.xml, shared with the tests' scripts
+	_skillWin = std::make_unique<SkillTestWin>();
+	auto loc = [this](uint32_t off, const std::string& fb) { return locString(off, fb); };
+	if (!_skillWin->init(*_files, _ui, _iface->find("SKILLTESTWIN"), loc)) {
+		_skillWin.reset();
+		backToPage();
+		return;
+	}
+	_skillWin->playerName = prefs::get("PlayerName", "Player");
+	_skillWin->translate = [this](const std::string& s) { return tr(s); };
+	_skillWin->onSound = [this](const char* key) {
+		const std::string f = soundFile(key);
+		if (_audio && !f.empty()) _audio->play_effect(f);
+	};
+	_skillWin->onCancel = [this]() { backToPage(); };
+	_skillWin->onStart = [this](const std::string& path) {
+		if (!host) return;
+		host->frontEndReturnTo("skilltest");
+		host->frontEndPlay(path, -1);
+	};
+}
+
+bool FrontEnd::skillWin() const { return int(_screen) == kSkillScreen && _skillWin; }
 
 void FrontEnd::afterWorkshop() {
 	if (!_modsReload) return;
@@ -2018,6 +2055,10 @@ void FrontEnd::mouseMoved(Pt p) {
 		_tutWin->mouseMoved(int(_mouse.x), int(_mouse.y));
 		return;
 	}
+	if (skillWin() && !_popup.open) {
+		_skillWin->mouseMoved(int(_mouse.x), int(_mouse.y));
+		return;
+	}
 	if (workshopWin() && !_popup.open) {
 		_workshop->mouseMoved(int(_mouse.x), int(_mouse.y));
 		return;
@@ -2045,6 +2086,10 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 	}
 	if (tutorialWin() && !_popup.open) {
 		_tutWin->mouseDown(int(_mouse.x), int(_mouse.y));
+		return;
+	}
+	if (skillWin() && !_popup.open) {
+		_skillWin->mouseDown(int(_mouse.x), int(_mouse.y));
 		return;
 	}
 	if (workshopWin() && !_popup.open) {
@@ -2084,6 +2129,10 @@ void FrontEnd::mouseDragged(Pt p) {
 		_tutWin->mouseMoved(int(_mouse.x), int(_mouse.y));
 		return;
 	}
+	if (skillWin() && !_popup.open) {
+		_skillWin->mouseMoved(int(_mouse.x), int(_mouse.y));
+		return;
+	}
 	if (workshopWin() && !_popup.open) {
 		_workshop->mouseMoved(int(_mouse.x), int(_mouse.y));
 		return;
@@ -2111,6 +2160,10 @@ void FrontEnd::mouseUp(Pt p) {
 	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) return;
 	if (tutorialWin() && !_popup.open) {
 		_tutWin->mouseUp(int(_mouse.x), int(_mouse.y));
+		return;
+	}
+	if (skillWin() && !_popup.open) {
+		_skillWin->mouseUp(int(_mouse.x), int(_mouse.y));
 		return;
 	}
 	if (workshopWin() && !_popup.open) {
@@ -2147,6 +2200,10 @@ void FrontEnd::scrollWheel_at(double dy, Pt p) {
 	if (workshopWin() && !_popup.open) {
 		const Pt c = canvas(p);
 		_workshop->scroll(int(c.x), int(c.y), dy);
+		return;
+	}
+	if (skillWin() && !_popup.open) {
+		_skillWin->scroll(dy > 0 ? 1 : dy < 0 ? -1 : 0);
 		return;
 	}
 	if (_screen == kMain || _popup.open) return;
@@ -2278,6 +2335,10 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	_hover = kNone;
 	if (!_popup.open && tutorialWin()) {
 		_tutWin->key(e);
+		return;
+	}
+	if (!_popup.open && skillWin()) {
+		_skillWin->key(e);
 		return;
 	}
 	if (!_popup.open && workshopWin()) {

@@ -81,8 +81,9 @@ public:
 	int32_t play_sound(const bhs::U16& file);
 
 	// The player-profile XML files of open_file / file_* (ScenarioData::xml, xml_root, xml_curr_tag, xml_parent_tag,
-	// xml_elements, xml_curr_entry, xml_curr_index). Kept in memory for the session (the original reads and writes
-	// <app directory>/<file> in the player profile; nothing is written to disk here).
+	// xml_elements, xml_curr_entry, xml_curr_index). As the original, open_file reads <profile directory>/<file> and
+	// close_file / file_remove write it back, when the application set a profile directory
+	// (set_script_profile_dir) and the game is not multiplayer; otherwise the files live in memory for the session.
 	struct XmlNode {
 		std::string name;
 		std::vector<std::pair<bhs::U16, bhs::U16>> attribs;
@@ -96,6 +97,7 @@ public:
 	std::map<bhs::U16, int32_t> ctw_ints;
 	std::map<bhs::U16, bhs::U16> ctw_strs;
 	std::shared_ptr<XmlNode> xml_root, xml_curr, xml_parent;
+	std::string xml_open_file;  // the profile file open_file read (lower case), "" when kept in memory
 	std::vector<std::shared_ptr<XmlNode>> xml_elements;
 	bhs::U16 xml_curr_entry;
 	int32_t xml_curr_index = 0;
@@ -133,5 +135,13 @@ ScriptLoadReport script_host_load(Game& g, const GameFiles& files, const std::st
 
 // Registers the builtins (script_funcs.cpp).
 void install_script_funcs(ScriptHost& h);
+
+// PlayerProfile::get_app_directory for the scripts' open_file: the directory (with a trailing separator) holding the
+// profile XML files such as skilltestresults.xml. Empty (the default, as in the tools): files stay in memory.
+void set_script_profile_dir(const std::string& dir);
+const std::string& script_profile_dir();
+// The profile file's document (its top element), or null when absent / unreadable; and writing one back.
+std::shared_ptr<ScriptHost::XmlNode> read_profile_xml(const std::string& name);
+bool write_profile_xml(const std::string& name, const ScriptHost::XmlNode& root);
 
 }  // namespace ron::sim
