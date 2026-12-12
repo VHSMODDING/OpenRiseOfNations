@@ -5,8 +5,8 @@
 // scroll behind the window, banner + trophy + title ("VICTORY!" / "DEFEAT!" / "ARMAGEDDON!", font 18), the message
 // (get_type_string @83a420, font 14, wrapped and centred in message_*), then "Game Time: " and "Your Score: " boxes
 // (black, small_border). Buttons (on_button_clicked @83ac70, on_key_click @83ac10): examine_map (Esc) closes the
-// window, achievements opens the game statistics (AchieveWin), view_playback (enabled only with the playback pref;
-// no playback here), quit (Enter) logs 0xd0ac "EndGameWin ended via quit button." and leaves the game.
+// window, achievements opens the game statistics (AchieveWin), view_playback (update_visibility @83abb0: enabled with the record_games pref, outside a
+// campaign battle and a playback; CommandManager::issue_quit(play, 1) ends the game and plays its recording back), quit (Enter) logs 0xd0ac "EndGameWin ended via quit button." and leaves the game.
 #include "game.hpp"
 
 #include "assets/strings.hpp"
@@ -263,7 +263,7 @@ void MapRenderer::drawEndGame() {
 	for (size_t i = 0; i < items.size() && i < 4; i++) {
 		const ron::IfaceRect r = R("BUTTON", kEndButtons[i]);
 		_gmRects.push_back(r);
-		const bool enabled = items[i].id != 25;
+		const bool enabled = items[i].id != 25 || playbackAvailable();
 		const char* st = !enabled || _gmPress == int(i) ? "butdown" : _gmHover == int(i) ? "buthighlight" : "butnormal";
 		ron::IfacePiece p[3];
 		for (int j = 0; j < 3; j++) p[j] = ron::iface_find_piece(*w, std::string(st) + std::to_string(j));

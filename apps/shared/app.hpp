@@ -65,6 +65,7 @@ struct AppOptions {
 		int frame = 0;
 	};
 	std::vector<At> cursors, looks;
+	bool playback = false;  // --playback FILE: play a recorded game (`load` holds the file)
 	std::string load;  // --load FILE: resume a saved game (its scenario, seed, difficulty and setup replace the others)
 	struct Save {
 		std::string path;
@@ -154,8 +155,11 @@ public:
 
 private:
 	bool showMenu(const std::string& screen);
-	void startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load = {});
+	void startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load = {},
+	               bool playback = false);
 	void frontEndLoad(const std::string& path) override;
+	void frontEndPlayback(const std::string& path) override;
+	std::string closeGame();  // writes the recording (record_games) and drops the game
 	void frontEndReturnTo(const std::string& screen) override { menuReturn_ = screen; }
 	void apply_mods();
 	void apply_language();

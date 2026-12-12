@@ -150,6 +150,8 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			o.keys.push_back(t);
 		} else if (a == "--load" && more) {
 			o.load = argv[++i];
+		} else if (a == "--playback" && more) {
+			o.load = argv[++i], o.playback = true;
 		} else if (a == "--save" && more) {
 			// PATH@FRAME: write a save after the frame's inputs (frame 0 by default)
 			const std::string spec = argv[++i];
@@ -214,7 +216,7 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 		} else if (a == "--menu") {
 			o.menu = true;
 			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load",
-			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about", "skilltest"};
+			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about", "skilltest", "recorded", "mp_recorded"};
 			for (const char* s : screens) {
 				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
 			}
@@ -234,7 +236,7 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 		else if (o.dir.empty()) o.dir = p;
 		else o.scenario = p;  // a second argument is the scenario whatever its name
 	}
-	if (o.scenario.empty()) o.menu = true;
+	if (o.scenario.empty() && o.load.empty()) o.menu = true;
 	return -1;
 }
 
@@ -286,7 +288,9 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 	auto r = std::make_unique<MapRenderer>();
 	r->host = headless ? nullptr : shell_;
 	if (!r->init(dir_, o.scenario, o.simulate, o.seed, err)) return nullptr;
-	if (resume) {
+	if (resume && o.playback) {  // a recorded game: from its start, its commands at their frames
+		r->startPlayback(std::make_unique<savegame::Save>(std::move(save)));
+	} else if (resume) {
 		std::string w;
 		bool resumed = r->resumeFrom(save, &w);
 		if (!resumed && !save.snapshot.empty()) {
@@ -489,8 +493,18 @@ int App::start(const AppOptions& o) {
 	return -1;
 }
 
-void App::shutdown() {
+std::string App::closeGame() {
+	if (!game_) return {};
+	std::string e;
+	const std::string rec = game_->writeRecording(&e);
+	if (!rec.empty()) std::printf("recorded game: %s\n", rec.c_str());
+	else if (!e.empty()) std::fprintf(stderr, "recorded game: %s\n", e.c_str());
 	game_.reset();
+	return rec;
+}
+
+void App::shutdown() {
+	closeGame();
 	menu_.reset();
 	g_lan.reset();
 }
@@ -498,9 +512,9 @@ void App::shutdown() {
 // ---------------------------------------------------------------- menu <-> game
 
 bool App::showMenu(const std::string& screen) {
+	closeGame();  // before g_lan goes: the recording goes to the Multi folder for a LAN game
 	g_lan.reset();
 	lanState_ = Lan::None;
-	game_.reset();
 	auto m = std::make_unique<FrontEnd>();
 	std::string err;
 	if (!m->init(dir_, &err)) {
@@ -566,7 +580,13 @@ void App::frontEndLoad(const std::string& path) {
 	startGame({}, -1, 0, path);  // makeGame takes the scenario, seed, difficulty and setup from the save
 }
 
-void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load) {
+// RecordGame::init_playback then Game::run_playback: the chosen recording, played back solo.
+void App::frontEndPlayback(const std::string& path) {
+	g_lan.reset();
+	startGame({}, -1, 0, path, true);
+}
+
+void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load, bool playback) {
 	// The scripts' open_file / close_file profile files (skilltestresults.xml ...) live in the preferences folder.
 	ron::sim::set_script_profile_dir(pref_dir());
 	if (menu_) {
@@ -578,13 +598,14 @@ void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, 
 	o.difficulty = difficulty;
 	o.seed = seed;
 	o.load = load;
+	o.playback = playback;
 	std::string err;
 	auto r = makeGame(o, false, &err);
 	if (!r) {
 		g_lan.reset();
 		if (menu_) {
 			menu_->setBusy(nullptr);
-			menu_->showError((load.empty() ? "Could not load the scenario: " : "Could not load the saved game: ") + err);
+			menu_->showError((load.empty() ? "Could not load the scenario: " : playback ? "Could not play the recorded game: " : "Could not load the saved game: ") + err);
 		}
 		return;
 	}
@@ -962,7 +983,17 @@ void App::frame() {
 	if (returnToMenu_ && !nested_) {
 		returnToMenu_ = false;
 		if (ctw_ && ctw_->in_battle) finishCtwBattle();
-		else {
+		else if (game_ && game_->wantsPlayback()) {  // EndGameWin View Playback
+			const bool multi = g_lan != nullptr;
+			const std::string rec = closeGame();
+			menuReturn_.clear();
+			if (rec.empty()) showMenu("main");
+			else {
+				menuReturn_ = multi ? "mp_recorded" : "recorded";
+				frontEndPlayback(rec);
+				if (!game_) showMenu(menuReturn_);  // it did not start: its list
+			}
+		} else {
 			const std::string back = menuReturn_.empty() ? std::string("main") : menuReturn_;
 			menuReturn_.clear();
 			showMenu(back);

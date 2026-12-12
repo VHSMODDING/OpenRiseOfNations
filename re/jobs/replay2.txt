@@ -1,0 +1,5 @@
+re/decomp/replay
+RecordGame::select_file
+PlayerProfile::get_record_game_directory
+RecordGame::get_file_name.*
+RecordGame::make_file_name.*

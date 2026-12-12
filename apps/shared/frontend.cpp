@@ -325,6 +325,11 @@ void FrontEnd::showScreen(const std::string& name) {
 		showSkillTest();
 		return;
 	}
+	if (name == "recorded" || name == "mp_recorded") {  // a game's end after a playback, --menu snapshots
+		loadPage(name == "recorded" ? "SOLO" : "MULTI", name == "recorded" ? "solo_recorded" : "mp_recorded");
+		showRecorded(name == "mp_recorded");
+		return;
+	}
 	if (name == "about") {  // Tools & Extras > About
 		showScreen("main");
 		loadPage("OPTIONS", "about");
@@ -346,6 +351,7 @@ void FrontEnd::showScreen(const std::string& name) {
 	else if (name == kScreenNames[fe::kLoad]) _listPage = "SOLO", _listButton = "load_solo";
 	if (name == kScreenNames[fe::kLoad]) s = fe::kLoad;
 	_screen = s;
+	_lwRecorded = 0;
 	_sel = 0, _top0 = 0, _focus = 0;
 	_entries.clear();
 	_entryKind.clear();
@@ -423,7 +429,7 @@ std::string FrontEnd::helpFor(const std::string& key) const {
 }
 
 // TopMenuSelection pages: the EE block of topmenu.xml (the first of each tag), buttons and titles as the file has them.
-// A button whose feature the port lacks (Conquer the World, the editors, the skill test, recorded games, QuickMatch,
+// A button whose feature the port lacks (the editors, QuickMatch,
 // leaderboards) answers with a message (menuAction); the Game Browser opens the LAN / direct-connection lobby.
 void FrontEnd::loadPage(const std::string& tag, const std::string& focus) {
 	const ron::XmlElement* page = _top->find(tag);
@@ -481,8 +487,8 @@ void FrontEnd::menuAction(const std::string& name) {
 	else if (name == "about") showAbout();
 	else if (name == "ctw") showCtw();
 	else if (name == "skilltest") showSkillTest();
-	else if (name == "editor" || name == "script_ide" || name == "solo_recorded" ||
-	         name == "mp_recorded" || name == "steamqm" || name == "steamleaderboards" || name == "gamespy")
+	else if (name == "solo_recorded" || name == "mp_recorded") showRecorded(name == "mp_recorded");
+	else if (name == "editor" || name == "script_ide" || name == "steamqm" || name == "steamleaderboards" || name == "gamespy")
 		openDialog(tr("This feature is not available yet in OpenRiseOfNations."), {tr("OK")}, [](int, const std::string&) {});
 	else if (name == "back") {
 		const std::string from = _pageTag;
@@ -1533,7 +1539,7 @@ void FrontEnd::fillLoadWin() {
 	_entries.clear();
 	_entryKind.clear();
 	_sel = -1, _top0 = 0;
-	const std::string ext = _screen == fe::kLoad ? ".ronsave" : ".scx";
+	const std::string ext = _lwRecorded ? ".rcx" : _screen == fe::kLoad ? ".ronsave" : ".scx";
 	const fs::path dir = lwPath(_lwDir);
 	std::error_code ec;
 	if (fs::equivalent(dir, lwPath(_lwRoot), ec) == false) {
@@ -1560,6 +1566,17 @@ void FrontEnd::fillLoadWin() {
 	for (const F& f : files) _entries.push_back({f.name, "", f.path}), _entryKind.push_back(0);
 }
 
+// TopMenu "solo_recorded" / "mp_recorded": RecordGame::init_playback -> select_file, LoadWin::load with the title
+// "Load Recorded Game" (loc 0xf154), the record folder (+ "\\Multi" for multiplayer) and the extension "rcx".
+void FrontEnd::showRecorded(bool multi) {
+	const std::string page = _pageTag;
+	showScreen(kScreenNames[fe::kLoad]);
+	_listPage = page.empty() ? (multi ? "MULTI" : "SOLO") : page, _listButton = multi ? "mp_recorded" : "solo_recorded";
+	_lwRecorded = multi ? 2 : 1;
+	_lwRoot = _lwDir = savegame::records_folder(multi);
+	fillLoadWin();
+}
+
 // LoadWin::on_key_click(Enter): a folder opens in the list, a file loads (a scenario goes to the setup screen).
 void FrontEnd::loadWinOpen() {
 	if (_sel < 0 || size_t(_sel) >= _entries.size()) return;
@@ -1571,6 +1588,11 @@ void FrontEnd::loadWinOpen() {
 		return;
 	}
 	if (!host) return;
+	if (_lwRecorded) {
+		host->frontEndReturnTo(_lwRecorded == 2 ? "mp_recorded" : "recorded");
+		host->frontEndPlayback(e.path);
+		return;
+	}
 	if (_screen == fe::kLoad) {
 		host->frontEndLoad(e.path);
 		return;
@@ -1612,7 +1634,9 @@ void FrontEnd::drawLoadWin(const Layout& L) {
 	_ui.next_layer();
 	_ui.expander(piece("ribbon_left"), piece("ribbon_mid"), piece("ribbon_right"), U(L.ribbon));
 	_ui.next_layer();
-	const std::string title = _screen == fe::kLoad ? locString(62000, "Load Saved Game") : locString(0xf578, "Load Scenario");
+	const std::string title = _lwRecorded              ? locString(0xf154, "Load Recorded Game")
+	                          : _screen == fe::kLoad ? locString(62000, "Load Saved Game")
+	                                                 : locString(0xf578, "Load Scenario");
 	_ui.text_centered(_ui.font(18, -1), title, U(L.ribbon_text), kWhite, kBlack);
 	_ui.next_layer();
 

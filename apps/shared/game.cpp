@@ -953,12 +953,29 @@ void MapRenderer::stepSimulation(int frames) {
 			cameraStep(kSimFrameMs);
 		}
 		// Game::do_frame @591ef0: the seat whose turn it is (frame & 7) sends its speed counters.
-		if ((_game->frame & 7) == localPlayer() && !_game->game_over) {
+		if (_playback && _game->frame >= _playback->frame) {
+			// The end of the recording: the game stops there (its commands are all spent).
+			if (!_playbackEnded) {
+				_playbackEnded = true, _paused = true;
+				const bool fr = ron::current_language() == ron::Language::French;
+				const std::string line = fr ? "Fin de la partie enregistrée." : "End of the recorded game.";
+				const scriptview::Env env = scriptEnv();
+				if (_sviewOn) _sview.game_message(line, 0xFFFF0000, env);
+				if (_headless || !host) std::printf("frame %d: message: %s\n", _game->frame, line.c_str());
+				updateTitle();
+			}
+			break;
+		}
+		if ((_game->frame & 7) == localPlayer() && !_game->game_over && !_playback) {
 			_cm.play = _cm.play_who = localPlayer();
 			_cm.issue_player_speed(_playerSpeed);
 			_playerSpeed.fill(0);
 		}
 		_cm.process_turn(*_game);
+		if (_playback) {  // RecordGame::read_package: the commands of this frame, as process_turn executed them
+			const auto& cmds = _playback->commands;
+			while (_playbackNext < cmds.size() && cmds[_playbackNext].frame <= _game->frame) _cm.replay(*_game, cmds[_playbackNext++]);
+		}
 		if (g_lan) {
 			const int32_t f = _game->frame;
 			if (_netSent < f) {
@@ -973,9 +990,10 @@ void MapRenderer::stepSimulation(int frames) {
 			_netWaiting = false;
 			for (const auto& [seat, cmds] : g_lan->take(f)) _cm.execute(*_game, seat, cmds);
 		}
-		fillScriptInput();
+		if (_playback) replayScriptInput();
+		else fillScriptInput();
 		_game->do_frame();
-		recordAchieve();
+		if (!_playback) recordAchieve();
 		// Leader::process_event_frame's JukeBox part (every 50 frames, the console leader).
 		if (_audio && (_game->frame - 1) % 50 == 0) {
 			static const char* const kMoods[4] = {nullptr, "economic", "winning", "losing"};
@@ -2994,7 +3012,7 @@ void MapRenderer::updateTitle() {
 	if (!host) return;
 	std::string t = strf("%s  —  zoom %d  (%.0f, %.0f)%s", _title.c_str(), _zoom, _lookAt.x, _lookAt.y, _bloom ? "  [bloom]" : "");
 	if (!_selected.empty()) t += strf("  —  %zu selected", _selected.size());
-	if (_game) t += strf("  —  frame %d%s", _game->frame, _paused ? " (paused)" : "");
+	if (_game) t += strf("  —  frame %d%s%s", _game->frame, _paused ? " (paused)" : "", _playback ? "  [playback]" : "");
 	if (g_lan) {
 		const std::string st = g_lan->failed() ? "LAN: " + g_lan->error()
 		                     : g_lan->desync() ? strf("LAN: DESYNC at frame %d", g_lan->desync_frame())
@@ -4711,7 +4729,11 @@ void MapRenderer::gameMenuChoose(int i) {
 			break;
 		case 5: case 24: openAchieve(from == 2 ? 2 : 0); break;  // Game Stats: AchieveWin
 		case 113: _gameMenu = _achBack; break;                  // AchieveWin Close: back to the game-over window
-		case 25: _gameMenu = 2; break;  // View Playback: disabled (no playback recording)
+		case 25:  // View Playback: the game ends, then its recording plays (App::closeGame)
+			if (!playbackAvailable()) break;
+			_playbackAfterQuit = true;
+			if (onExit) onExit(false);
+			break;
 		case 6: _tip = -1, showTip(0); break;
 		case 20:
 			std::printf("%s\n", locStrings().internal_at_offset(0xd0ac).c_str());  // GLOG_MISC: "EndGameWin ended via quit button."
@@ -7195,11 +7217,7 @@ void MapRenderer::messageExtras(uint32_t color, const scriptview::Env& env, cons
 	if (_headless && !_msgSound.empty()) std::printf("frame %d: sound %s\n", _game->frame, _msgSound.c_str());
 }
 
-bool MapRenderer::saveGame(const std::string& path, std::string* error) {
-	if (!_game) {
-		if (error) *error = "no game";
-		return false;
-	}
+savegame::Save MapRenderer::makeSave(bool snapshot) {
 	savegame::Save s;
 	s.setup = g_lan ? g_lan->setup() : g_setup;  // LAN: the seats and players as the host sent them
 	s.setup.resume.clear();
@@ -7212,8 +7230,10 @@ bool MapRenderer::saveGame(const std::string& path, std::string* error) {
 	s.popups = _popupLog;
 	s.inputs = _inputLog;
 	s.looks = _lookLog;
-	s.snapshot = ron::sim::snapshot_save(*_game);
-	s.snapshot_layout = ron::sim::snapshot_layout();
+	if (snapshot) {
+		s.snapshot = ron::sim::snapshot_save(*_game);
+		s.snapshot_layout = ron::sim::snapshot_layout();
+	}
 	std::string name = _scenarioArg;
 	if (const size_t k = name.find_last_of("/\\"); k != std::string::npos) name = name.substr(k + 1);
 	if (const size_t k = name.rfind('.'); k != std::string::npos && name.rfind("random:", 0) != 0) name = name.substr(0, k);
@@ -7221,7 +7241,43 @@ bool MapRenderer::saveGame(const std::string& path, std::string* error) {
 	char t[64];
 	std::snprintf(t, sizeof t, " (%d:%02d:%02d)", secs / 3600, secs / 60 % 60, secs % 60);
 	s.title = name + t;
-	return savegame::write(path, s, error);
+	return s;
+}
+
+bool MapRenderer::saveGame(const std::string& path, std::string* error) {
+	if (!_game) {
+		if (error) *error = "no game";
+		return false;
+	}
+	return savegame::write(path, makeSave(true), error);
+}
+
+// RecordGame::init_record @9537a0: <record dir>[\Multi]\ + "Playback - " (loc 0xf12c) + String::time_stamp(-1, ".",
+// "'") + ".rcx" (loc 0xf140). The original writes the stream as the game runs and gzips it in finalize; the commands
+// are kept in memory here (CommandManager::recorded) and written once.
+std::string MapRenderer::writeRecording(std::string* error) {
+	if (!playbackAvailable() || (_game->frame < 75 && !_playbackAfterQuit)) return {};
+	const std::time_t now = std::time(nullptr);
+	char stamp[64];
+	std::strftime(stamp, sizeof stamp, "%Y.%m.%d %H'%M'%S", std::localtime(&now));
+	const std::string path = savegame::records_folder(g_lan != nullptr) + "/" +
+	                         locStrings().translated_at_offset(0xf12c) + stamp + ".rcx";
+	if (!savegame::write(path, makeSave(false), error)) return {};
+	return path;
+}
+
+bool MapRenderer::playbackAvailable() const {
+	return _game && !_playback && !g_ctw && opt::on("record_games");
+}
+
+void MapRenderer::startPlayback(std::unique_ptr<savegame::Save> s) {
+	_playback = std::move(s);
+	_playbackNext = 0, _playbackEnded = false;
+	if (!g_lan) _game->local_play = _playback->local_play;
+	_cm.sink = [](int32_t, std::vector<ron::sim::Command>&&) {};  // the viewer's own orders go nowhere
+	_replayPopups = _playback->popups, _replayPopupNext = 0;
+	_replaySave = _playback.get(), _replayInputNext = _replayLookNext = 0;
+	_inputState.clear();
 }
 
 // With a state snapshot this build can read, applies it at once (the logs go on from the save's). Otherwise executes
@@ -7607,7 +7663,7 @@ void MapRenderer::cameraStep(double dtMs) {
 // popup_dialog / popup_choice: in a window, a nested event loop draws the popup and waits for a button (the script is
 // suspended inside Game::do_frame, as in BasePop::exec); headless runs answer button 0.
 int MapRenderer::runPopup(const ron::sim::ScriptEvent& e) {
-	if (_replaying) {  // resuming a save: the recorded answer, in order
+	if (_replaying || _playback) {  // resuming a save or playing a recording: the recorded answer, in order
 		const int b = _replayPopupNext < _replayPopups.size() ? _replayPopups[_replayPopupNext++].button : 0;
 		_popupLog.push_back({_game ? _game->frame : 0, b});
 		return b;
