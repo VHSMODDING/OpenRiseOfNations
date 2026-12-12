@@ -80,6 +80,8 @@ int32_t type_eligible(const Game& g, int32_t who, int32_t t, int32_t check);  //
 // ObjectsData::find_any_building_at @659180 (any leader, filter not applied): the building o covering tcoord (tx, ty)
 // that is started or belongs to `who`, its owner in *who_out; -1 none.
 int32_t find_any_building_at(const Game& g, int32_t tx, int32_t ty, int32_t who, int32_t* who_out);
+// Object::insert_inside(o, who) @647e90: the unit goes into container (who, o).
+void insert_inside(Game& g, Unit& u, int32_t o, int32_t who);
 int32_t type_avail(const Game& g, int32_t who, int32_t t, int32_t check);     // @6e33a0: 0, 2 (research) or 4
 int32_t current_upgrade(const Game& g, int32_t who, int32_t t);  // LeaderData::current_upgrade @6e3140
 int32_t starting_age(const Game& g, int32_t who);                // @6d7320

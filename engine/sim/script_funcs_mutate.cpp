@@ -172,17 +172,11 @@ void leader_set_age(Game& g, int32_t w, int32_t n) {
 // constants.ctw_heal_bonus with the leader's CTW healing cards (LeaderData +0x68ff; CTW cards are not kept: 0).
 int32_t cst_ctw_heal(const Game&) { return 0; }
 
-// Unit::repair_damage(amount, underlay, ctw) @60de10, the damage part: the CTW heal bonus, then the unit's damage
-// reduced (clamped to its hits). TODO(combat): the overflow that regenerates dead squad members (find_free + a new
-// follower) is not ported.
+// Unit::repair_damage(amount, underlay, ctw) @60de10: the CTW heal bonus, then combat's unit_repair_damage (member
+// regeneration included).
 void unit_repair_damage(Game& g, Unit& u, int32_t amount, bool ctw_bonus) {
 	if (ctw_bonus && g.ctw) amount = ((100 + cst_ctw_heal(g)) / 100) * amount;
-	if (u.damage != 0) {
-		const int32_t h = obj_hits(g, u);
-		if (h < u.damage) u.damage = h;
-		u.damage = amount < u.damage ? u.damage - amount : 0;
-		u.damage_frac = 0;
-	}
+	ron::sim::unit_repair_damage(g, u, amount);
 }
 
 }  // namespace

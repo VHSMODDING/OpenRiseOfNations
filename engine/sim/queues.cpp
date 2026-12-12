@@ -99,6 +99,8 @@ void count_in_building(Game& g, Unit& u, int32_t d) {
 		L.flags |= leaderflag::kRecompute;
 }
 
+}  // namespace
+
 // Object::insert_inside(o, who) @647e90.
 void insert_inside(Game& g, Unit& u, int32_t o, int32_t who) {
 	Object* c = g.object(who, o);
@@ -117,6 +119,8 @@ void insert_inside(Game& g, Unit& u, int32_t o, int32_t who) {
 	u.inside_up_who = bottom->who;
 	count_in_building(g, u, 1);
 }
+
+namespace {
 
 }  // namespace
 

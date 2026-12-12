@@ -238,9 +238,9 @@ Les défauts de raccordement des réglages, scripts, garnisons, défenses, victo
 le 2026-12-12 sont corrigés et couverts par `ron-regression`. Le choix des destinations de traversée et la
 reprise des barges sont opérationnels ; la reproduction exacte de toutes les variantes de transport du jeu
 d’origine demande encore des comparaisons dédiées. Le LAN sur un vrai PC Windows reste à vérifier.
-L'audit du 2026-12-12 (journal) liste les écarts confirmés : splines des missiles, régénération des escouades, tourelles,
-IA think_scout / think_civilian_transport, menus absents (rush rules, brouillage, pousseurs, provocations et déclarations
-de guerre des styles d'équipes faits le 2026-12-12). Les 813 fonctions de script ont toutes une implémentation depuis
+L'audit du 2026-12-12 (journal) liste les écarts confirmés : splines des missiles, tourelles, IA think_scout /
+think_civilian_transport, menus absents (rush rules, brouillage, pousseurs, régénération des escouades, provocations et
+déclarations de guerre des styles d'équipes faits le 2026-12-12). Les 813 fonctions de script ont toutes une implémentation depuis
 le 2026-12-12 (journal « Fonctions de script restantes »).
 
 ## Reste à faire (par priorité)
@@ -2038,3 +2038,18 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - `ron-regression` : 42/42, avec de nouveaux contrôles sur les provocations (ressources, priorités), le brouillage
   et les pousseurs.
   europe 3000 images : auto-contrôle OK.
+
+### 2026-12-12 — Régénération des membres d'escouade
+
+- `Unit::repair_damage` (@60de10) porté en entier dans `unit_repair_damage` (combat), partagé par les soins et les
+  scripts. Le surplus de soin descend la chaîne uber ; arrivé à un membre mort, gardé en queue de chaîne, il le
+  recrée :
+  - find_free sur son emplacement, Unit::init (tirages de Guy::init_real), liens o_up / o_down restaurés ;
+  - dégâts = points de vie / uber_size ; posture et unit_masks copiés ;
+  - ordre de déplacement vers un emplacement proche, ou retour dans la même garnison ;
+  - rafraîchissement du groupe (kill + add).
+
+  Seulement hors combat ou en garnison. Les groupes de sélection et de raccourcis restent à l'interface.
+- `insert_inside` et `find_any_building_at` exposés (production.hpp).
+- `ron-regression` 43/43 (nouveau contrôle : un membre tué revient après un soin) ; europe 3000 images :
+  auto-contrôle OK.

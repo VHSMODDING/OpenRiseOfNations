@@ -82,6 +82,10 @@ int32_t unit_stance_type(const Type& t);  // UnitTypeData::get_stance_type @61d3
 // Captain chain: UnitData::get_captain @610ab0 (self for buildings), curr_uber_size @60a760.
 int32_t obj_captain(const Game& g, const Object& ob);
 int32_t unit_curr_uber_size(const Game& g, const Unit& u, bool from_here = false);
+// Unit::repair_damage(hp, 0, 0) @60de10: heals hp down the uber chain (the overflow of one member goes to the next);
+// at a dead member kept at the tail the overflow regenerates it (find_free on its slot, Unit::init, the healed member's
+// hits / uber_size as damage, stance and unit masks copied, a nearby spot or the same garrison).
+void unit_repair_damage(Game& g, Unit& u, int32_t hp);
 bool unit_is_moving(const Unit& u);  // vslot 0xd8: the front order is_move
 bool is_build_active(const Object& ob);  // Build && flags & ACTIVE
 bool type_is_siege(const Type& t);   // UnitTypeData::is_siege (unit_flags & 0x20000)

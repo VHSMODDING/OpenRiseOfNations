@@ -1,0 +1,16 @@
+re/decomp/splines
+Spline::calc_from_dir
+Spline::calc_nuke_spline
+Spline::calc_spline
+Spline::generate_cubspline
+Spline::cubspline_seg
+Spline::generate_bspline
+Spline::calc_bspline_basis
+Spline::generate_bezier
+Spline::clamp_knots
+Spline::begin_walk_dist
+Spline::next_at_dist
+Spline::set_min_seg_length
+Ammo::inc_time
+Ammo::init_spline
+.*Ammo.*spline.*
