@@ -438,9 +438,10 @@ bool has_tech_queued(const Game& g, int32_t who, int32_t t) {
 	return false;
 }
 
-int32_t get_first_library(const Game& g, int32_t who) {
+int32_t get_first_library(const Game& g, int32_t who, int32_t exclude) {
 	const ObjectList& OL = g.objects[size_t(who)];
 	for (int32_t o = kBuildBase; o < OL.build_mark; o++) {
+		if (o == exclude) continue;
 		const Build* b = OL.builds[size_t(o - kBuildBase)].get();
 		if (!b || !b->alive() || !(b->flags & objflag::kActive) || b->city < 0) continue;
 		if (is_unassimilated(g, *b)) continue;
