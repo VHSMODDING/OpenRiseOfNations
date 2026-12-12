@@ -139,8 +139,7 @@ with [Ghidra](https://ghidra-sre.org/) and write down how each system works, wit
    original's own memory image from a recorded game.
 4. **Verified by looking at it.** The renderer was compared with the original by reading snapshots.
 
-No decompiled code, art, sound or other game data is included in this repository. The development was done with
-heavy use of AI coding agents (Anthropic's Claude Code), directed and reviewed by the maintainer.
+No decompiled code, art, sound or other game data is included in this repository.
 
 Good starting points for reading: [`docs/systems-map.md`](docs/systems-map.md) (how the original is organised),
 [`docs/PORT-PROGRESS.md`](docs/PORT-PROGRESS.md) (where things stand and what's next), and
