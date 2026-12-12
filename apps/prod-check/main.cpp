@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,7 @@ using namespace ron::sim;
 namespace {
 
 constexpr int32_t kSpanish = 9, kTurks = 8, kIndians = 21, kBantu = 3, kGreeks = 5, kChinese = 14, kEgyptians = 7,
-                  kMaya = 1;
+                  kMaya = 1, kKoreans = 16;
 
 struct Case {
 	int32_t tribe = kSpanish, ages = 0;
@@ -147,6 +148,35 @@ void row(const Rules& rules, const std::string& label, const std::string& type_n
 	std::printf("| %s | %s | %s | %s | %s |\n", label.c_str(), fmt_cost(cost).c_str(), time.c_str(), frames.c_str(), extra.c_str());
 }
 
+// Production-spec 6.2: the seven places include both occupants and pending scholars.
+void check_scholar_limit(const Rules& rules, int32_t tribe, int32_t scholar) {
+	Case c;
+	c.tribe = tribe;
+	c.ages = 1;
+	auto g = make_game(rules, c);
+	Leader& l = g->leaders[0];
+	l.bucket.fill(1000);
+	Build& b = *g->build(0, find_free(*g, 0, kBuildBase, kBuildLimit, kBuildBase));
+	b.type = ptype::kUniversity;
+	b.ptype = &g->type(b.type);
+	b.flags = objflag::kValid | objflag::kActive;
+	b.build_queue.init(10);
+	Unit& u = *g->unit(0, find_free(*g, 0, 0, kUnitLimit, 0));
+	u.type = scholar;
+	u.ptype = &g->type(u.type);
+	u.flags = objflag::kValid;
+	unit_go_inside(*g, u, b.o, b.who);
+
+	for (int i = 0; i < 6; i++)
+		if (build_queue_up(*g, b, u.type, 0)) throw std::runtime_error("university: rejected an available place");
+	const auto paid = l.bucket;
+	if (!build_queue_up(*g, b, u.type, 0) || g->queue_fail != 2 || b.queued != 6 || l.bucket != paid)
+		throw std::runtime_error("university: expected to reject the eighth scholar without charging");
+	build_action_unqueue(*g, b, 0);
+	if (build_queue_up(*g, b, u.type, 0) || b.queued != 6 || l.bucket != paid)
+		throw std::runtime_error("university: cancellation did not free a place");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -170,6 +200,8 @@ int main(int argc, char** argv) {
 			c.units = {{50, 10}};
 			row(rules, "Citizen, 10 owned, Turks", "Citizen", c);
 		}
+		check_scholar_limit(rules, kSpanish, ptype::kScholars);
+		check_scholar_limit(rules, kKoreans, ptype::kScholarsKorean);
 		for (int32_t k : {0, 6, 7, 12}) {
 			Case c;
 			c.ages = 1;

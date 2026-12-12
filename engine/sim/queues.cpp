@@ -337,9 +337,9 @@ bool build_could_queue(Game& g, const Build& b, int32_t t) {
 		g.queue_fail = 2;
 		return false;
 	}
-	if (type_is(*b.ptype, ptype::kUniversity) && (t == 52 || t == 53)) {
-		// count_queue(TYPE, SCHOLARS) + num_gatherers(0, 0) > 6 (scholars inside: TODO(economy), 0).
-		if (build_count_queue(g, b, 1, ptype::kScholars) + 0 > 6) {
+	if (type_is(*b.ptype, ptype::kUniversity) && (t == ptype::kScholars || t == ptype::kScholarsKorean)) {
+		// Production-spec 6.2.4: queued scholars and assigned gatherers share seven places.
+		if (build_count_queue(g, b, 1, ptype::kScholars) + build_num_gatherers(g, b, false, false) >= 7) {
 			g.queue_fail = 2;
 			return false;
 		}
