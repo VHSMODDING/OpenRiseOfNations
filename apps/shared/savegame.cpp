@@ -104,6 +104,13 @@ std::string folder() {
 	return dir.string();
 }
 
+std::string user_folder(const std::string& name) {
+	const fs::path dir = base_folder() / name;
+	std::error_code ec;
+	fs::create_directories(dir, ec);
+	return dir.string();
+}
+
 std::string records_folder(bool multi) {
 	fs::path dir = base_folder() / "Recorded Games";
 	if (multi) dir /= "Multi";

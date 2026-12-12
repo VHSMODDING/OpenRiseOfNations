@@ -150,6 +150,8 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 			o.keys.push_back(t);
 		} else if (a == "--load" && more) {
 			o.load = argv[++i];
+		} else if (a == "--editor" && more) {
+			o.scenario = argv[++i], o.editor = true;
 		} else if (a == "--playback" && more) {
 			o.load = argv[++i], o.playback = true;
 		} else if (a == "--save" && more) {
@@ -216,7 +218,7 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 		} else if (a == "--menu") {
 			o.menu = true;
 			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load",
-			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about", "skilltest", "recorded", "mp_recorded"};
+			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about", "skilltest", "recorded", "mp_recorded", "scripteditor", "editor"};
 			for (const char* s : screens) {
 				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
 			}
@@ -288,6 +290,7 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 	auto r = std::make_unique<MapRenderer>();
 	r->host = headless ? nullptr : shell_;
 	if (!r->init(dir_, o.scenario, o.simulate, o.seed, err)) return nullptr;
+	if (o.editor && !r->startEditor(o.scenario, err)) return nullptr;
 	if (resume && o.playback) {  // a recorded game: from its start, its commands at their frames
 		r->startPlayback(std::make_unique<savegame::Save>(std::move(save)));
 	} else if (resume) {
@@ -586,7 +589,13 @@ void App::frontEndPlayback(const std::string& path) {
 	startGame({}, -1, 0, path, true);
 }
 
-void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load, bool playback) {
+// TopMenu "editor": ScenarioEditor::load_map, the chosen scenario in the editor (its end reopens the list).
+void App::frontEndEditor(const std::string& path) {
+	g_lan.reset();
+	startGame(path, -1, 12345, {}, false, true);
+}
+
+void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, const std::string& load, bool playback, bool editor) {
 	// The scripts' open_file / close_file profile files (skilltestresults.xml ...) live in the preferences folder.
 	ron::sim::set_script_profile_dir(pref_dir());
 	if (menu_) {
@@ -599,6 +608,7 @@ void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, 
 	o.seed = seed;
 	o.load = load;
 	o.playback = playback;
+	o.editor = editor;
 	std::string err;
 	auto r = makeGame(o, false, &err);
 	if (!r) {

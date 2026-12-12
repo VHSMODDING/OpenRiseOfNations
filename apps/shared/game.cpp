@@ -946,7 +946,7 @@ void MapRenderer::refreshTerrainHeights() {
 }
 
 void MapRenderer::stepSimulation(int frames) {
-	if (!_game) return;
+	if (!_game || _editor) return;  // the scenario editor: the world stays frozen
 	for (int i = 0; i < frames; i++) {
 		if (_headless) {
 			_timeMs += kSimFrameMs;  // the virtual clock: graphic ticks advance with the frames
@@ -2723,6 +2723,11 @@ void MapRenderer::scrollByPixelsX_y(float dx, float dy) {
 }
 
 void MapRenderer::textInput(const std::string& utf8) {
+	if (_edAsk) {
+		for (char ch : utf8)
+			if (static_cast<unsigned char>(ch) >= 0x20 && _edAskValue.size() < 120) _edAskValue += ch;
+		return;
+	}
 	if (_gameMenu == 3 && _opts) _opts->text(utf8);
 	else if (_chatOpen || _diploOn) {
 		for (char ch : utf8) {
@@ -2927,6 +2932,13 @@ void MapRenderer::drawChat() {
 
 void MapRenderer::handleKey(const KeyEvent& event) {
 	_keyMods = event.modifierFlags;  // Options::exec reads GetKeyState(CONTROL / SHIFT / MENU)
+	if (_editor && !_gameMenu && event.down) {
+		if (_edAsk) {
+			editorAskKey(event);
+			return;
+		}
+		if (editorKey(event)) return;
+	}
 	if (_chatOpen && !_gameMenu) {
 		if (event.keyCode == 53) _chatOpen = false;  // Esc: cancel
 		else if (event.keyCode == 36 || event.keyCode == 76) {  // Return: send
@@ -4437,6 +4449,13 @@ void MapRenderer::encodeHud_width_height(rg::Encoder& enc, size_t w, size_t h) {
 		const double x0 = std::min(_press.x, _mouse.x), y0 = std::min(_press.y, _mouse.y);
 		_ui.frame(float(std::floor(x0)), float(std::floor(y0)), float(std::fabs(_mouse.x - _press.x)), float(std::fabs(_mouse.y - _press.y)), 0xFFFFFFFF);
 	}
+	if (_editor) {  // the editor's panels replace the game interface
+		drawEditor();
+		drawEditorAsk();
+		drawGameMenu();
+		_ui.encode(int(w), int(h));
+		return;
+	}
 	_hud.draw(_ui, _hudState);
 	// MessageWin, AnimNotice, ScreenArrowSpline, the modal windows (docs/ui-port.md "Script UI").
 	if (_sviewOn) _sview.draw(_ui, pres(), scriptEnv());
@@ -5648,6 +5667,7 @@ void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t 
 		_diploPress = right ? -1 : diploAt(p, nullptr);
 		return;
 	}
+	if (_editor && (_edAsk || editorMouseDown(p, right, m))) return;
 	if (g_ctw && !right && _ctwWin.mouse(int(p.x), int(p.y), false)) return;
 	if (g_ctw && _ctwWin.modal()) return;
 	if (_sviewOn && modalMouse_up(p, false)) return;
@@ -5682,6 +5702,10 @@ void MapRenderer::uiMouseDown_right_modifiers_clicks(Pt p, bool right, uint32_t 
 
 void MapRenderer::uiMouseDragged_right_delta(Pt p, bool right, Pt d) {
 	_mouse = p;
+	if (_editor && !_gameMenu && _edPainting) {
+		editorMouseDragged(p);
+		return;
+	}
 	if (_gameMenu == 3) {
 		if (_opts) _opts->mouseMoved(int(p.x), int(p.y));
 		return;
@@ -5713,6 +5737,10 @@ void MapRenderer::uiMouseDragged_right_delta(Pt p, bool right, Pt d) {
 
 void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 	_mouse = p;
+	if (_editor && !_gameMenu && _edPainting) {
+		editorMouseUp(p);
+		return;
+	}
 	if (_gameMenu == 3) {
 		if (_opts) _opts->mouseUp(int(p.x), int(p.y));
 		return;

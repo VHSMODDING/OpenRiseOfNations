@@ -23,6 +23,7 @@
 #include "workshopwin.hpp"
 #include "host.hpp"
 #include "skilltestwin.hpp"
+#include "scripteditor.hpp"
 #include "logo_quad.hpp"
 #include "platform.hpp"
 #include "renderer.hpp"
@@ -46,6 +47,7 @@ struct FrontEndHost {
 	// "Load Game": resume the saved game at this path (savegame.hpp).
 	virtual void frontEndLoad(const std::string& path) { (void)path; }
 	virtual void frontEndPlayback(const std::string& path) { (void)path; }  // a recorded game
+	virtual void frontEndEditor(const std::string& path) { (void)path; }    // the scenario editor on a scenario
 	// Conquer the World: the app's campaign (null when unavailable), and its battle set up (session->battle_pending).
 	virtual CtwSession* frontEndCtwSession() { return nullptr; }
 	virtual void frontEndCtwBattle() {}
@@ -235,6 +237,8 @@ private:
 	std::string _lwRoot, _lwDir;  // LoadWin: the top folder (absolute) and the one shown
 	int _lwRecorded = 0;  // the load screen lists recorded games: 1 solo, 2 multiplayer (RecordGame::select_file)
 	void showRecorded(bool multi);
+	bool _lwEditor = false;  // the load screen picks the scenario the editor opens (TopMenu "editor")
+	void showEditorLoad();
 	std::vector<int> _entryKind;  // LoadWin entries: 0 file, 1 folder, 2 the parent folder
 	const ron::XmlElement* _loadWinXml = nullptr;  // interface.xml LOADWIN
 	std::vector<IfacePiece> _icons;              // icon_texs.xml (#ICONn = _icons[n - 1])
@@ -259,6 +263,10 @@ private:
 	std::unique_ptr<CtwWin> _ctwWin;    // Conquer the World
 	std::unique_ptr<TutorialWin> _tutWin;  // Learn to Play (kTutorials)
 	std::unique_ptr<SkillTestWin> _skillWin;  // Skill Test (kSkillScreen)
+	std::unique_ptr<ScriptEditor> _scriptEd;  // Script Editor (kScriptScreen)
+	bool _scriptClose = false;
+	bool scriptEd() const;
+	void showScriptEditor();
 	void showSkillTest();
 	bool skillWin() const;
 	void openTutorialWin();

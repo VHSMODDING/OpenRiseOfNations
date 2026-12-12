@@ -8,6 +8,7 @@
 #include "assets/chunk.hpp"
 #include "assets/files.hpp"
 #include "assets/scenario.hpp"
+#include "assets/scenario_write.hpp"
 #include "net/setup.hpp"
 #include "sim/movement.hpp"
 #include "sim/heroes.hpp"
@@ -332,6 +333,30 @@ int main(int argc, char** argv) {
     set_script_profile_dir("");
     fs::remove_all(dir);
     check(saved && back == "Tester", "script profile files are written and read back from the profile directory");
+  }
+  {  // scenario editor Save: europe.scx re-written from its decoded lists reads back the same
+    const Bytes orig = read_file(files.resolve("scenario/Custom/europe/europe.scx"));
+    const Scenario a = parse_scenario(orig);
+    ScenarioSave sv;
+    sv.players = a.players, sv.units = a.units, sv.buildings = a.buildings, sv.goods = a.goods, sv.items = a.items;
+    std::vector<float> h = a.terrain.heights;
+    h[100] += 96.0f;
+    sv.heights = &h;
+    const Scenario b = parse_scenario(write_scenario(orig, sv));
+    bool same = b.players.size() == a.players.size() && b.units.size() == a.units.size() && b.buildings.size() == a.buildings.size() &&
+                b.goods.size() == a.goods.size() && b.items.size() == a.items.size() && b.terrain.heights == h && b.name == a.name;
+    for (size_t i = 0; same && i < a.units.size(); i++)
+      same = a.units[i].type == b.units[i].type && a.units[i].cx == b.units[i].cx && a.units[i].cy == b.units[i].cy && a.units[i].angle == b.units[i].angle &&
+             a.units[i].who == b.units[i].who;
+    for (size_t i = 0; same && i < a.buildings.size(); i++) {
+      // Cities come first in both (chunk 7 before 5).
+      same = a.buildings[i].type == b.buildings[i].type && a.buildings[i].cx == b.buildings[i].cx && a.buildings[i].city == b.buildings[i].city &&
+             a.buildings[i].city_name == b.buildings[i].city_name;
+    }
+    for (size_t i = 0; same && i < a.players.size(); i++)
+      same = a.players[i].name == b.players[i].name && a.players[i].tribe == b.players[i].tribe && a.players[i].techs == b.players[i].techs &&
+             a.players[i].types == b.players[i].types && a.players[i].color == b.players[i].color;
+    check(same, "a scenario written by the editor reads back with the same players, objects and edited heights");
   }
   std::printf("%d regressions passed\n", tests);
   return 0;
