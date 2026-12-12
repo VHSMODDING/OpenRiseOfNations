@@ -41,7 +41,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Workflow GitHub Actions.
 
 ### Réseau LAN (`engine/net/`)
-- Lockstep déterministe, l'hôte relaie, checksum à chaque frame, protocole v9 (empreinte étendue, règles multijoueurs, setup joueurs + couleurs, options,
+- Lockstep déterministe, l'hôte relaie, checksum à chaque frame, protocole v10 depuis le 2026-12-12 (salon : noms des
+  pairs, messages de salon ; découverte UDP 47625), v9 avant (empreinte étendue, règles multijoueurs, setup joueurs + couleurs, options,
   empreinte des mods, reprise, Cannon Time, verbe Drop). Un client perdu en partie est abandonné (Player::drop),
   la partie continue ; la perte de l'hôte termine encore la partie.
 - `-ffp-contract=off` partout ; maths déterministes dans le générateur de cartes.
@@ -52,16 +53,19 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Pages du menu principal identiques à topmenu.xml (bloc EE) depuis le 2026-12-10 : mêmes boutons, mêmes titres, rien
   de grisé, logo du projet « Open Rise of Nations » par défaut depuis le 2026-12-12 (le logo EE du jeu avec
   `RON_EE_LOGO=1`), barre de mise à jour et ligne de crédit en bas. Les fonctions absentes (QuickMatch, classements, GameSpy) répondent par un message ; éditeur de scripts et éditeur de scénarios ouverts depuis le 2026-12-12 (voir le journal) ; « Navigateur de
-  parties » ouvre le salon LAN. « Bataille rapide » ouvre directement la configuration (carte aléatoire), comme
-  SetupWin ; les cartes Custom sont dans « Charger un scénario ». La barre « Dossier du jeu » reste.
+  parties » / « LAN » ouvrent la NetSearchWin de l'original depuis le 2026-12-12 (liste des parties du réseau local,
+  Rejoindre, Rejoindre IP, Créer, Retour ; Observer grisé), puis le salon multijoueur dans SetupWin (toutes les
+  options, chat, cases Prêt, synchronisé entre l'hôte et les clients). « Bataille rapide » ouvre directement la
+  configuration (carte aléatoire), comme SetupWin ; l'ancien écran inventé « Bataille rapide » (liste de cartes) n'est
+  plus atteint par aucun menu ; les cartes Custom sont dans « Charger un scénario ». La barre « Dossier du jeu » reste.
 - « Charger un scénario » et « Charger une partie » ouvrent la fenêtre LoadWin de l'original depuis le 2026-12-12
   (interface.xml LOADWIN : ruban titré, cadre, liste de fichiers et dossiers, champ du nom, Charger / Suppr. /
   Retour), à la place de l'ancien écran de liste inventé.
 - Écran de configuration de partie à la mise en page de setupwin.xml depuis le 2026-12-10 (SetupWin : fenêtres
   joueurs / règles / options, combos rulesN remplis par les CATEGORIES de rules.xml, préréglages de Règles du jeu,
   options grisées sous Standard, masquées sous Scénario), solo et LAN, Mac Metal et SDL (`apps/shared/setup_screen.hpp`,
-  `iface_layout_resized`). Manquent : description du scénario, chaîne de version, boutons Options / Inviter, chat MP,
-  mods, styles d'équipes autres que Diplomatie / Équipes perso, préréglages 6/7/8/10/11.
+  `iface_layout_resized`). Manquent : description du scénario, chaîne de version, boutons Options / Inviter, cases
+  à cocher des options, observateurs, mods, styles d'équipes autres que Diplomatie / Équipes perso, préréglages 6/7/8/10/11.
 - Fenêtre Steam Workshop du jeu (WorkshopWin + PaneModManager, workshopwin.xml) depuis le 2026-12-12 : liste
   des mods installés (priorité, couleurs du jeu), Activer / Désactiver, priorité, fichiers et tags Steam calculés
   comme le jeu, « Recharger les actifs » ; Désinscrire / Publier grisés (Steam). `apps/shared/workshopwin.*`.
@@ -2225,3 +2229,30 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   sur les quatre cartes : code 0, `build-mac.sh` et build Windows : code 0.
 - App reconditionnée (`SKIP_BUILD=1 package-mac.sh`) : `build/OpenRiseOfNations.app` (arm64 seulement, le binaire
   venant du build local ; `UNIVERSAL=1 bash build-mac.sh` avant une release pour Intel) et `OpenRiseOfNations-1.0.0.dmg`.
+
+### 2026-12-12 — Multijoueur : navigateur de parties et salon SetupWin
+
+- Demande : plus d'écran « Bataille rapide » inventé partout, et en multijoueur les options de partie de l'original.
+  Causes : l'hôte LAN ouvrait la liste de cartes inventée, « Retour » de la configuration y renvoyait, et le démarrage
+  rouvrait le dernier écran enregistré. Le menu s'ouvre maintenant sur le menu principal et « Retour » revient à la
+  page d'où l'on vient.
+- NetSearchWin (`apps/shared/netsearchwin.*`, interface.xml NETSEARCHWIN) : liste LISTBOX2 « nom (joueurs) » + carte,
+  barre de boutons de l'original (Rejoindre actif avec une sélection, double clic, Rejoindre IP avec saisie de
+  l'adresse retenue dans les préférences, Créer, Observer / Observer IP grisés, Retour), sons S_JOINWIN_*.
+- Découverte LAN (`engine/net/lan.*`) : l'hôte annonce sa partie en UDP 47625 (broadcast + loopback, une fois par
+  seconde), `LanBrowser` écoute et oublie une partie muette depuis 4 s. Protocole 10 : messages Name et Lobby, chaque
+  pair a un id.
+- Salon (`apps/shared/lobby.*`) : l'hôte tient les lignes de SetupWin et le propriétaire de chaque place (fermée,
+  ordinateur, hôte, client). Un client qui arrive prend la première place ordinateur (sinon fermée), un client qui
+  part la rend à l'ordinateur ; chaque client ne change que la nation, la couleur et l'équipe de sa place, l'hôte tout
+  le reste (un changement de règle remet les Prêt à zéro). L'hôte envoie l'état complet à chaque changement. Chat
+  (chat_receive / chat_send / send de PLAYERSWINMP, Entrée envoie), cases ready<i>, « Démarrer » actif pour l'hôte
+  quand tous sont prêts.
+- Règles du jeu « Scénario » en LAN : rules27 liste les scénarios Custom ; les places s'ajustent aux nations du
+  scénario (nation et couleur du fichier, places en trop fermées, humains replacés) ; au départ la place k joue la
+  k-ième nation du scénario.
+- Tests : `--menu netsearch` (`RON_NET_TEST_SESSIONS`), `--menu lobby` + `--menu join` lancés ensemble
+  (`RON_LOBBY_WAIT`, `RON_LOBBY_CHAT`, `RON_LOBBY_READY`, `RON_LOBBY_SCENARIO`) : le client prend la place 2, chat et
+  Prêt vus des deux côtés, place rendue à l'ordinateur au départ du client, Europe → 7 places. `ron-regression` 55/55,
+  europe 3000 images déterministe, ctw-check des quatre cartes OK.
+- Manque : observateurs, GameSpy / QuickMatch, bouton Options et cases à cocher de SetupWin, test sur un vrai PC.

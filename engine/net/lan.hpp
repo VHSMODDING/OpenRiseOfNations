@@ -24,7 +24,8 @@
 namespace ron::net {
 
 constexpr uint16_t kPort = 47624;
-constexpr uint32_t kProtocol = 9;  // 9: expanded state checksum and explicit multiplayer rules
+constexpr uint16_t kDiscoveryPort = 47625;  // UDP: hosts broadcast their game (NetSearchWin's session list)
+constexpr uint32_t kProtocol = 10;  // 10: the setup lobby (names, setup state, chat) and LAN discovery
 
 struct Setup {
 	std::string scenario;            // path relative to the install
@@ -97,6 +98,20 @@ public:
 	void set_seats(std::vector<int32_t> s) { setup_.seats = std::move(s); }
 	int32_t seat() const { return setup_.seats.empty() ? 0 : setup_.seats[size_t(index_)]; }
 
+	// ---- the setup lobby (SetupWin in a LAN game; the payloads are the front end's)
+	struct Peer {
+		int id = 0;         // stable for the connection (the index changes when an earlier client leaves)
+		std::string name;   // the player's profile name (empty until its NAME arrived)
+	};
+	std::vector<Peer> lobby_peers() const;  // host: the connected clients in index order (index = position + 1)
+	void send_name(const std::string& name);  // client: the profile name shown on the host's screen
+	// host: to the client `id` (0 = every client); client: to the host (id ignored).
+	void lobby_send(int id, const std::vector<uint8_t>& payload);
+	// The lobby messages received since the last call: (sender id, payload); a client's sender is 0 (the host).
+	std::vector<std::pair<int, std::vector<uint8_t>>> lobby_take();
+	// host: broadcasts `info` on the LAN (UDP kDiscoveryPort) at most once a second while the lobby is open.
+	void advertise(const std::string& info);
+
 	// ---- game
 	void begin(int32_t base_frame);
 	// The local commands issued while `frame` was current (executed at frame + delay) and the state checksum.
@@ -116,6 +131,8 @@ private:
 		int fd = -1;
 		std::vector<uint8_t> in, out;
 		int index = 0;
+		int id = 0;
+		std::string name;
 	};
 	void send_msg(Conn& c, uint8_t type, const std::vector<uint8_t>& payload);
 	void flush(Conn& c);
@@ -144,6 +161,31 @@ private:
 	};
 	std::map<int32_t, Pending> pending_;  // host: packets per frame
 	std::map<int32_t, Turn> turns_;       // ready TURNs
+	int next_id_ = 1;
+	std::vector<std::pair<int, std::vector<uint8_t>>> lobby_in_;
+	int udp_fd_ = -1;
+	double last_advert_ = -10;
+};
+
+// NetSearchWin's session list: the games hosts advertise on the LAN (Lan::advertise).
+class LanBrowser {
+public:
+	LanBrowser();
+	~LanBrowser();
+	LanBrowser(const LanBrowser&) = delete;
+	LanBrowser& operator=(const LanBrowser&) = delete;
+	struct Session {
+		std::string address;  // the host's IPv4 address
+		std::string info;     // its advertised text
+		double seen = 0;      // when it was last heard (seconds)
+	};
+	void poll();  // reads the adverts; drops sessions not heard for 4 seconds
+	const std::vector<Session>& sessions() const { return sessions_; }
+	bool listening() const { return fd_ >= 0; }
+
+private:
+	int fd_ = -1;
+	std::vector<Session> sessions_;
 };
 
 }  // namespace ron::net
