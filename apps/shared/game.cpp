@@ -4,6 +4,7 @@
 
 #include <ctime>
 #include "assets/strings.hpp"
+#include "sim/taunts.hpp"
 #include "sim/capture.hpp"
 #include "sim/ai.hpp"
 #include "sim/economy.hpp"
@@ -26,6 +27,7 @@
 #include "tutorialwin.hpp"
 
 #include <cstdarg>
+#include <cstring>
 
 // Game camera (docs/terrain-spec.md B7): orthographic, yaw 45 degrees, 30 degrees above the horizon.
 // Basis from the disassembly; viewed from above, world +x runs right-down and +y left-down on screen.
@@ -2791,9 +2793,56 @@ bool MapRenderer::chatFloodedMessage() {
 
 // LeaderOut::issue_chat: 1 all, 2 allies, 3 enemies; 0 "Chat" = the leaders whose chat state is 1 (custom), allies
 // when none is (audience 4 + mask in the port's command).
+const MapRenderer::TauntEntry* MapRenderer::taunt(int index) {
+	if (!_tauntsLoaded && _files) {
+		_tauntsLoaded = true;
+		try {
+			// ron::XmlElement keeps no text content: the TAUNT blocks are scanned directly (attributes + STRING).
+			const std::string x = ron::read_localised(*_files, "sound.xml", ron::current_language());
+			auto attr = [](const std::string& tag, const char* key) {
+				const std::string k = std::string(key) + "=\"";
+				const size_t i = tag.find(k);
+				if (i == std::string::npos) return std::string();
+				const size_t j = tag.find('"', i + k.size());
+				return tag.substr(i + k.size(), j == std::string::npos ? std::string::npos : j - i - k.size());
+			};
+			for (size_t at = x.find("<TAUNT "); at != std::string::npos; at = x.find("<TAUNT ", at + 1)) {
+				const size_t te = x.find('>', at), end = x.find("</TAUNT>", at);
+				if (te == std::string::npos) break;
+				const std::string tag = x.substr(at, te - at);
+				TauntEntry e;
+				e.index = std::atoi(attr(tag, "index").c_str());
+				e.id = attr(tag, "id");
+				e.file = attr(tag, "file");
+				const size_t s0 = x.find("<STRING>", te);
+				if (s0 != std::string::npos && (end == std::string::npos || s0 < end)) {
+					const size_t s1 = x.find("</STRING>", s0);
+					if (s1 != std::string::npos) e.text = x.substr(s0 + 8, s1 - s0 - 8);
+					for (const auto& [ent, ch] : {std::pair<const char*, const char*>{"&apos;", "'"}, {"&quot;", "\""},
+					                              {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}})
+						for (size_t i = e.text.find(ent); i != std::string::npos; i = e.text.find(ent, i + 1))
+							e.text.replace(i, std::strlen(ent), ch);
+				}
+				_taunts.push_back(std::move(e));
+			}
+		} catch (const std::exception&) {
+		}
+	}
+	for (const TauntEntry& e : _taunts)  // Taunts::id_to_index: the first entry with that number
+		if (e.index == index) return &e;
+	return nullptr;
+}
+
+void MapRenderer::playTaunt(int index) {
+	const TauntEntry* e = taunt(index);
+	if (!e || !_audio || !opt::on("allow_taunts")) return;
+	const std::string f = _files->resolve(ron::normalize_game_path(e->file));
+	if (!f.empty()) _audio->play_effect(f, float(opt::get("taunt_volume")) / 255.f);
+}
+
 void MapRenderer::sendChat(int audience) {
 	if (!_game) return;
-	const std::string t = _chatText;
+	std::string t = _chatText;
 	_chatText.clear();
 	if (chatFloodedMessage()) return;  // before the empty-text test, as the original
 	int32_t mask = 0;
@@ -2805,8 +2854,31 @@ void MapRenderer::sendChat(int audience) {
 	} else if (audience == 4 && _diploWhom >= 0) {
 		mask = 1 << _diploWhom;  // the negotiation window's "Chat": to that leader
 	}
+	// LeaderOut::issue_chat: Taunts::check_for_order (the leading number's TAUNT id -> the AI request), then a text of
+	// at most 3 characters that is a taunt number becomes loc 0xb2ac "(Taunt $NUMBER0) $STRING0" and is heard.
+	int request = -1, number = 0;
+	{
+		const size_t a = t.find_first_not_of(' ');
+		const std::string body = a == std::string::npos ? std::string() : t.substr(a, t.find_last_not_of(' ') - a + 1);
+		const TauntEntry* e = taunt(std::atoi(body.c_str()));
+		if (e && !e->id.empty()) request = ron::sim::taunt_request_of(e->id);
+		const bool digits = !body.empty() && body.size() < 4 && body.find_first_not_of("0123456789") == std::string::npos;
+		number = digits ? std::atoi(body.c_str()) : 0;
+		if (number != 0) {
+			if (const TauntEntry* n = taunt(number)) {
+				std::string line = locStrings().translated_at_offset(0xb2ac);
+				auto put = [&](const std::string& k, const std::string& v) {
+					const size_t i = line.find(k);
+					if (i != std::string::npos) line.replace(i, k.size(), v);
+				};
+				put("$NUMBER0", std::to_string(number));
+				put("$STRING0", n->text);
+				t = line;
+			}
+		}
+	}
 	issueAs_block(localPlayer(), [&]() -> bool {
-		if (!_cm.issue_chat(t, audience)) return false;
+		if (!_cm.issue_chat(t, audience, request, number)) return false;
 		_cm.set_last_chat_mask(mask);
 		return true;
 	});
@@ -7300,6 +7372,46 @@ void MapRenderer::consumeScript() {
 			const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
 			const std::string line = who + ": " + ev.text;
 			if (_sviewOn) _sview.game_message(line, color, env), _sview.play_global(mine ? "MY_OWN_CHAT" : "INCOMING_CHAT", cb);
+			if (ev.x != 0) playTaunt(ev.x);  // process_chat: Taunts::play(taunt_num) for the console recipient
+			_chatLog.push_back({line, color});
+			if (_chatLog.size() > 64) _chatLog.erase(_chatLog.begin());
+			if (_headless) std::printf("frame %d: chat: %s\n", _game->frame, line.c_str());
+			continue;
+		}
+		if (ev.kind == 48) {  // Leader::process_taunt -> chat_to_local: a computer ally answers the console's taunt
+			if (ev.other != me) continue;
+			const ron::StringTables& loc = locStrings();
+			std::string text;
+			int sound = 0;
+			auto put = [&](const std::string& k, const std::string& v) {
+				const size_t i = text.find(k);
+				if (i != std::string::npos) text.replace(i, k.size(), v);
+			};
+			const std::string who = ev.who >= 0 && size_t(ev.who) < _game->leaders.size() ? _game->leaders[size_t(ev.who)].name : std::string();
+			if (ev.style == 0) {
+				text = loc.translated_at_offset(uint32_t(ev.value));
+				if (ev.o >= 0) put("$RESOURCE0", ron::sim::to_utf8(_game->type(ev.o).display_name));
+			} else if (ev.style == 1) {
+				const TauntEntry* e = taunt(ev.x);
+				text = loc.translated_at_offset(0xb284) + (e ? e->text : std::string());
+				sound = ev.x;
+			} else {
+				// internal_random 0..11: ": Gotcha covered." .. ": Groovy." (taunts 0x50..0x59), 8 names the leader,
+				// 11 says nothing.
+				static const uint32_t kAck[11] = {0xc79c, 0xc7b0, 0xc7c4, 0xc7d8, 0xc7ec, 0xc800,
+				                                  0xc814, 0xc828, 0xc83c, 0xc850, 0xc864};
+				static const int kAckSound[11] = {0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0, 0x58, 0x59};
+				const int k = std::rand() % 12;
+				if (k == 11) continue;
+				text = loc.translated_at_offset(kAck[k]);
+				put("$LEADERNAME0", who);
+				sound = kAckSound[k];
+			}
+			if (text.empty()) continue;
+			const std::string line = who + (text[0] == ':' ? "" : ": ") + text;
+			const uint32_t color = _sviewOn ? _sview.leader_neon(env, ev.who) : 0xFFFFFFFF;
+			if (_sviewOn) _sview.game_message(line, color, env), _sview.play_global("INCOMING_CHAT", cb);
+			if (sound != 0) playTaunt(sound);
 			_chatLog.push_back({line, color});
 			if (_chatLog.size() > 64) _chatLog.erase(_chatLog.begin());
 			if (_headless) std::printf("frame %d: chat: %s\n", _game->frame, line.c_str());

@@ -478,12 +478,16 @@ void unit_init(Game& g, Unit& u, int32_t who, int32_t type, int32_t o, int32_t x
 	// Supplies::init_supply for supply wagons (UnitData::is_supply, unit_flags2 0x40).
 	if (who < 8 && (u.ptype->unit_flags2 & 0x40)) u.supply = int16_t(supplies_init(g, who, o));
 	// Heroes::init_hero for heroes (unit_flags2 0x20; a government hero stamps gov_hero_frame), else
-	// Caravans::init_caravan for land caravans (economy-spec 6.1). TODO(supplies / specials).
+	// Caravans::init_caravan for land caravans (economy-spec 6.1), else Specials::init_special for special units
+	// (unit_flags2 0x10) other than citizens and scholars (50..53).
 	if (who < 8 && (u.ptype->unit_flags2 & 0x20)) {
 		u.hero = int16_t(heroes_init(g, who, o));
 		if (u.ptype->unit_flags & 0x4000000) g.leaders[size_t(who)].gov_hero_frame = g.frame;
-	} else if (who < 8 && (u.ptype->unit_flags2 & 8) && u.ptype->domain == 0)
+	} else if (who < 8 && (u.ptype->unit_flags2 & 8) && u.ptype->domain == 0) {
 		u.cara = int16_t(caravans_init(g, who, o));
+	} else if (who < 8 && (type < 50 || type > 53) && (u.ptype->unit_flags2 & 0x10)) {
+		u.special = int16_t(specials_init(g, who, o));
+	}
 	unit_update_hits(g, u);  // Unit::init: update_hits(0), update_los, update_speed, update_armor
 	u.damage_frac = 0;
 	unit_update_los(g, u);

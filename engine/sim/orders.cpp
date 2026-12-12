@@ -396,8 +396,9 @@ void work(Game& g, Unit& u) {
 			u.unit_masks |= umask::kBlowCover;
 	}
 	if (g.frame - 4 < u.collide_frame) {
-		const bool pusher = u.ptype->domain == 1 || (u.ptype->unit_flags2 & 0x40) || (u.ptype->unit_flags2 & 0x20);
-		// TODO: the siege-type (vfunc +0x10c) pusher test.
+		// Pushers: ships, siege (vslot +0x10c is_siege, unit_flags 0x20000), supply wagons and heroes.
+		const bool pusher = u.ptype->domain == 1 || (u.ptype->unit_flags & 0x20000) || (u.ptype->unit_flags2 & 0x40) ||
+		                    (u.ptype->unit_flags2 & 0x20);
 		if (pusher && !order_is_move(type)) detect_boat_collision(g, u, u.x, u.y, false);
 	}
 	do_job(g, u, type, cur);

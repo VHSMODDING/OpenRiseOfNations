@@ -2,6 +2,7 @@
 // recalculation of Leaders::process_all (docs/production-spec.md section 7, 6.10, economy-spec 7.1).
 #include <algorithm>
 
+#include "sim/ai.hpp"
 #include "sim/capture.hpp"
 #include "sim/combat.hpp"
 #include "sim/ctw_tactical.hpp"
@@ -814,16 +815,6 @@ void leader_init_techs(Game& g, int32_t who) {
 // ---------------------------------------------------------------- gain_tech
 
 namespace {
-
-// Game::war_allowed @594670 (rush rules). TODO(frame-spec): the decompile's DL operand of the frame branch.
-bool war_allowed(const Game& g) {
-	if (g.info.rush_rules == 0) return true;
-	int32_t cur = 0;
-	for (int32_t i = 0; i < 8; i++) {
-		if (L(g, i).flags & leaderflag::kValid) cur = std::max(cur, L(g, i).age);
-	}
-	return cur >= g.info.rush_rules;
-}
 
 // The unit-line match of 7.2.1: old == graft(T.from), or old's (grafted) jump chain reaches t.
 bool line_match(const Game& g, int32_t who, int32_t old, int32_t t) {

@@ -202,11 +202,16 @@ struct Leader {
 	std::array<Deal, 8> dip{};
 	int32_t tribute_sent = 0, tribute_received = 0;
 	std::array<int32_t, 8> tribute_stamp{}, gift_stamp{};
+	// Taunts (sim/taunts.hpp): the last request per asker and its frame (+0x354 / +0x374), the queue of 8 (request
+	// +0x394, asker +0x3b4, due frame +0x3d4) and its next slot (+0x3f4).
+	std::array<int32_t, 8> taunt_last{}, taunt_last_frame{}, taunt_req{}, taunt_from{}, taunt_at{};
+	int32_t taunt_mark = 0;
 	// Records of this leader (OilWells / Caravans lists, economy-spec 6.1, 7.4): slot -> object o (-1 free).
 	std::vector<int16_t> oil_wells;  // OilWell.o per slot; the mark is the vector size
 	int32_t caravan_mark = 0;
 	int32_t hero_mark = 0;  // +0x420: Heroes list high-water mark (sim/heroes.hpp)
 	int32_t supply_mark = 0;  // +0x434: Supplies list high-water mark (sim/heroes.hpp)
+	int32_t special_mark = 0;  // +0x43c: Specials list high-water mark (sim/heroes.hpp)
 
 	// ---- the computer opponent (docs/ai-spec.md; sim/ai.hpp). Census fields shared with production / economy
 	// (active, control, pop, peasants, scholars, scouts, caras, defense, reg_cities, gather_slots ...) are above.
@@ -590,6 +595,8 @@ public:
 	std::array<std::vector<CaravanRec>, 8> caravans{};  // caravans.lists[who]
 	std::array<std::vector<HeroRec>, 8> heroes{};       // heroes.lists[who] (sim/heroes.hpp)
 	std::array<std::vector<SupplyRec>, 8> supplies{};   // supplies.lists[who] (sim/heroes.hpp)
+	// specials.lists[who] (Special = Caster + SpecialData, the HeroRec layout; Specials::init gives 40 slots).
+	std::array<std::vector<HeroRec>, 8> specials{};
 	int32_t queue_fail = 0;             // BuildData::queue_fail (static, walked)
 	int32_t check_borders_budget = 0;   // GameDaemon.borders (per-frame territory budget counter)
 	int32_t world_seed = 0;             // WorldData.seed (scenario header h[0x38]; City::generate_name)

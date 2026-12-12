@@ -1,0 +1,2 @@
+re/decomp/leaderout_chat
+LeaderOut::issue_chat

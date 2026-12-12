@@ -7,6 +7,10 @@
 #include <algorithm>
 
 #include "sim/combat.hpp"
+#include "sim/production.hpp"
+#include "sim/spells.hpp"
+#include "sim/search.hpp"
+#include "sim/compass.hpp"
 #include "sim/game.hpp"
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
@@ -602,26 +606,170 @@ int32_t resolve_block(Game& g, Unit& u) {
 	const int32_t tx = tcoord_of(top.x), ty = tcoord_of(top.y);
 	if (unit_invalid_loc(g, u, tx, ty, false, false, false, false, false) == 0) return 0;
 	if (unit_invalid_loc(g, u, tx, ty, false, false, true, false, false) != 0) return 0;
-	// TODO(buildings): b = ObjectsData::find_any_building_at(tx, ty, who, FILTER_ALL) (owner in objects+0x200).
-	//   own building: unless its type's vtable +0x90 (wall-like) is set, Build +0x60 |= 1; return 0.
-	//   not an enemy: leader diplomacy entry [owner] |= 2; return 0.
-	//   enemy: add_attack_order(b, owner, QUEUE_FIRST); return 1.
-	// No building lookup exists yet, which is the original's "nothing found" (return 0).
-	return 0;
+	// The building in the way (ObjectsData::find_any_building_at, owner in objects+0x200): my own is marked (build_masks
+	// |= 1) unless a gather building (BuildType vslot 0x90); a friendly one sets agendas[owner] |= 2; an enemy one is
+	// attacked first.
+	int32_t ow = -1;
+	const int32_t bo = find_any_building_at(g, tx, ty, u.who, &ow);
+	if (bo < 0) return 0;
+	if (ow == u.who) {
+		Build* b = g.build(ow, bo);
+		if (b && !(b->ptype->build_flags & kBuildFlagG)) b->build_masks |= 1;
+		return 0;
+	}
+	if (!is_enemy(g, u.who, ow)) {
+		g.leaders[size_t(u.who)].agendas[size_t(ow)] |= 2;
+		return 0;
+	}
+	add_attack_order(g, u, bo, ow, kQueueFirst, 0, false);
+	return 1;
 }
 
 // ---------------------------------------------------------------- Unit::detect_boat_collision @5fa8b0
 
+namespace {
+
+// Objects::find_units(x, y, SEARCH_ALL, -1, radius, 0x200, FILTER_NOT_ME, o, who, _, sea) @65a620: live on-map units
+// in the same tregion as (x, y), except (who, o). Cell mode (the W cells of circle radius (radius + 0x2ff) / 0x300 in
+// circle order, each cell's object list) when that many cells do not exceed the unit count, else every leader's units
+// in slot order within `radius` of (x, y) (minus their push_size at sea, big_radius on land). `sea` keeps leaders
+// 0..7 only (cell mode: who < 8; land: who < 9).
+std::vector<Unit*> find_units_push(Game& g, int32_t x, int32_t y, int32_t radius, int32_t self_o, int32_t self_who,
+                                   bool sea) {
+	std::vector<Unit*> out;
+	const World& w = g.world;
+	const int32_t tx = tcoord_of(x), ty = tcoord_of(y);
+	const int32_t reg = w.in_t(tx, ty) ? w.get_tregion(tx, ty) : -1;
+	auto keep = [&](Object* ob) {
+		if (!ob || !ob->is_unit || !ob->alive()) return false;
+		Unit& v = static_cast<Unit&>(*ob);
+		if (!v.on_map()) return false;
+		const int32_t ux = tcoord_of(v.x), uy = tcoord_of(v.y);
+		if (!w.in_t(ux, uy) || w.get_tregion(ux, uy) != reg) return false;
+		return !(v.o == self_o && v.who == self_who);
+	};
+	const Circles& C = circles();
+	const int32_t n = (radius + 0x2ff) / 0x300;
+	if (radius >= 0 && n <= 64 && C.radius[size_t(n)] <= g.total_units) {
+		const int32_t cx = x / 768, cy = y / 768;
+		for (int32_t i = 0; i < C.radius[size_t(n)]; i++) {
+			const int32_t wx = cx + C.x[size_t(i)], wy = cy + C.y[size_t(i)];
+			if (!w.in_w(wx, wy)) continue;
+			int32_t o = w.w(wx, wy).down, ow = w.w(wx, wy).down_who;
+			while (o >= 0) {
+				Object* ob = g.object(ow, o);
+				if (!ob) break;
+				const int32_t no = ob->down, nw = ob->down_who;
+				if (ow < (sea ? 8 : 9) && keep(ob)) out.push_back(static_cast<Unit*>(ob));
+				o = no;
+				ow = nw;
+			}
+		}
+		return out;
+	}
+	for (int32_t who = 0; who < kNumLeaders && who < 9; who++) {
+		if (!(g.leaders[size_t(who)].flags & leaderflag::kValid) || (sea && who >= 8)) continue;
+		for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
+			Unit* v = g.unit(who, o);
+			if (!v || !keep(v)) continue;
+			const int32_t d = vector_dist(v->x - x, v->y - y) -
+			                  (v->ptype->domain == 1 ? v->ptype->push_size : v->ptype->big_radius);
+			if (radius < 0 || d <= radius) out.push_back(v);
+		}
+	}
+	return out;
+}
+
+}  // namespace
+
+// Each side is a row of push_circles circles of radius q = push_size / push_circles along guy 0's heading, centred on
+// the unit; `d` the least octagonal distance between centres, overlap (q_other - d + q) / 2. An overlap blocks (0)
+// against armed units for 'flag 0x10' pushers, non-allies, packable units not packed (or unpacking), entrenched units
+// and tanks (the last three on land); otherwise the other unit is pushed min(overlap, 48) away along the line from
+// (x, y) (an idle unit at least 45 degrees off my heading; a moving one within 45 degrees blocks). Returns 1 when
+// nothing blocked.
 int32_t detect_boat_collision(Game& g, Unit& u, int32_t x, int32_t y, bool mutual) {
-	(void)g;
-	(void)x;
-	(void)y;
-	(void)mutual;
-	if (u.who >= 8 || u.ptype->push_size == 0) return 1;
-	// TODO(pushers): Objects::find_units candidates, push_circles overlap, push or block (docs/movement-spec.md
-	// section 10.5). Until then a pusher with a push_size is never blocked by the push test and falls through to
-	// the ordinary footprint check.
-	return 0;
+	if (u.who >= 8) return 1;
+	const Type& t = *u.ptype;
+	const int32_t domain = t.domain;
+	const Order* act = u.orders.empty() ? nullptr : &u.orders.front();
+	const int32_t action = act ? act->type : 0;
+	const int32_t size = t.push_size, nc = t.push_circles;
+	if (size == 0) return 1;
+	const bool armed_block = (t.unit_flags & 0x10) != 0;
+	const std::vector<Unit*> cand = find_units_push(g, x, y, size, u.o, u.who, domain == 1);
+	const int32_t q = nc ? size / nc : size;
+	uint32_t head = 0;
+	int32_t sx = x, sy = y, stx = 0, sty = 0;
+	if (!cand.empty()) {
+		head = u.guys.empty() ? 0 : u.guys[0].angle;
+		if (nc >= 2) {
+			int32_t dx = 0, dy = 0;
+			project(0, 0, head, q, &dx, &dy);
+			stx = dx * 2, sty = dy * 2;
+			sx = x - (nc - 1) * dx, sy = y - (nc - 1) * dy;
+		}
+	}
+	for (Unit* vp : cand) {
+		Unit& v = *vp;
+		if (domain != 0 && v.who >= 8) continue;
+		const Type& vt = *v.ptype;
+		if (vt.domain != domain) continue;
+		if (u.who == v.who && u.group == v.group && u.group != -1 && mutual && action != 10) continue;
+		if (u.collide_o == v.o && u.collide_who == v.who && u.collide_frame == g.frame) continue;
+		if (vt.push_size == 0) continue;
+		const int32_t vc = vt.push_circles, q2 = vc ? vt.push_size / vc : vt.push_size;
+		int32_t ox = v.x, oy = v.y, otx = 0, oty = 0;
+		if (vc >= 2) {
+			int32_t dx = 0, dy = 0;
+			project(0, 0, v.guys.empty() ? 0 : v.guys[0].angle, q2, &dx, &dy);
+			otx = dx * 2, oty = dy * 2;
+			ox = v.x - (vc - 1) * dx, oy = v.y - (vc - 1) * dy;
+		}
+		int32_t best = 0xfffffff;
+		for (int32_t i = 0; i < nc; i++) {
+			const int32_t mx = sx + i * stx, my = sy + i * sty;
+			for (int32_t k = 0; k < vc; k++) {
+				const int32_t d = vector_dist(mx - (ox + k * otx), my - (oy + k * oty));
+				if ((i == 0 && k == 0) || d < best) best = d;
+			}
+		}
+		const int32_t ov = (q2 - best + q) / 2;
+		if (ov <= 0) continue;
+		if (armed_block && vt.attack != 0) return 0;
+		if (v.who != u.who && !is_ally(g, u.who, v.who) && v.who < 8) return 0;
+		if (domain == 0) {
+			if (vt.unit_flags2 & 4) {
+				if (!(v.unit_masks & umask::kPacked) || unit_is_unpacking(v)) return 0;
+			}
+			if (v.unit_masks & 0x2000000u) return 0;  // entrenched
+			if (type_is_tank(vt)) return 0;
+		}
+		const int32_t push = std::min(ov, 0x30);
+		uint32_t a = find_angle(v.x - x, v.y - y);
+		if (!unit_is_moving(v)) {
+			if (a - head < 0x20000000u) a = head + 0x20000000u;
+			else if (a - head > 0xe0000000u) a = head + 0xe0000000u;
+		} else if ((a - head) + 0xe0000000u > 0xc0000000u) {
+			return 0;
+		}
+		int32_t nx = 0, ny = 0;
+		project(v.x, v.y, a, push, &nx, &ny);
+		if (unit_invalid_loc(g, v, tcoord_of(nx), tcoord_of(ny), false, false, false, false, false) != 0) continue;
+		unit_set_new_location(g, v, nx, ny, false, false);
+		if (mutual && (vc == 1 || domain == 0)) {
+			v.collide_o = int16_t(u.o);
+			v.collide_who = int8_t(u.who);
+			if (v.orders.empty() && !v.guys.empty()) {
+				unit_set_angle(g, v, a, false);
+				uint32_t out = 0;
+				guy_turn_angles(g, v, v.guys[0], a, &out, true, true);
+				guy_do_turn(g, v, v.guys[0], a, out, 1, true);
+			}
+		}
+		v.collide_frame = g.frame;
+	}
+	return 1;
 }
 
 }  // namespace ron::sim

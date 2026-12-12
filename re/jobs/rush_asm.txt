@@ -1,0 +1,3 @@
+re/decomp/rush_asm
+Game::war_allowed
+Game::current_age

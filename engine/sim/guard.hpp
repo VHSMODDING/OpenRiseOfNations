@@ -14,7 +14,7 @@ namespace ron::sim {
 class Game;
 struct Group;
 
-// UnitTypeData::can_attack_ground @61db20 (rush-rules restriction: TODO with rush rules).
+// UnitTypeData::can_attack_ground @61db20 (no ground attacks before the rush-rules age).
 bool type_can_attack_ground(const Game& g, const Type& t);
 
 // Unit::add_guard_order: guard objects[whom][ox] at the formation offset (dx, dy) (-1, -1: none).

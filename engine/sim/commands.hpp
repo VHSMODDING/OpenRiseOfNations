@@ -197,7 +197,8 @@ public:
 	// LEADER_OPTIONS: the auto-gather delay (peasants 0..5), the caravan delay and the building option.
 	bool issue_leader_options(int32_t peasants, int32_t peasants_wait, int32_t buildings, uint32_t flags);
 	bool issue_ping(int32_t x, int32_t y);
-	bool issue_chat(const std::string& text, int32_t audience);
+	// taunt: the TauntRequest (Taunts::check_for_order, -1 none); taunt_num: the taunt the recipients hear (0 none).
+	bool issue_chat(const std::string& text, int32_t audience, int32_t taunt = -1, int32_t taunt_num = 0);
 	bool issue_spline(const std::vector<std::array<int32_t, 2>>& points);
 	bool issue_cannon_time();
 	bool issue_player_speed(const std::array<uint8_t, 8>& accum);

@@ -711,6 +711,15 @@ private:
 		uint32_t color;
 	};
 	std::vector<ChatLine> _chatLog;
+	// Data/sound.xml TAUNTS (Taunts::init): index (the number typed in chat), id (the AI request), STRING, file.
+	struct TauntEntry {
+		int index = -1;
+		std::string id, text, file;
+	};
+	std::vector<TauntEntry> _taunts;
+	bool _tauntsLoaded = false;
+	const TauntEntry* taunt(int index);
+	void playTaunt(int index);  // Taunts::play (OPTION allow_taunts, taunt_volume)
 	void sendChat(int audience);
 	// Console::chat_flood_protection @7cb920 (multiplayer only): chats, pings and ping paths share one budget.
 	bool chatFlooded();
