@@ -1,0 +1,4 @@
+re/decomp/loadwin
+ScenarioRead::load_scenario_screen
+LoadGame::load_game_screen
+TopMenu::check_result

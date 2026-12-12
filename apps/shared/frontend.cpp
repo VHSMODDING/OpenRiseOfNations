@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 
 #include "assets/cursors.hpp"
@@ -65,6 +66,7 @@ enum : int {
 	kPlay = 12,
 	kDrop = 13,
 	kUpdate = 14,  // the main menu's update bar
+	kDelete = 15,  // LoadWin's Delete
 	kDropItem = 20,  // + difficulty
 	kScrollUp = 30,
 	kScrollDown = 31,
@@ -191,6 +193,12 @@ bool FrontEnd::init(const std::string& dir, std::string* error) {
 		_scrollDown = ron::iface_find_piece(*sc, "button_down");
 		for (int k = 0; k < 3; k++) _scrollBack[k] = ron::iface_find_piece(*sc, "back_vert", k);
 		for (int k = 0; k < 3; k++) _scrollSlider[k] = ron::iface_find_piece(*sc, "slider_vert", k);
+	}
+	_loadWinXml = _iface->find("LOADWIN");
+	try {
+		const ron::XmlElement icons = ron::parse_xml(_files->read_text("Data/icon_texs.xml"));
+		ron::for_each_element(icons, "IFACETEX", [&](const ron::XmlElement& e) { _icons.push_back(ron::iface_piece(e)); });
+	} catch (const std::exception&) {
 	}
 	loadLogo(_top->find("LOGO"));
 	loadMenuLogo();
@@ -327,18 +335,19 @@ void FrontEnd::showScreen(const std::string& name) {
 	_screen = s;
 	_sel = 0, _top0 = 0, _focus = 0;
 	_entries.clear();
-	if (s != kMain) {
-		if (s == fe::kLoad) {
-			for (const savegame::Entry& e : savegame::list()) _entries.push_back({e.title, e.detail, e.path});
-		} else {
-			_entries = launcher::entries_for(s == kTutorials ? launcher::Mode::Tutorials : s == kSkirmish ? launcher::Mode::Skirmish
-			                                                                                              : launcher::Mode::Scenarios,
-			                                 _dir);
-		}
+	_entryKind.clear();
+	if (loadWin()) {
+		// LoadWin::exec: LoadGame::load_game_screen opens the saves folder, ScenarioRead::load_scenario_screen the
+		// install's .\scenario\Custom\ (pref), nothing selected.
+		_lwRoot = s == fe::kLoad ? savegame::folder() : _dir;
+		_lwDir = s == fe::kLoad ? _lwRoot : (std::filesystem::path(_dir) / "scenario" / "Custom").string();
+		fillLoadWin();
+	} else if (s != kMain) {
+		_entries = launcher::entries_for(s == kTutorials ? launcher::Mode::Tutorials : launcher::Mode::Skirmish, _dir);
 		const long saved = prefs::get_int(std::string("MenuSelection.") + kScreenNames[s]);
 		if (saved > 0 && size_t(saved) < _entries.size()) _sel = int(saved);
 		scrollToSelection();
-		_dropOpen = getenv("RON_MENU_DROP") && s != kTutorials && s != fe::kLoad;  // snapshot check of the open drop-down
+		_dropOpen = getenv("RON_MENU_DROP") && s != kTutorials;  // snapshot check of the open drop-down
 	}
 	if (_interactive) prefs::set(launcher::kDefScreen, kScreenNames[s]);
 }
@@ -557,7 +566,7 @@ void FrontEnd::stopAudio() {
 }
 
 int FrontEnd::visibleRows() {
-	return std::max(1, layout().list.h() / kRowH);
+	return std::max(1, layout().list.h() / rowH());
 }
 
 void FrontEnd::scrollToSelection() {
@@ -590,6 +599,39 @@ Layout FrontEnd::layout() {
 		L.change = {980 - 110, 980, 638, 666};
 		L.update = {44, 980, 598, 626};
 		L.edit = {0, L.change.l - 14, 640, 664};  // left edge set once the label is measured
+	} else if (loadWin()) {
+		// interface.xml LOADWIN (533 x 608), centred: Window::center_window.
+		const int ww = 533, wh = 608, wx = (kW - ww) / 2, wy = (kH - wh) / 2;
+		L.frame = {wx, wx + ww, wy, wy + wh};
+		std::vector<ron::IfaceLaidOut> k;
+		if (_loadWinXml) k = ron::iface_layout_resized(*_loadWinXml, ww, wh);
+		auto R = [&](const char* tag, const char* name, IfaceRect def) {
+			for (const ron::IfaceLaidOut& l : k)
+				if (ron::iface_tag_is(*l.el, tag) && ron::iface_attr(*l.el, "name") == name) return l.rect.offset(wx, wy);
+			return def.offset(wx, wy);
+		};
+		L.ribbon = R("IFACERECT", "ribbon_draw_rect", {10, 523, 20, 94});
+		L.ribbon_text = R("IFACERECT", "ribbon_text_rect", {40, 493, 25, 79});
+		L.lw_border = R("IFACERECT", "border", {47, 487, 74, 560});
+		L.lw_main = R("IFACERECT", "main", {87, 449, 115, 519});
+		L.button_border = R("IFACERECT", "button_border", {0, 533, 550, 625});
+		L.play = R("BUTTON", "load", {16, 171, 566, 596});
+		L.del = R("BUTTON", "delete", {185, 340, 566, 596});
+		L.back = R("BUTTON", "quit", {354, 509, 566, 596});
+		L.list = R("LISTBOX2", "files", {97, 437, 124, 464});
+		L.edit = R("EDITBOX", "edit", {103, 432, 482, 503});
+		const int n = int(_entries.size()), rows = std::max(1, L.list.h() / rowH());
+		L.rows = rows;
+		const int sw = _scrollUp.valid() ? _scrollUp.width + 4 : 20;
+		L.scroll = {L.list.r - sw, L.list.r, L.list.t, L.list.b};
+		L.up = {L.scroll.l + 2, L.scroll.r - 2, L.scroll.t + 2, L.scroll.t + 2 + (_scrollUp.valid() ? _scrollUp.height : 16)};
+		L.down = {L.up.l, L.up.r, L.scroll.b - 2 - (_scrollDown.valid() ? _scrollDown.height : 16), L.scroll.b - 2};
+		L.track = {L.up.l, L.up.r, L.up.b + 2, L.down.t - 2};
+		if (n > rows) {
+			const int th2 = std::max(24, L.track.h() * rows / n);
+			const int y = L.track.t + (L.track.h() - th2) * _top0 / std::max(1, n - rows);
+			L.thumb = {L.track.l, L.track.r, y, y + th2};
+		}
 	} else {
 		const int tw = _titleRect.w(), th = _titleRect.h();
 		L.title = {(kW - tw) / 2, (kW - tw) / 2 + tw, 22, 22 + th};
@@ -1026,7 +1068,8 @@ void FrontEnd::renderInto(int dw, int dh, const rg::Output& out, Sz points) {
 	else if (int(_screen) == kCreditsScreen) drawCredits();
 	else if (int(_screen) == kCtwScreen) {
 		if (_ctwWin) _ctwWin->draw(_uiW, _uiH);
-	} else drawList(L);
+	} else if (loadWin()) drawLoadWin(L);
+	else drawList(L);
 	drawPopup();
 	_ui.encode(dw, dh);
 }
@@ -1361,6 +1404,185 @@ const IfaceRect* laidRect(const std::vector<ron::IfaceLaidOut>& v, const char* t
 int stackKey(int n) { return n == 6 ? 15 : n == 15 ? 6 : n; }
 }  // namespace
 
+// ---------------------------------------------------------------- LoadWin (Load Scenario / Load Saved Game)
+
+namespace {
+std::filesystem::path lwPath(const std::string& s) {
+#if defined(_WIN32)
+	return std::filesystem::u8path(s);
+#else
+	return std::filesystem::path(s);
+#endif
+}
+std::string lwUtf8(const std::filesystem::path& p) {
+#if defined(_WIN32)
+	const auto s = p.u8string();
+	return std::string(s.begin(), s.end());
+#else
+	return p.string();
+#endif
+}
+std::string lwLower(std::string s) {
+	for (char& c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+	return s;
+}
+const uint32_t kWashGreen = 0xFF93CF84;  // basecolors WASH_GREEN
+}  // namespace
+
+int FrontEnd::rowH() const { return loadWin() ? 20 : kRowH; }
+
+// LoadWin::fill_listbox: the folder's sub-folders (id 0, found order) and its files of the window's extension (name
+// without the extension), the folders first (sort_by_id), the files by name (sort_by_left); saves newest first. ".."
+// shows as the parent folder entry; it stops at the top folder here (the install, or the saves folder).
+void FrontEnd::fillLoadWin() {
+	namespace fs = std::filesystem;
+	_entries.clear();
+	_entryKind.clear();
+	_sel = -1, _top0 = 0;
+	const std::string ext = _screen == fe::kLoad ? ".ronsave" : ".scx";
+	const fs::path dir = lwPath(_lwDir);
+	std::error_code ec;
+	if (fs::equivalent(dir, lwPath(_lwRoot), ec) == false) {
+		_entries.push_back({"..", "", lwUtf8(dir.parent_path())});
+		_entryKind.push_back(2);
+	}
+	struct F {
+		std::string name, path;
+		fs::file_time_type t;
+	};
+	std::vector<F> dirs, files;
+	for (const fs::directory_entry& d : fs::directory_iterator(dir, ec)) {
+		const std::string name = lwUtf8(d.path().filename());
+		if (name.empty() || name[0] == '.') continue;
+		std::error_code e2;
+		if (d.is_directory(e2)) dirs.push_back({name, lwUtf8(d.path()), {}});
+		else if (lwLower(lwUtf8(d.path().extension())) == ext) files.push_back({lwUtf8(d.path().stem()), lwUtf8(d.path()), d.last_write_time(e2)});
+	}
+	auto byName = [](const F& a, const F& b) { return lwLower(a.name) < lwLower(b.name); };
+	std::sort(dirs.begin(), dirs.end(), byName);
+	if (_screen == fe::kLoad) std::sort(files.begin(), files.end(), [](const F& a, const F& b) { return a.t > b.t; });
+	else std::sort(files.begin(), files.end(), byName);
+	for (const F& f : dirs) _entries.push_back({f.name, "", f.path}), _entryKind.push_back(1);
+	for (const F& f : files) _entries.push_back({f.name, "", f.path}), _entryKind.push_back(0);
+}
+
+// LoadWin::on_key_click(Enter): a folder opens in the list, a file loads (a scenario goes to the setup screen).
+void FrontEnd::loadWinOpen() {
+	if (_sel < 0 || size_t(_sel) >= _entries.size()) return;
+	click();
+	const launcher::Entry e = _entries[size_t(_sel)];
+	if (_entryKind[size_t(_sel)] != 0) {
+		_lwDir = e.path;
+		fillLoadWin();
+		return;
+	}
+	if (!host) return;
+	if (_screen == fe::kLoad) {
+		host->frontEndLoad(e.path);
+		return;
+	}
+	std::error_code ec;
+	const std::string rel = lwUtf8(std::filesystem::relative(lwPath(e.path), lwPath(_dir), ec).generic_string());
+	host->frontEndPlay(ec || rel.empty() ? e.path : rel, _difficulty);
+}
+
+// LoadWin::on_key_click(Delete): the selected file, after a confirmation.
+void FrontEnd::loadWinDelete() {
+	if (_sel < 0 || size_t(_sel) >= _entries.size() || _entryKind[size_t(_sel)] != 0) return;
+	click();
+	const launcher::Entry e = _entries[size_t(_sel)];
+	const bool fr = ron::current_language() == ron::Language::French;
+	openDialog((fr ? "Supprimer " : "Delete ") + e.title + " ?", {tr("Yes"), tr("No")}, [this, e](int b, const std::string&) {
+		if (b != 0) return;
+		std::error_code ec;
+		std::filesystem::remove(lwPath(e.path), ec);
+		const int keep = _top0;
+		fillLoadWin();
+		_top0 = std::clamp(keep, 0, std::max(0, int(_entries.size()) - visibleRows()));
+	});
+}
+
+// LoadWin::on_redraw: the ribbon and its title (font 18), the dark wash, IFACEBORDER border, the button bar; the
+// list (LoadWin::on_listbox_entry_redraw), the edit box, the buttons (LoadWin::on_button_redraw).
+void FrontEnd::drawLoadWin(const Layout& L) {
+	auto U = [&](const IfaceRect& r) { return r.offset(_ox, _oy); };
+	const ron::XmlElement* w = _loadWinXml;
+	auto piece = [&](const char* name) { return w ? ron::iface_find_piece(*w, name) : IfacePiece{}; };
+	_ui.next_window();
+	const IfaceRect M = U(L.lw_main);
+	_ui.fill(float(M.l), float(M.t), float(M.w()), float(M.h()), argb(100, 0, 0, 0), UiType::ColorBlend);
+	_ui.next_layer();
+	if (w) _ui.border(ron::iface_find_border(*w, "border"), U(L.lw_border));
+	_ui.next_layer();
+	_ui.expander(piece("button_border_left"), piece("button_border_mid"), piece("button_border_right"), U(L.button_border));
+	_ui.next_layer();
+	_ui.expander(piece("ribbon_left"), piece("ribbon_mid"), piece("ribbon_right"), U(L.ribbon));
+	_ui.next_layer();
+	const std::string title = _screen == fe::kLoad ? locString(62000, "Load Saved Game") : locString(0xf578, "Load Scenario");
+	_ui.text_centered(_ui.font(18, -1), title, U(L.ribbon_text), kWhite, kBlack);
+	_ui.next_layer();
+
+	// The file list.
+	const int n = int(_entries.size()), rh = rowH();
+	const int rowW = n > L.rows ? L.scroll.l - L.list.l : L.list.w();
+	const std::string here = lwUtf8(lwPath(_lwDir).filename());
+	for (int r = 0; r < L.rows && _top0 + r < n; r++) {
+		const int i = _top0 + r, kind = _entryKind[size_t(i)];
+		const IfaceRect R = U(IfaceRect{L.list.l, L.list.l + rowW, L.list.t + r * rh, L.list.t + (r + 1) * rh});
+		const bool sel = i == _sel;
+		if (sel) _ui.fill(float(R.l), float(R.t), float(R.w()), float(R.h()), kind ? kWhite : kWashGreen, UiType::ColorBlend);
+		_ui.next_layer();
+		rg::UiRenderer::Markup m;
+		m.font[0] = _ui.font(14, kind ? 1 : 0);
+		m.color[0] = sel ? kBlack : kind ? kWhite : kWashGreen;
+		m.shadow = sel ? 0 : kBlack;
+		m.icons = &_icons;
+		const launcher::Entry& e = _entries[size_t(i)];
+		const std::string text = kind == 2 ? "#ICON82 " + here : kind == 1 ? "#ICON83 " + e.title : e.title;
+		const ron::FontMetrics* fm = _ui.font_metrics(m.font[0]);
+		_ui.markup(m, text, float(R.l + 3), float(R.t + (rh - (fm ? fm->font_height : 14)) / 2));
+		_ui.next_layer();
+	}
+	if (n > L.rows) {
+		const IfaceRect s = U(L.scroll), u = U(L.up), d = U(L.down);
+		if (_scrollBack[0].valid()) _ui.vexpander(_scrollBack[0], _scrollBack[1], _scrollBack[2], s);
+		_ui.next_layer();
+		if (_scrollSlider[0].valid()) _ui.vexpander(_scrollSlider[0], _scrollSlider[1], _scrollSlider[2], U(L.thumb));
+		_ui.add(_scrollUp, float(u.l), float(u.t));
+		_ui.add(_scrollDown, float(d.l), float(d.t));
+		_ui.next_layer();
+	}
+	// The edit box: the selected entry (LoadWin::on_listbox_selected).
+	const IfaceRect E = U(L.edit);
+	_ui.fill(float(E.l), float(E.t), float(E.w()), float(E.h()), argb(255, 0, 0, 0), UiType::ColorBlend);
+	_ui.next_layer();
+	const std::string edit = _sel >= 0 && size_t(_sel) < _entries.size() && _entryKind[size_t(_sel)] != 2 ? _entries[size_t(_sel)].title : "";
+	const int fe14 = _ui.font(14, -1);
+	const ron::FontMetrics* em = _ui.font_metrics(fe14);
+	_ui.text(fe14, edit, float(E.l + 4), float(E.t + (E.h() - (em ? em->font_height : 14)) / 2), kWhite);
+	_ui.next_layer();
+
+	// The buttons: large_button_* (ALPHAHIGHLIGHT, grey 0x80 / 0x8c focus / 0xa0 hot; the third row and the label 2
+	// pixels down-right when pressed or disabled), the label in font 16. Load and Delete need an entry.
+	const bool any = _sel >= 0 && size_t(_sel) < _entries.size();
+	const bool canDel = any && _entryKind[size_t(_sel)] == 0;
+	auto button = [&](const IfaceRect& r, int id, const std::string& label, bool enabled) {
+		IfacePiece p[3] = {piece("large_button_left"), piece("large_button_mid"), piece("large_button_right")};
+		const bool down = !enabled || _pressed == id;
+		if (down)
+			for (IfacePiece& q : p) q.top += 2 * q.height + 2;
+		const int g = _hover == id || _pressed == id ? 0xa0 : 0x80;
+		const IfaceRect B = U(r);
+		_ui.expander(p[0], p[1], p[2], B, argb(255, g, g, g), UiType::AlphaHighlight);
+		_ui.next_layer();
+		_ui.text_centered(_ui.font(16, -1), label, down ? B.offset(2, 2) : B, enabled ? kWhite : rgb(150, 150, 150));
+		_ui.next_layer();
+	};
+	button(L.play, kPlay, tr("Load"), any);
+	button(L.del, kDelete, tr("Delete"), canDel);
+	button(L.back, kBack, tr("Back"), true);
+}
+
 void FrontEnd::layoutSetup() {
 	SetupGeo& G = _setupGeo;
 	G = SetupGeo{};
@@ -1676,7 +1898,8 @@ int FrontEnd::hit(Pt c) {
 	}
 	if (L.back.contains(x, y)) return kBack;
 	if (L.play.contains(x, y)) return kPlay;
-	if (_screen != kTutorials && _screen != fe::kLoad && int(_screen) != kModsScreen) {
+	if (loadWin() && L.del.contains(x, y)) return kDelete;
+	if (_screen != kTutorials && !loadWin() && int(_screen) != kModsScreen) {
 		const IfaceRect drop = dropRect();
 		if (_dropOpen) {
 			const int ih = 20, lh2 = 6 * ih + 6;
@@ -1695,7 +1918,7 @@ int FrontEnd::hit(Pt c) {
 		if (L.scroll.contains(x, y)) return kTrack;
 	}
 	if (L.list.contains(x, y)) {
-		const int i = _top0 + (y - L.list.t) / kRowH;
+		const int i = _top0 + (y - L.list.t) / rowH();
 		if (i >= 0 && i < n) return kRow + i;
 	}
 	return kNone;
@@ -1847,6 +2070,10 @@ void FrontEnd::remember() {
 }
 
 void FrontEnd::play() {
+	if (loadWin()) {
+		loadWinOpen();
+		return;
+	}
 	if (_sel < 0 || size_t(_sel) >= _entries.size()) return;
 	click();
 	remember();
@@ -1940,6 +2167,8 @@ void FrontEnd::activate(int h) {
 		backToPage();
 	} else if (h == kPlay) {
 		play();
+	} else if (h == kDelete) {
+		loadWinDelete();
 	} else if (h == kDrop) {
 		_dropOpen = !_dropOpen;
 	} else if (h >= kDropItem && h < kDropItem + 6) {
@@ -2029,8 +2258,11 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	else if (c == NSPageDownFunctionKey) _sel = std::min(n - 1, _sel + rows);
 	else if (c == NSHomeFunctionKey) _sel = 0;
 	else if (c == NSEndFunctionKey) _sel = n - 1;
-	else if (c == NSLeftArrowFunctionKey && _screen != kTutorials && _screen != fe::kLoad) _difficulty = std::max(0, _difficulty - 1);
-	else if (c == NSRightArrowFunctionKey && _screen != kTutorials && _screen != fe::kLoad) _difficulty = std::min(5, _difficulty + 1);
+	else if (loadWin() && (c == NSDeleteFunctionKey || c == 127)) {
+		loadWinDelete();
+		return;
+	} else if (c == NSLeftArrowFunctionKey && _screen != kTutorials && !loadWin()) _difficulty = std::max(0, _difficulty - 1);
+	else if (c == NSRightArrowFunctionKey && _screen != kTutorials && !loadWin()) _difficulty = std::min(5, _difficulty + 1);
 	else if (ret) play();
 	else if (esc) {
 		click();
