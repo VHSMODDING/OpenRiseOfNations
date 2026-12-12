@@ -238,9 +238,9 @@ Les défauts de raccordement des réglages, scripts, garnisons, défenses, victo
 le 2026-12-12 sont corrigés et couverts par `ron-regression`. Le choix des destinations de traversée et la
 reprise des barges sont opérationnels ; la reproduction exacte de toutes les variantes de transport du jeu
 d’origine demande encore des comparaisons dédiées. Le LAN sur un vrai PC Windows reste à vérifier.
-L'audit du 2026-12-12 (journal) liste les écarts confirmés : 244 fonctions de script sans implémentation (63 utilisées,
-surtout en CtW), pousseurs, brouillage, splines des missiles, régénération des escouades, rush rules partielles, menus
-absents.
+L'audit du 2026-12-12 (journal) liste les écarts confirmés : pousseurs, brouillage, splines des missiles, régénération
+des escouades, rush rules partielles, menus absents. Les 813 fonctions de script ont toutes une implémentation depuis
+le 2026-12-12 (journal « Fonctions de script restantes »).
 
 ## Reste à faire (par priorité)
 
@@ -1947,3 +1947,41 @@ Vérifié en lançant les outils, pas seulement en relisant ce fichier.
 - **Documentation** : environ 260 TODO dans le code, dont une partie périmée (ex. `groups.cpp` « units are never carried
   yet », `spells.hpp` « targeted spells are TODO », `combat_death.cpp` « aircraft are not simulated »,
   `econ_market.cpp` « no nukes are simulated ») ; `sim-implementation.md` n'a pas été mis à jour depuis le 2026-10-13.
+
+### 2026-12-12 — Fonctions de script restantes
+
+Les 244 fonctions sans implémentation relevées par l'audit sont portées (commit 46281c8 pour celles des scripts
+livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_table.inc` avec les `set_native` donne
+813/813.
+
+- Nouveau `engine/sim/script_funcs_more.cpp` :
+  - familles at_least_* / less_than_* ; requêtes de leader (âge, difficulté, merveilles, caravanes, ressources rares,
+    exploration, attaques / raids / capitale attaquée, joueurs humains et IA) ;
+  - marché et diplomatie (achat / vente, tributs, offres et refus, guerre, visibilité) ;
+  - objets : infiltrés, impliqués, file de production, ordres répétés, base, cibles, transport, changement de type,
+    find_counter_unit (LeaderData::counter_unit reconstruit depuis l'assembleur), find_idle_* / find_inside_* ;
+  - villes, groupes (group_id, num_in_group, select_group, unit_group_near*), emplacements de départ
+    supplémentaires (MapConquest::check_starting_loc) ;
+  - CtW (âge et tour d'attaque, paix / guerres, revenus et tours de tenue d'un territoire, liaisons maritimes,
+    objectifs et leurs sons) ;
+  - flèches courbes (start_screen_arrow, start_ping_arrow, add_arrow_point, draw_arrow_curve, couleur, épaisseur) ;
+  - messages et avertissements, état de l'interface (souris, survol, pause, zoom, verrous, score) ;
+  - fichiers XML du profil (file_*).
+  - Couleurs nommées : valeurs RGBA des constantes de `basecolors.obj`.
+- Ordres : group_waypoint / group_explore / group_patrol_order_queue, group_garrison_order (4 surcharges),
+  unit_explore_order, air_unit_return_order, air_base_recall_order. Ajoutés aussi : militia_to_citizen, unit_craft,
+  unit_max_craft, spy_bribe / spy_pilfer, create_missile_and_target_loc.
+- get_mapstyle renvoie la clé de `map_styles[GameInfo::map_style]` (World+0x30). play_sound_to renvoie -1 comme
+  l'original.
+- Application :
+  - select_object / select_group remplacent la sélection ;
+  - ui_show_score / ui_hide_score affichent ou masquent le panneau de score ;
+  - les flèches courbes sont dessinées en polylignes avec leur couleur et leur épaisseur ;
+  - nouveaux rappels `select_objects` / `show_score` dans `script_view.hpp`.
+- Instantané : schéma 4 (emplacements de départ supplémentaires, points des flèches).
+- Vérifié :
+  - `build-mac.sh` OK ; `ron-regression` 36/36 (nouveaux contrôles sur les seuils, les flèches, les verrous et les
+    attaques) ; `ron-script --parse-all` 365/365 ;
+  - europe 3000 images : auto-contrôle OK ;
+  - `ron-ctw-check` sur les 4 campagnes (10 tours, attaques, 10 batailles tactiques) : 0 fonction non portée,
+    0 erreur.

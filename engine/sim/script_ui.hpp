@@ -39,9 +39,9 @@ constexpr int32_t kBuild = 0, kBuildMilitary = 1, kBuildWonder = 2, kPatrol = 8,
                   kTrain = 47, kResearch = 48, kGather = 51;
 }
 
-// RGBA colours of the original's Color constants the builtins pass (WHITE, BLACK, RED, LIGHT_GREY).
+// RGBA colours of the original's Color constants the builtins pass (basecolors.obj: WHITE, BLACK, RED, LIGHT_GREY).
 namespace scriptcolor {
-constexpr uint32_t kWhite = 0xffffffffu, kBlack = 0x000000ffu, kRed = 0xff0000ffu, kLightGrey = 0xc0c0c0ffu;
+constexpr uint32_t kWhite = 0xffffffffu, kBlack = 0x000000ffu, kRed = 0xff0000ffu, kLightGrey = 0xb4b4b4ffu;
 }
 
 struct ScriptRect {  // RectTemplate<short> in screen pixels; left == right means "no such rectangle"
@@ -92,12 +92,18 @@ struct ScriptObjective {
 	uint32_t color = scriptcolor::kWhite;
 };
 
-// A line drawn by draw_screen_arrow_line / draw_*_arrow (ScreenArrowSpline): two control points.
+// A line drawn by draw_screen_arrow_line / draw_*_arrow (ScreenArrowSpline): two control points, or the control
+// points of a curve (start_screen_arrow / start_ping_arrow, add_arrow_point, draw_arrow_curve: `pts`, the spline
+// through them is drawn; x1 / y1 / x2 / y2 are then its first and last points).
 struct ScriptArrow {
 	int32_t x1 = 0, y1 = 0, x2 = 0, y2 = 0;
 	int32_t seconds = 0;  // the builtin's duration argument (0 = until cleared)
 	bool world = false;   // false: screen pixels; true: tile coordinates (draw_arrow_* builtins)
+	bool world_units = false;  // pts are sim world units (ping arrows: tile * 192)
 	int32_t frame = 0;
+	std::vector<std::array<int32_t, 2>> pts;
+	uint32_t color = scriptcolor::kRed;  // ScreenArrowSpline::color (set_arrow_color)
+	int32_t width_pct = -1;              // set_arrow_thick percentage (-1: the default 40)
 };
 
 // The newest camera request (Camera pan_to / set_loc / to_zoom_level writes).
@@ -118,6 +124,13 @@ struct ScriptPresentation {
 	int32_t scenario_message_frame = -1, scenario_message_ms = 0;
 	uint32_t scenario_message_color = scriptcolor::kBlack;
 	std::vector<ScriptArrow> arrows;                       // ScreenArrowSpline::arrows
+	// ScenarioData::curr_arrow_state (0 none, 1 ping spline in the world, 2 screen spline) and the control points
+	// collected so far (at most 100), the arrow colour and thickness of the next arrows.
+	int32_t arrow_state = 0;
+	std::vector<std::array<int32_t, 2>> arrow_pts;
+	uint32_t arrow_color = scriptcolor::kRed;
+	int32_t arrow_width_pct = -1;
+	bool score_hidden = false;  // ui_hide_score / ui_show_score (stat_win)
 	std::vector<std::array<int32_t, 2>> flags;             // add_flag (tile coordinates)
 	// ScenarioData highlight state: hilite_option (OptionIndex; 0x2f train, 0x30 research, 0..2 build menus) and
 	// hilite_object (TypeIndex) of highlight_*; highlight_active; highlight_object_* builtins set the object.
@@ -151,6 +164,10 @@ struct ScriptInput {
 	// interface bar (graphsys->scaled_screen_ys - iface height < select_y2) while the interface is open.
 	int32_t cursor_tx = -1, cursor_ty = -1;
 	bool cursor_over_iface = false;
+	// Console select_x2 / select_y2 (the cursor in screen pixels, -1 unknown), clicking or dragging (mouse_down), and
+	// player_profile prefs bit 5 (right-click issues the action, is_right_click_action).
+	int32_t mouse_screen_x = -1, mouse_screen_y = -1;
+	bool mouse_down = false, right_click_action = true;
 	// Screen and interface: Window::screen size, IFaceMain rectangles by lower-case name (GraphicWinXML::find_rect after
 	// client_to_screen), MessageWin::scenario_message_rect (the objectives panel).
 	int32_t screen_w = 0, screen_h = 0;

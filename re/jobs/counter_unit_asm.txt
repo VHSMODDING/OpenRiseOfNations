@@ -1,0 +1,2 @@
+re/decomp/misc_sf2
+LeaderData::counter_unit.*

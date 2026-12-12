@@ -42,7 +42,8 @@ void io(Ar& a, World& w) {
 void io(Ar& a, ScenarioData::Goal& g) { blob(a, g, g.id, g.message); }
 void io(Ar& a, ScenarioData::Group& g) { blob(a, g, g.name, g.ids); }
 void io(Ar& a, ScenarioData& d) {
-	blob(a, d, d.goals, d.groups, d.involved_objects, d.objects_ignoring_orders, d.attrition_free_points, d.victory_message, d.defeat_message);
+	blob(a, d, d.goals, d.groups, d.involved_objects, d.objects_ignoring_orders, d.attrition_free_points, d.extra_starting_locs,
+	     d.victory_message, d.defeat_message);
 }
 void io(Ar& a, PathFinder& p) {
 	BlockSnapshot* keep = p.blocklist;
@@ -53,8 +54,9 @@ void io(Ar& a, PathFinder& p) {
 }
 void io(Ar& a, ScriptEvent& e) { blob(a, e, e.text, e.text2, e.text3, e.text4); }
 void io(Ar& a, ScriptObjective& o) { blob(a, o, o.id, o.text, o.sound); }
+void io(Ar& a, ScriptArrow& r) { blob(a, r, r.pts); }
 void io(Ar& a, ScriptPresentation& p) {
-	blob(a, p, p.events, p.objectives, p.scenario_message, p.arrows, p.flags, p.victory_message, p.defeat_message,
+	blob(a, p, p.events, p.objectives, p.scenario_message, p.arrows, p.arrow_pts, p.flags, p.victory_message, p.defeat_message,
 	     p.music_mood, p.unit_scale);
 }
 void io(Ar& a, ScriptTimers::Timer& t) { blob(a, t, t.name); }
@@ -240,7 +242,7 @@ uint32_t snapshot_layout() {
 	                        sizeof(City), sizeof(Army), sizeof(Type), sizeof(ScenarioData), sizeof(GoodObj), sizeof(HerdRec),
 	                        sizeof(Ammo), sizeof(Group), sizeof(FormData), sizeof(Region)};
 	// Explicit schema revision: bump whenever the walk or a field meaning changes.
-	uint32_t h = 2166136261u ^ 0x00000003u;
+	uint32_t h = 2166136261u ^ 0x00000004u;
 	for (size_t s : sizes) h = (h ^ uint32_t(s)) * 16777619u;
 	return h;
 }

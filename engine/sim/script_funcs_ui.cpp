@@ -373,7 +373,7 @@ void install_ui_funcs(ScriptHost& h) {
 
 	// ---- sound and music
 	def("play_sound", [&h](NativeCall& c) { return make_int(h.play_sound(c.arg_str(0))); });  // @a02f50
-	def("play_sound_to", [](NativeCall&) { return make_int(-1); });                            // @9e3c50
+	def("play_sound_to", [](NativeCall&) { return make_int(-1); });  // @9e3c50: the original is `return -1;`
 	def("stop_sound", [&h, &g](NativeCall&) {                                                   // @9e3c60
 		if (h.sound.active) {
 			h.sound.active = false;

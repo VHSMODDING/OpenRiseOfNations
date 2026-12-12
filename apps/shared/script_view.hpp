@@ -45,6 +45,9 @@ struct Callbacks {
 	std::function<void(const std::string& abs_path)> play_effect;  // SoundGlobal one-shots (S_PING ...)
 	std::function<void(int kind, int x, int y, int zoom)> camera;   // CameraRequest kinds
 	std::function<void()> clear_selection;
+	// select_object / select_group (single player): the selection becomes these objects of leader `who`.
+	std::function<void(int who, const std::vector<int>& ids)> select_objects;
+	std::function<void(bool shown)> show_score;  // ui_show_score / ui_hide_score (stat_win)
 	std::function<void(bool on)> pause;
 	std::function<void(int option)> highlight_option;  // highlight_option(name): the OptionIndex, -1 unknown
 	std::function<void(const std::string& file)> screenshot;

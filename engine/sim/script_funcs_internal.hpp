@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "script/bhs_vm.hpp"
 #include "sim/game.hpp"
@@ -124,5 +125,10 @@ void install_mutation_funcs(ScriptHost& h);
 void install_ui_funcs(ScriptHost& h);
 void install_order_funcs(ScriptHost& h);
 void install_extra_funcs(ScriptHost& h);
+void install_more_funcs(ScriptHost& h);
+
+// ScenarioFuncSet::find_objects @9e2a80 (script_funcs_query.cpp): the leader's objects near the world point (x, y)
+// within dist tiles (-1 / 0: the tile itself), of type t (< 0 any), into `out`; returns the count.
+int32_t find_objects(Game& g, int32_t who, int32_t x, int32_t y, int32_t t, int32_t dist, std::vector<int32_t>& out);
 
 }  // namespace ron::sim::sf

@@ -14,6 +14,7 @@
 #include "sim/orders.hpp"
 #include "sim/placement.hpp"
 #include "sim/production.hpp"
+#include "sim/air.hpp"
 #include "sim/script_funcs_internal.hpp"
 #include "sim/search.hpp"
 #include "sim/territory.hpp"
@@ -509,6 +510,22 @@ void install_mutation_funcs(ScriptHost& h) {
 		group_dbg_jump_to_action(g, grp);
 		return last;
 	};
+	def("create_missile_and_target_loc", [&g, add_unit](NativeCall& c) {
+		// @9f5130: one missile type unit created at tile (x, y), then an AIR_ATTACK_GROUND order on the target tile.
+		const int32_t w = c.arg_int(0) - 1;
+		const int32_t t = type_index(g, c.arg_str(3));
+		if (!live_leader(g, w) || t < 0 || !is_unit_type(t)) return make_int(-1);
+		if (!(uint32_t(g.type(t).obj_masks) & objmask::kMissile)) return make_int(-1);
+		const int32_t x = c.arg_int(1), y = c.arg_int(2);
+		if (!g.world.in_w(x >> 2, y >> 2)) return make_int(-1);
+		const int32_t tx = tile_centre(c.arg_int(4)), ty = tile_centre(c.arg_int(5));
+		if (!g.world.in_t(tile_of(tx), tile_of(ty))) return make_int(-1);
+		const int32_t o = add_unit(c.arg_int(0), x, y, t, 1, false);
+		Unit* u = o >= 0 ? unit_at(g, w, o) : nullptr;
+		if (!u) return make_int(-1);
+		add_air_attack_ground_order(g, *u, tx, ty, -1, -1, kQueueNew);
+		return make_int(1);
+	});
 	def("create_unit", [&g, add_unit](NativeCall& c) {  // @9f4c50
 		return make_int(add_unit(c.arg_int(0), c.arg_int(1), c.arg_int(2), type_index(g, c.arg_str(3)), c.arg_int(4), false));
 	});

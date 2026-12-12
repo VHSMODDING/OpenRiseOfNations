@@ -1,0 +1,2 @@
+re/decomp/misc_sf2
+MapConquest::check_starting_loc.*

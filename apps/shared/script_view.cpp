@@ -1,6 +1,8 @@
 #include "script_view.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 
@@ -185,6 +187,20 @@ void View::consume(const ScriptPresentation& p, const Env& env, const Callbacks&
 		case ScriptEvent::kCamera:
 			if (e.text == "clear_selection") {
 				if (cb.clear_selection) cb.clear_selection();
+			} else if (e.text == "select_object") {
+				if (cb.select_objects) cb.select_objects(e.who, std::vector<int>{e.x});
+			} else if (e.text == "select_group") {
+				std::vector<int> ids;
+				size_t at = 0;
+				while (at < e.text2.size()) {
+					const size_t comma = e.text2.find(',', at);
+					ids.push_back(std::atoi(e.text2.substr(at, comma - at).c_str()));
+					if (comma == std::string::npos) break;
+					at = comma + 1;
+				}
+				if (cb.select_objects) cb.select_objects(e.who, ids);
+			} else if (e.text == "ui_hide_score" || e.text == "ui_show_score") {
+				if (cb.show_score) cb.show_score(e.text == "ui_show_score");
 			} else if (e.text == "highlight_option") {
 				if (cb.highlight_option) cb.highlight_option(env.hud ? env.hud->option_index(e.text2) : -1);
 			} else if (e.a != ron::sim::CameraRequest::kNone && cb.camera) {
@@ -624,32 +640,62 @@ void View::draw_arrows(UiRenderer& ui, const ScriptPresentation& p, const Env& e
 	if (!t) return;
 	const int frame = env.game ? env.game->frame : 0, tick = env.game ? env.game->tick : 0;
 	const int alpha = std::abs(8 - frame % 17) * 24 + 58;
-	const uint32_t col = (uint32_t(alpha) << 24) | 0xFF0000;
-	const float width = float(int(std::sqrt(float(env.ui_w * env.ui_w + env.ui_h * env.ui_h)) * 0.4f * 0.03f));
+	const float diag = std::sqrt(float(env.ui_w * env.ui_w + env.ui_h * env.ui_h));
 	const float head_u = float(arrow_head_px_);
+	const float tw = float(t->w), th = float(t->h);
+	std::vector<std::array<float, 2>> pts;
 	for (const ron::sim::ScriptArrow& a : p.arrows) {
 		if (a.seconds > 0 && tick > a.frame / 15 + a.seconds) continue;
-		float x1 = float(a.x1), y1 = float(a.y1), x2 = float(a.x2), y2 = float(a.y2);
-		if (a.world) {
-			if (!env.project || !env.project(float(a.x1 * 192 + 96), float(a.y1 * 192 + 96), x1, y1) ||
-			    !env.project(float(a.x2 * 192 + 96), float(a.y2 * 192 + 96), x2, y2))
-				continue;
+		// ScreenArrowSpline::color (RGBA) with the pulsing alpha; set_arrow_thick percent of diag * 0.03.
+		const uint32_t col = (uint32_t(alpha) << 24) | ((a.color >> 8) & 0xFFFFFF);
+		const float width = float(int(diag * (a.width_pct < 0 ? 40 : a.width_pct) * 0.01f * 0.03f));
+		if (width < 1) continue;
+		pts.clear();
+		bool ok = true;
+		if (!a.pts.empty()) {  // draw_arrow_curve: a polyline through the spline's control points
+			for (const auto& q : a.pts) {
+				float sx = float(q[0]), sy = float(q[1]);
+				if (a.world_units) ok = ok && env.project && env.project(float(q[0] + 96), float(q[1] + 96), sx, sy);
+				pts.push_back({sx, sy});
+			}
+		} else {
+			float x1 = float(a.x1), y1 = float(a.y1), x2 = float(a.x2), y2 = float(a.y2);
+			if (a.world) {
+				ok = env.project && env.project(float(a.x1 * 192 + 96), float(a.y1 * 192 + 96), x1, y1) &&
+				     env.project(float(a.x2 * 192 + 96), float(a.y2 * 192 + 96), x2, y2);
+			}
+			pts.push_back({x1, y1});
+			pts.push_back({x2, y2});
 		}
-		const float dx = x2 - x1, dy = y2 - y1, len = std::sqrt(dx * dx + dy * dy);
+		if (!ok || pts.size() < 2) continue;
+		float len = 0;
+		for (size_t k = 1; k < pts.size(); k++) len += std::hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
 		if (len < 1) continue;
-		const float ux = dx / len, uy = dy / len, nx = -uy * width / 2, ny = ux * width / 2;
 		// ArrowSpline::map_texture: the arrowhead texels (u < tex_arrowhead) cover the last tenth of the line
 		// (next_at_dist_reverse 0.1); the shaft texels are stretched over the rest, tail at u = 1.
-		const float hl = len * 0.1f;
-		const float mx = x2 - ux * hl, my = y2 - uy * hl;
-		const float tw = float(t->w), th = float(t->h);
-		// Shaft: u from the tail (tw) to the start of the head; head: u to 0 at the tip.
-		const float shaft[8] = {x1 + nx, y1 + ny, mx + nx, my + ny, mx - nx, my - ny, x1 - nx, y1 - ny};
-		const float suv[8] = {tw, 0, head_u, 0, head_u, th, tw, th};
-		ui.add_quad(id, shaft, suv, col, UiType::ColorAlphaMod);
-		const float tip[8] = {mx + nx, my + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, mx - nx, my - ny};
-		const float tuv[8] = {head_u, 0, 0, 0, 0, th, head_u, th};
-		ui.add_quad(id, tip, tuv, col, UiType::ColorAlphaMod);
+		const float shaft_len = len * 0.9f;
+		auto u_at = [&](float d) { return d >= shaft_len ? head_u * (len - d) / (len - shaft_len)
+		                                                 : tw + (head_u - tw) * d / shaft_len; };
+		float d0 = 0;
+		for (size_t k = 1; k < pts.size(); k++) {
+			const float ax = pts[k - 1][0], ay = pts[k - 1][1], bx = pts[k][0], by = pts[k][1];
+			const float sl = std::hypot(bx - ax, by - ay);
+			if (sl < 0.01f) continue;
+			const float ux = (bx - ax) / sl, uy = (by - ay) / sl, nx = -uy * width / 2, ny = ux * width / 2;
+			// Split the segment where the head starts so the texture seam lands exactly there.
+			float cuts[3] = {0, sl, sl};
+			int nc = 2;
+			if (d0 < shaft_len && d0 + sl > shaft_len) cuts[1] = shaft_len - d0, nc = 3;
+			for (int c = 0; c + 1 < nc; c++) {
+				const float s0 = cuts[c], s1 = cuts[c + 1];
+				const float px = ax + ux * s0, py = ay + uy * s0, qx = ax + ux * s1, qy = ay + uy * s1;
+				const float u0 = u_at(d0 + s0), u1 = u_at(d0 + s1);
+				const float quad[8] = {px + nx, py + ny, qx + nx, qy + ny, qx - nx, qy - ny, px - nx, py - ny};
+				const float uv[8] = {u0, 0, u1, 0, u1, th, u0, th};
+				ui.add_quad(id, quad, uv, col, UiType::ColorAlphaMod);
+			}
+			d0 += sl;
+		}
 	}
 	ui.next_layer();
 }
