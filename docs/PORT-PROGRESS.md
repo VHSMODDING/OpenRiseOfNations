@@ -238,8 +238,9 @@ Les défauts de raccordement des réglages, scripts, garnisons, défenses, victo
 le 2026-12-12 sont corrigés et couverts par `ron-regression`. Le choix des destinations de traversée et la
 reprise des barges sont opérationnels ; la reproduction exacte de toutes les variantes de transport du jeu
 d’origine demande encore des comparaisons dédiées. Le LAN sur un vrai PC Windows reste à vérifier.
-L'audit du 2026-12-12 (journal) liste les écarts confirmés : pousseurs, brouillage, splines des missiles, régénération
-des escouades, rush rules partielles, menus absents. Les 813 fonctions de script ont toutes une implémentation depuis
+L'audit du 2026-12-12 (journal) liste les écarts confirmés : splines des missiles, régénération des escouades, tourelles,
+IA think_scout / think_civilian_transport, menus absents (rush rules, brouillage, pousseurs, provocations et déclarations
+de guerre des styles d'équipes faits le 2026-12-12). Les 813 fonctions de script ont toutes une implémentation depuis
 le 2026-12-12 (journal « Fonctions de script restantes »).
 
 ## Reste à faire (par priorité)
@@ -1985,3 +1986,55 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   - europe 3000 images : auto-contrôle OK ;
   - `ron-ctw-check` sur les 4 campagnes (10 tours, attaques, 10 batailles tactiques) : 0 fonction non portée,
     0 erreur.
+
+### 2026-12-12 — Rush rules, provocations, guerres des styles d'équipes, brouillage radar, pousseurs
+
+- **Rush rules** :
+  - une seule version de `Game::war_allowed` (celle de `ai_setup.cpp`) ; l'assembleur confirme que l'opérande DL est
+    la valeur des rush rules (current_age ne touche pas EDX) ;
+  - attrition de territoire toutes les 16 images tant que la guerre est interdite ; les quais testent l'anneau
+    autour de leur emprise (`BuildTypeData::check_enemy_adjacent`, porté) ;
+  - pas d'attaque au sol avant l'âge des rush rules (`can_attack_ground`) ;
+  - pathfinder : +500 sur les cases des non-alliés avant la guerre, +5000 selon le style d'équipes (styles 0/8/11 :
+    joueurs en paix ; style 2 : tout le monde sauf la cible et soi).
+- **Guerres automatiques** : quand les rush rules finissent (r > 8), sous un style d'équipes verrouillé, chaque leader
+  valide non neutre déclare la guerre à ceux avec qui il n'est ni allié ni en guerre. Le joueur reçoit
+  « : Declare WAR! » (loc 0x5f64).
+- **Provocations (taunts)** : nouveau `engine/sim/taunts.{hpp,cpp}` (Leader::receive_taunt / process_taunts /
+  process_taunt, Taunts::check_for_order).
+  - Un numéro tapé dans le chat devient « (Taunt N) texte » et le son est joué chez les destinataires.
+  - La commande Chat transporte la requête (`type`) et le numéro (`x`).
+  - Un allié IA répond 60 images plus tard (aide : tout de suite) : il envoie un tiers de la ressource demandée, ou
+    « Please ask again later. » / « We do not have any … » ; « Do you need resources? » obtient la ressource la plus
+    rare.
+  - Les demandes de troupes, marine, aviation et économie, ainsi que rush, boom, attaque et défense, changent les
+    poids wonder/ground/air/sea/infra/defense_mod et pers.raid.
+  - Les accusés de réception (« Gotcha covered. »…) sont tirés au hasard par l'interface, comme l'original avec
+    internal_random. Événement 48 côté application.
+- **Brouillage radar** : liste Specials portée (init_special / close_special / find_special, 40 emplacements par
+  leader, `Unit::special`).
+  - Le drapeau leader 0x40000 (en guerre avec un leader qui a des forces spéciales) est recalculé chaque image dans
+    Leaders::process_all.
+  - `ObjectData::is_jammed` : les bâtiments anti-aériens brouillés ne tirent pas (build_masks 0x8000, le brouilleur
+    est marqué NEW_JAM) et les unités anti-aériennes brouillées peuvent jouer DEFAULT au lieu de l'attaque
+    (rnd(100) < jam_unit_radar_prob). Le son S_MISSFIRE_FROM_JAMMING n'est pas émis (aucun son localisé ne sort de
+    la simulation).
+- **Pousseurs** (navires, engins de siège, héros, chariots de ravitaillement) : `Unit::detect_boat_collision` porté
+  avec Objects::find_units (mode cellules ou mode dense selon le nombre d'unités, même tregion). Chaque unité est une
+  rangée de push_circles cercles le long de son cap. Un chevauchement bloque devant :
+  - une unité armée, pour les pousseurs drapeau 0x10 ;
+  - un non-allié ;
+  - un emballable déballé ou en cours de déballage ;
+  - une unité retranchée ;
+  - un char.
+
+  Sinon l'autre unité est poussée de min(chevauchement, 48) : à au moins 45° du cap si elle est au repos, et un
+  pousseur bloque devant une unité en mouvement dans ±45°. `Unit::work` teste aussi les engins de siège (vslot
+  0x10c). `resolve_block` traite le bâtiment qui bloque un point de passage :
+  - le sien est marqué ;
+  - un bâtiment ami ajoute agendas |= 2 ;
+  - un bâtiment ennemi est attaqué en premier.
+- Instantané : schéma 5 (provocations, liste Specials).
+- `ron-regression` : 42/42, avec de nouveaux contrôles sur les provocations (ressources, priorités), le brouillage
+  et les pousseurs.
+  europe 3000 images : auto-contrôle OK.

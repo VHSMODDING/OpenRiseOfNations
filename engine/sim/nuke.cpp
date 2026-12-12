@@ -106,7 +106,7 @@ void nuke_do_damage(Game& g) {
 				if (pct < 0) continue;
 				do_damage(g, *att, xo, xw, find_angle(0, -1), 0, -1, pct, true, false);
 				n.damaged.emplace_back(xw, xo);
-				provoke(g, n, xw);  // TODO(rush rules): no war declaration before the rush-rules age
+				provoke(g, n, xw);  // provoke itself tests Game::war_allowed
 			}
 		}
 	}

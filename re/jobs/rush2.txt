@@ -1,0 +1,4 @@
+re/decomp/rush2
+UnitTypeData::can_attack_ground
+Nuke::provoke
+.*Nuke.*provoke.*

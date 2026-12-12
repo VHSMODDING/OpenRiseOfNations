@@ -77,6 +77,9 @@ bool has_rare(const Game& g, int32_t who, int32_t good);       // LeaderData::ha
 int32_t tribe_can_type(const Game& g, int32_t who, int32_t t);  // LeaderData::tribe_can_type @6d9380: 4 or 0
 int32_t get_graft(const Game& g, int32_t who, int32_t t);       // LeaderData::get_graft @6e30f0
 int32_t type_eligible(const Game& g, int32_t who, int32_t t, int32_t check);  // @6dbd10
+// ObjectsData::find_any_building_at @659180 (any leader, filter not applied): the building o covering tcoord (tx, ty)
+// that is started or belongs to `who`, its owner in *who_out; -1 none.
+int32_t find_any_building_at(const Game& g, int32_t tx, int32_t ty, int32_t who, int32_t* who_out);
 int32_t type_avail(const Game& g, int32_t who, int32_t t, int32_t check);     // @6e33a0: 0, 2 (research) or 4
 int32_t current_upgrade(const Game& g, int32_t who, int32_t t);  // LeaderData::current_upgrade @6e3140
 int32_t starting_age(const Game& g, int32_t who);                // @6d7320

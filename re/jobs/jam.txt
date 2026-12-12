@@ -1,0 +1,3 @@
+re/decomp/jam
+ObjectData::is_jammed
+SpellType::cast_jam_radar

@@ -1,0 +1,4 @@
+re/decomp/taunts
+Leader::process_taunts
+Leader::receive_taunt
+Leader::process_taunt

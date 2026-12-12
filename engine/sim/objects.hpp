@@ -258,6 +258,7 @@ struct Unit : Object {
 	// Doober objects themselves are presentation, TODO) / caravan slot of a caravan (cara).
 	int32_t rare = 0;
 	int16_t doober = -1, cara = -1;
+	int16_t special = -1;  // +0x86 for special units (unit_flags2 0x10): the Specials slot
 	// AnimalData +0x150..+0x154 (gaia animals): ox / whom of the farm pen a farm animal belongs to, aid (its index).
 	int16_t animal_ox = -1, animal_whom = -1;
 	int8_t animal_aid = 0;

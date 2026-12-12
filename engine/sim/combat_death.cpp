@@ -221,7 +221,10 @@ void unit_close(Game& g, Unit& u, int32_t death, int32_t gpiece, float deg) {
 			supplies_close(g, u.who, u.supply);
 			u.supply = -1;
 		}
-		// TODO(specials): close_special;
+		if (u.special >= 0 && u.who < 8 && (u.ptype->unit_flags2 & 0x10)) {  // Specials::close_special
+			specials_close(g, u.who, u.special);
+			u.special = -1;
+		}
 		// aircraft carriers re-anchor their planes' patrol points.
 	}
 	if (death != 0) {

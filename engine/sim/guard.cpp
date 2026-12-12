@@ -3,6 +3,7 @@
 // Unit_do_guard@005e5c70.c, Group_action_follow@006fd510.c, Unit_add_follow_order@005e3f60.c, Unit_do_follow@005e65d0.c,
 // Group_action_attack_ground@00704520.c, Unit_add_attack_ground_order@005e4290.c, Unit_do_attack_ground@005f1410.c;
 // re/decomp/ui-orders3/ (can_attack_ground, is_peace, doguard.asm for the offset rotation).
+#include "sim/ai.hpp"
 #include "sim/guard.hpp"
 
 #include "sim/air.hpp"
@@ -51,8 +52,8 @@ bool is_peace(const Game& g, int32_t a, int32_t b) {
 }
 
 bool type_can_attack_ground(const Game& g, const Type& t) {
-	// TODO(rush rules): before the rush-rules age, nothing below type 9 nor before the rule's minutes.
-	(void)g;
+	// Game::war_allowed inlined: no ground attacks under rush rules before the rule's age (or minutes, rules >= 9).
+	if (g.info.rush_rules != 0 && !war_allowed(g)) return false;
 	if (t.unit_flags & 0x102000u) return false;
 	const uint32_t m = uint32_t(t.obj_masks);
 	if (m & (0x800000u | 0x40000u | 0x2000u | 0x2u)) return true;

@@ -30,6 +30,15 @@ int32_t find_gov_hero(const Game& g, int32_t x, int32_t y, int32_t who);
 // Supply wagons (Supplies @73ab50..): the per-leader list of units with UnitData::is_supply (unit_flags2 0x40).
 int32_t supplies_init(Game& g, int32_t who, int32_t o);   // Supplies::init_supply @73ad40 (returns the slot)
 void supplies_close(Game& g, int32_t who, int32_t slot);  // Supplies::close_supply @73acc0
+// Specials (special units, unit_flags2 0x10: special forces, spies ...). init_special @7401c0 returns the slot;
+// close_special @740310 frees it. find_special @740070: the first live special of `who` on the map within
+// general_radius * 0x180 of (x, y) that is a SPECIALFORCES (0x4b), -1 none.
+int32_t specials_init(Game& g, int32_t who, int32_t o);
+void specials_close(Game& g, int32_t who, int32_t slot);
+int32_t find_special(const Game& g, int32_t x, int32_t y, int32_t who);
+// ObjectData::is_jammed @653660: the jamming special forces unit (o, its leader in *jammer) near `ob`, -1 none.
+// Only objects with objmask 0x80000000 (radar) of leaders at war with a SPECIALFORCES owner (flag 0x40000), not air.
+int32_t is_jammed(const Game& g, const Object& ob, int32_t* jammer);
 int32_t supply_upgrade(const Game& g, int32_t who);       // LeaderData::get_supply_upgrade @6e0880 (0..3)
 int32_t supply_radius(const Game& g, int32_t who);        // SupplyData::get_radius @73b560 (tiles)
 // Supplies::find_supply @73aba0: the first live, on-map wagon of `who` within its radius (tiles x 192) of (x, y).

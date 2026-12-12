@@ -4,6 +4,8 @@
 //
 // Integer arithmetic follows the original exactly: C truncating division, arithmetic shifts, floor coordinate
 // conversions (div_3_table), 32-bit wrapping sums. No game_random draws except the U-level retry draws in astar_path.
+#include "sim/guard.hpp"
+#include "sim/ai.hpp"
 #include "sim/pathfinder.hpp"
 
 #include <deque>
@@ -527,12 +529,16 @@ int32_t calc_cost(Game& g, int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32
 				}
 			}
 			if (is_fleeing(u)) extra = mul32(extra, 3);
-			// TODO(movement-spec 8.1): rush rules (+500 for cells of non-allies before the rush age) are not simulated.
+			// Rush rules (Game::war_allowed inlined): cells of non-allies cost +500 before war is allowed.
+			if (g.info.rush_rules != 0 && !war_allowed(g) && owner >= 0 && !is_ally(g, P, owner)) extra = add32(extra, 500);
 			if (step != 0x300) team = false;
 		}
 		if (team && (pf.army || pf.worker)) {
-			// TODO(movement-spec 8.1): team style (+5000 for cells of players at peace for team styles 0/8/11, or of
-			// players other than the target for style 2) is not simulated. Note team style 0 is likely the default.
+			// Team styles: +5000 for cells of players at peace (styles 0, 8, 11), or of anyone but the leader's
+			// target and itself (style 2).
+			const int32_t ts = g.info.team_style, owner = w.w(wx2, wy2).who;
+			if ((ts == 0 || ts == 8 || ts == 11) && owner >= 0 && is_peace(g, P, owner)) extra = add32(extra, 5000);
+			if (ts == 2 && owner >= 0 && owner != get_target(g, P) && owner != P) extra = add32(extra, 5000);
 		}
 	}
 

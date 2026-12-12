@@ -4,6 +4,7 @@
 // Build::process, Wall::inc_time, Group::action_disband.
 #include <algorithm>
 
+#include "sim/ai.hpp"
 #include "sim/garrison.hpp"
 #include "sim/plunder.hpp"
 #include "sim/heroes.hpp"
@@ -671,6 +672,28 @@ int32_t do_repair(Game& g, Unit& u, Order& ord) {
 
 namespace {
 
+namespace {
+// BuildTypeData::check_enemy_adjacent @638d70: the owner of the ring of tiles around the footprint (corners and water
+// tiles skipped), x outer / y inner. An unowned tile returns -1 at once; an own or mutually allied owner stops the
+// scan; otherwise the last owner seen (-1 when the ring is empty).
+int32_t check_enemy_adjacent(const Game& g, const Type& bt, int32_t x, int32_t y, int32_t who) {
+	const World& w = g.world;
+	const int32_t x1 = x + bt.x_size, y1 = y + bt.y_size;
+	int32_t last = -1;
+	for (int32_t tx = x - 1; tx <= x1; tx++) {
+		for (int32_t ty = y - 1; ty <= y1; ty++) {
+			const bool inside = tx >= x && tx < x1 && ty >= y && ty < y1;
+			const bool corner = (tx == x1 || tx == x - 1) && (ty == y1 || ty == y - 1);
+			if (inside || corner || !w.in_t(tx, ty) || (w.t(tx, ty) & 0x30) == 0x20) continue;
+			last = w.w(tx >> 2, ty >> 2).who;
+			if (last < 0) return last;
+			if (mutual_ally_ai(g, who, last)) return last;
+		}
+	}
+	return last;
+}
+}  // namespace
+
 // Wall::process @640450. Returns false when the building was removed.
 bool wall_process(Game& g, Build& b) {
 	const int32_t who = b.who;
@@ -723,14 +746,13 @@ bool wall_process(Game& g, Build& b) {
 	b.build_masks &= ~bmask::kInUse;
 	// Territory attrition (period 16 under rush rules before war is allowed, else 32; asm order kept).
 	if ((g.frame + b.o) % 16 == 0 && l.disable_building_attrition == 0) {
-		const bool peace = g.info.rush_rules != 0 && false;  // TODO(frame-spec): Game::war_allowed (rush rules)
+		const bool peace = g.info.rush_rules != 0 && !war_allowed(g);
 		if (peace || (g.frame + b.o) % 32 == 0) {
-			int32_t owner;
-			if (type_is(*b.ptype, ptype::kDock)) {
-				owner = -1;  // TODO(territory): BuildTypeData::check_enemy_adjacent
-			} else {
-				const int32_t wx = wcoord_of(b.x), wy = wcoord_of(b.y);
-				owner = g.world.in_w(wx, wy) ? g.world.w(wx, wy).who : -1;
+			const int32_t wx = wcoord_of(b.x), wy = wcoord_of(b.y);
+			int32_t owner = g.world.in_w(wx, wy) ? g.world.w(wx, wy).who : -1;
+			if (type_is(*b.ptype, ptype::kDock)) {  // vslot +0x108: docks test the ring around the footprint
+				const Footprint f = footprint(*b.ptype, b.x, b.y);
+				owner = check_enemy_adjacent(g, *b.ptype, f.x0, f.y0, who);
 			}
 			if (owner >= 0 && owner != who && !is_ally(g, who, owner)) {
 				if (!(b.ever_seen & (1u << owner)) && (g.leaders[size_t(owner)].flags & 0x2000)) {

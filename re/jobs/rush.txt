@@ -1,0 +1,3 @@
+re/decomp/rush
+Game::war_allowed
+BuildTypeData::check_enemy_adjacent

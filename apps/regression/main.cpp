@@ -6,6 +6,9 @@
 #include "assets/files.hpp"
 #include "assets/scenario.hpp"
 #include "net/setup.hpp"
+#include "sim/movement.hpp"
+#include "sim/heroes.hpp"
+#include "sim/taunts.hpp"
 #include "sim/ai.hpp"
 #include "sim/air.hpp"
 #include "sim/anim_assets.hpp"
@@ -123,6 +126,22 @@ int main(int argc, char** argv) {
           "curved arrow builtins");
     check(I("was_attacked", {1, 2, 0}) == 0 && I("get_percent_explored", {1}) >= 0, "attack stamps and exploration");
   }
+  {  // taunts: a computer ally sends a third of its food 60 frames after "I need food" (Leader::process_taunt)
+    auto t = make();
+    t->leaders[0].diplo.fill(2); t->leaders[1].diplo.fill(2);
+    t->leaders[1].flags &= ~leaderflag::kHuman;
+    t->leaders[1].bucket[0] = 3000;
+    t->frame = 100;
+    leader_receive_taunt(*t, 1, taunt_request_of("NEED_FOOD"), 0);
+    t->frame = 160;
+    leader_process_taunts(*t, 1);
+    check(t->leaders[1].taunt_last[0] == 1 && t->leaders[1].taunt_last_frame[0] == 160 &&
+          t->leaders[1].bucket[0] < 3000, "taunt resource requests reach computer allies");
+    leader_receive_taunt(*t, 1, taunt_request_of("BUILD_NAVY"), 0);
+    t->frame = 220;
+    leader_process_taunts(*t, 1);
+    check(t->leaders[1].sea_mod > 0x100 && t->leaders[1].ground_mod < 0x100, "taunt build requests shift the AI emphasis");
+  }
   g = make();
   leader_set_diplo(*g, 0, 1, 2);
   check(g->game_over, "last alliance triggers victory");
@@ -166,6 +185,31 @@ int main(int argc, char** argv) {
   const int counter = g->ammo_counter;
   for (int i = 0; i < 100; i++) wall_inc_time(*g, *b);
   check(g->ammo_counter > counter, "anti-air animation emits projectiles");
+  {  // pushers: a general (hero) shoves an idle friendly soldier out of its circles (Unit::detect_boat_collision)
+    auto p = make();
+    const City& c0 = p->cities[0][0]; const Build* cb = p->build(0, c0.o);
+    const int gen = init_unit(*p, 0, 54, cb->x + 900, cb->y + 900);
+    const int sol = init_unit(*p, 0, infantry, cb->x + 940, cb->y + 900);
+    Unit* gu = gen >= 0 ? p->unit(0, gen) : nullptr; Unit* su = sol >= 0 ? p->unit(0, sol) : nullptr;
+    check(gu && su && gu->ptype->push_size > 0, "pusher test units created");
+    const int sx = su->x, sy = su->y;
+    detect_boat_collision(*p, *gu, gu->x, gu->y, true);
+    check(su->x != sx || su->y != sy, "pushers shove friendly units aside");
+  }
+  {  // radar jamming: an enemy special forces unit near an anti-air building (ObjectData::is_jammed)
+    auto j = make();
+    int sf = -1;
+    for (int t = 50; t < 402 && sf < 0; t++)
+      if (j->type(t).loaded && (j->type(t).unit_flags2 & 0x10) && type_is(j->type(t), 0x4b)) sf = t;
+    const int site = init_build_site(*j, 0, 523, 12000, 12000, true, -1);
+    const int jammer = sf >= 0 ? init_unit(*j, 1, sf, 12200, 12200) : -1;
+    check(site >= 0 && jammer >= 0 && j->unit(1, jammer)->special >= 0 && (j->leaders[1].flags & 0x20000u),
+          "special forces register as specials");
+    j->leaders[0].diplo[1] = 0; j->leaders[1].diplo[0] = 0;
+    j->leaders[0].flags |= 0x40000u;
+    int jw = -1;
+    check(is_jammed(*j, *j->build(0, site), &jw) == jammer && jw == 1, "special forces jam nearby anti-air");
+  }
   std::printf("%d regressions passed\n", tests);
   return 0;
  } catch (const std::exception& e) { std::fprintf(stderr, "FAIL %s\n", e.what()); return 1; }

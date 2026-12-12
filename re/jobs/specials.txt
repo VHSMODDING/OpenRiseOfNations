@@ -1,0 +1,8 @@
+re/decomp/specials
+Special::init
+Special::close
+SpecialData::get_radius
+SpecialsData::find_special
+Specials::init_special
+Specials::close_special
+Specials::init

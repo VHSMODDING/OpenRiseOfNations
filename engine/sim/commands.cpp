@@ -1,3 +1,4 @@
+#include "sim/taunts.hpp"
 #include "sim/commands.hpp"
 #include "sim/ai.hpp"
 #include "sim/alarm.hpp"
@@ -270,9 +271,18 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		return;
 	}
 	case Verb::Chat: {
+		// process_chat @9454f0: the line (x = the taunt number the recipients hear), then Leader::receive_taunt on
+		// every leader it reaches (type = the TauntRequest, -1 none; receive_taunt keeps allies only).
 		GameEvent e;
-		e.frame = g.frame, e.kind = 41, e.who = play_who, e.value = c.num, e.o = c.mask, e.text = c.text;
+		e.frame = g.frame, e.kind = 41, e.who = play_who, e.value = c.num, e.o = c.mask, e.text = c.text, e.x = c.x;
 		g.events.push_back(e);
+		if (c.type >= 0 && c.num != 3) {
+			for (int32_t i = 0; i < 8; i++) {
+				if (!(g.leaders[size_t(i)].flags & leaderflag::kValid)) continue;
+				if (c.num == 4 && !((c.mask >> i) & 1)) continue;
+				leader_receive_taunt(g, i, c.type, play_who);
+			}
+		}
 		return;
 	}
 	case Verb::Resign:
@@ -779,7 +789,7 @@ bool CommandManager::issue_player_speed(const std::array<uint8_t, 8>& accum) {
 	return true;
 }
 
-bool CommandManager::issue_chat(const std::string& text, int32_t audience) {
+bool CommandManager::issue_chat(const std::string& text, int32_t audience, int32_t taunt, int32_t taunt_num) {
 	// issue_chat @942b10: trimmed, nothing sent when empty.
 	const size_t a = text.find_first_not_of(' '), b = text.find_last_not_of(' ');
 	if (a == std::string::npos) return false;
@@ -787,6 +797,7 @@ bool CommandManager::issue_chat(const std::string& text, int32_t audience) {
 	c.verb = Verb::Chat;
 	c.text = text.substr(a, b - a + 1).substr(0, 255);
 	c.num = audience;
+	c.type = taunt, c.x = taunt_num;
 	local_.push_back(c);
 	return true;
 }

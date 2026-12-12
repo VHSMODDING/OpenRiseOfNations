@@ -1,4 +1,5 @@
 // Game: loading a scenario into the simulation and Game::do_frame (docs/frame-spec.md sections 1-5).
+#include "sim/taunts.hpp"
 #include "sim/game.hpp"
 
 #include "sim/animals.hpp"
@@ -571,12 +572,19 @@ void Game::do_frame() {
 	if (ctw && ctw_campaign) ctw_place_reinforcements(*this, *ctw_campaign);
 	// 8 Leaders::process_all @6ed2a0, per ACTIVE leader 0..7 in order: the per-frame counters (pop_issues +0x7e8,
 	// retarget_budget +0x9f4), Leader::gather (economy-spec 2.2), then the CALC_WALL_STATS / CALC_UNIT_STATS
-	// recalculations (production-spec 7.7). TODO(frame-spec 4): flag 0x40000 (at war with a 0x20000 leader),
-	// the taunts. Then process_elimination and the clocks (capture-spec 6, 7). LEADER_IDLE_PEASANT is cleared at the end
+	// recalculations (production-spec 7.7). Then process_elimination and the clocks (capture-spec 6, 7). LEADER_IDLE_PEASANT is cleared at the end
 	// of each iteration.
 	for (int32_t who = 0; who < 8; who++) {
 		Leader& l = leaders[size_t(who)];
 		if (!(l.flags & leaderflag::kActive)) continue;
+		// Flag 0x40000: at war (not mutually allied) with a valid leader that has special forces (0x20000), the
+		// condition for ObjectData::is_jammed.
+		l.flags &= ~0x40000u;
+		for (int32_t j = 0; j < 8; j++) {
+			const Leader& o = leaders[size_t(j)];
+			if ((o.flags & leaderflag::kValid) && j != who && !is_ally(*this, who, j) && (o.flags & 0x20000u))
+				l.flags |= 0x40000u;
+		}
 		l.pop_issues = 0;
 		l.retarget_budget = 0;
 		leader_gather(*this, who);
@@ -591,15 +599,37 @@ void Game::do_frame() {
 		if ((frame + who) % 32 == 0) leader_check_transport(*this, who);  // (the original runs it on dock / tech events)
 		leader_process_elimination(*this, who);  // 4 (capture-spec 6.6)
 		leader_step_timers(*this, who);          // 5
-		// 6 TODO(frame-spec 4): taunts.
+		leader_process_taunts(*this, who);       // 6 Leader::process_taunts
 		l.flags &= ~leaderflag::kIdlePeasant;
 	}
 	// 9 rush rules: at rush_rules[r] * 900 frames (r > 8), 1220 "WAR IS NOW ALLOWED!" HOT_RED for everyone
-	// (S_WAR_WARNING). TODO: the team styles' automatic war declarations that follow.
+	// (S_WAR_WARNING). Under locked team styles (not 0, 8, 11) every valid, non-neutral leader then declares war on
+	// each valid leader it is neither allied nor at war with (neutrals excepted), the console hearing ": Declare
+	// WAR!" (loc 0x5f64) from the other side; the attrition warning stamp (+0x1f4) is reset.
 	if (info.rush_rules > 8) {
 		const CategoryList* rl = rules->category_list("rush_rules");
-		if (rl && size_t(info.rush_rules) < rl->items.size() && frame == rl->items[size_t(info.rush_rules)].data[0] * 900)
+		if (rl && size_t(info.rush_rules) < rl->items.size() && frame == rl->items[size_t(info.rush_rules)].data[0] * 900) {
 			game_message(*this, -1, 0x5f50, 0xFFFF2020, "WAR_WARNING");
+			const uint8_t ts = info.team_style;
+			if (ts != 0 && ts != 8 && ts != 11) {
+				for (int32_t i = 0; i < 8; i++) {
+					if (!(leaders[size_t(i)].flags & leaderflag::kValid)) continue;
+					attrition_warn_frame[size_t(i)] = 0;
+					if (is_neutral(*this, i)) continue;
+					for (int32_t j = 0; j < 8; j++) {
+						if (!(leaders[size_t(j)].flags & leaderflag::kValid) || is_neutral(*this, j)) continue;
+						if (i == j || is_ally(*this, i, j) || is_enemy(*this, i, j)) continue;
+						leader_set_diplo(*this, i, j, 0);
+						// chat_to_local: i speaks to j (the front end shows it when j, or else i, is the console).
+						GameEvent e;
+						e.frame = frame, e.kind = 48, e.who = i, e.other = j, e.style = 0, e.value = 0x5f64;
+						events.push_back(e);
+						e.who = j, e.other = i;
+						events.push_back(e);
+					}
+				}
+			}
+		}
 	}
 	if (!editor) leaders_strategy_all(*this);  // 10 (sim/ai.hpp)
 	game_daemon_process_all(*this);  // 11

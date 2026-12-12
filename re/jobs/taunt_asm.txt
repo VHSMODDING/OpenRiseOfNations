@@ -1,0 +1,2 @@
+re/decomp/taunt_asm
+Leader::receive_taunt

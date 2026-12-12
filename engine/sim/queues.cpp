@@ -683,6 +683,8 @@ void group_action_buildmask(Game& g, Group& gr, int32_t mask, int32_t set) {
 
 namespace {
 
+}  // namespace
+
 // ObjectsData::find_any_building_at(tx, ty, search, who, filter, ...) @659180, with search = any leader and the
 // filter (0x11, production-spec 6.15) not applied: a started building, or any building of `who`, covering the tcoord.
 int32_t find_any_building_at(const Game& g, int32_t tx, int32_t ty, int32_t who, int32_t* who_out) {
@@ -712,6 +714,8 @@ int32_t find_any_building_at(const Game& g, int32_t tx, int32_t ty, int32_t who,
 	}
 	return -1;
 }
+
+namespace {
 
 }  // namespace
 

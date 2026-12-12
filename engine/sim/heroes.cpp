@@ -8,6 +8,7 @@
 #include "sim/game.hpp"
 #include "sim/rules.hpp"
 #include "sim/spells.hpp"
+#include "sim/placement.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
@@ -198,6 +199,81 @@ int32_t leader_has_general(const Game& g, int32_t who, int32_t x, int32_t y, uin
                            int32_t slack) {
 	if (type >= kUnits && type < kEndUnits && LD(g, who).num_units[size_t(type - kUnits)] == 0) return -1;
 	return find_hero(g, x, y, who, mask, type, slack);
+}
+
+// ---------------------------------------------------------------- specials
+
+int32_t specials_init(Game& g, int32_t who, int32_t o) {
+	auto& v = g.specials[size_t(who)];
+	if (v.size() < 40) v.resize(40);  // Specials::init: 40 records per leader
+	int32_t& mark = LD(g, who).special_mark;
+	int32_t slot = -1;
+	for (int32_t i = 0; i < mark; i++)
+		if (!(v[size_t(i)].flags & 1)) {
+			slot = i;
+			break;
+		}
+	if (slot < 0) {
+		if (mark < int32_t(v.size())) {
+			slot = mark;
+			mark++;
+		} else {
+			v.emplace_back();
+			slot = int32_t(v.size()) - 1;
+		}
+	}
+	mark = std::max(mark, slot + 1);
+	HeroRec& s = v[size_t(slot)];
+	s.hero = int16_t(slot);
+	s.o = int16_t(o);
+	s.who = int8_t(who);
+	s.spells.clear();
+	s.flags = 1;
+	return slot;
+}
+
+void specials_close(Game& g, int32_t who, int32_t slot) {
+	// (Caster::process_spells of the special's running spells: specials cast none that persist here.)
+	auto& v = g.specials[size_t(who)];
+	if (slot < 0 || size_t(slot) >= v.size()) return;
+	HeroRec& s = v[size_t(slot)];
+	s.flags &= uint8_t(~1);
+	s.who = -1;
+	s.o = -1;
+	s.hero = -1;
+	s.spells.clear();
+	int32_t& mark = LD(g, who).special_mark;
+	while (mark > 0 && !(v[size_t(mark - 1)].flags & 1)) mark--;
+}
+
+int32_t find_special(const Game& g, int32_t x, int32_t y, int32_t who) {
+	const auto& v = g.specials[size_t(who)];
+	const int32_t mark = std::min<int32_t>(LD(g, who).special_mark, int32_t(v.size()));
+	const int32_t r = konst(g, "general_radius") * 0x180;
+	for (int32_t i = 0; i < mark; i++) {
+		if (!(v[size_t(i)].flags & 1)) continue;
+		const Unit* u = g.unit(who, v[size_t(i)].o);
+		if (!u || !u->on_map()) continue;
+		if (vector_dist(u->x - x, u->y - y) > r) continue;
+		if (u->ptype && type_is(*u->ptype, 0x4b)) return i;
+	}
+	return -1;
+}
+
+int32_t is_jammed(const Game& g, const Object& ob, int32_t* jammer) {
+	if (ob.who >= 8 || !(LD(g, ob.who).flags & 0x40000u) || !ob.ptype || ob.ptype->domain == 2 ||
+	    !(uint32_t(ob.ptype->obj_masks) & 0x80000000u))
+		return -1;
+	for (int32_t j = 0; j < 8; j++) {
+		const Leader& L = LD(g, j);
+		if (!(L.flags & leaderflag::kValid) || j == ob.who || is_ally(g, j, ob.who) || !(L.flags & 0x20000u)) continue;
+		const int32_t k = find_special(g, ob.x, ob.y, j);
+		if (k >= 0) {
+			if (jammer) *jammer = j;
+			return g.specials[size_t(j)][size_t(k)].o;
+		}
+	}
+	return -1;
 }
 
 }  // namespace ron::sim

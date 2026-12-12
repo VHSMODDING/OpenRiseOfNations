@@ -1034,8 +1034,10 @@ int32_t fight(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t p3, int32_t p4
 				anim = T.ptype->domain == kDomainSea ? kCharAttack1 : kCharAttack2;
 				rnd = 0;
 			} else if (has_objmask(u, objmask::kAntiAir)) {
-				// TODO(jamming): is_jammed is not simulated (never jammed); the draw is made.
-				(void)g.rnd(100);  // GameAccess::rnd @43ccae
+				// A jammed anti-air unit may play no attack animation (rnd(100) < jam_unit_radar_prob).
+				static const int off = constant_offset("jam_unit_radar_prob");
+				if (g.rnd(100) < (off >= 0 ? g.rules->constants.at(uint32_t(off)) : 50) && is_jammed(g, u, nullptr) >= 0)
+					anim = kCharDefault, rnd = 1;  // GameAccess::rnd @43ccae
 			}
 			if (immortal_melee) {
 				unit_set_anim(g, u, kCharAttackSpecial, 0, 0);
@@ -1207,7 +1209,15 @@ int32_t build_do_attack(Game& g, Build& b) {
 	if ((g.frame + b.o) % 32 == 0 && !(b.flags & objflag::kAttacking)) b.visible = 0;
 	b.flags &= uint8_t(~objflag::kAttacking);
 	if (obj_hits_left(g, b) == 0) return 0;
-	// TODO(jamming): ObjectData::is_jammed.
+	// ObjectData::is_jammed: the jammer is marked NEW_JAM (S_MISSFIRE_FROM_JAMMING at the building: presentation)
+	// and the building holds its fire (build_masks 0x8000).
+	int32_t jw = -1;
+	const int32_t jo = is_jammed(g, b, &jw);
+	if (jo >= 0) {
+		if (Unit* j = g.unit(jw, jo)) j->unit_masks2 |= umask2::kNewJam;
+		b.build_masks |= 0x8000u;
+		return 0;
+	}
 	b.build_masks &= ~0x8000u;
 	const int32_t arrows = get_garrison_arrows(g, b);
 	if (arrows == 0) return 0;
