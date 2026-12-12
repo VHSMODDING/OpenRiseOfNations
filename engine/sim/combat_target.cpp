@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "sim/ai.hpp"
+#include "sim/ai_internal.hpp"
 #include "sim/air.hpp"
 #include "sim/garrison.hpp"
 #include "sim/combat_internal.hpp"
@@ -791,8 +792,23 @@ int32_t think_attack(Game& g, Unit& u) {
 			return 1;
 		}
 	}
-	(void)on_own_city;
-	(void)army;  // TODO(AI): retreat to the best own city when army < 0 (combat-spec 2.3 step 7, Unit::go_to_city).
+	// Step 7: an AI unit off its own city and outside an army retreats to the safest own city of its region.
+	if (!player_style && !on_own_city && army < 0) {
+		const int32_t treg = g.world.get_tregion(tcoord_of(u.x), tcoord_of(u.y));
+		int32_t best = 99999999, bi = -1;
+		const auto& cl = g.cities[size_t(u.who)];
+		for (int32_t i = 0; i < L.city_mark && size_t(i) < cl.size(); i++) {
+			const City& c = cl[size_t(i)];
+			if (!(c.city_flags & cityflag::kValid)) continue;
+			const int32_t cwx = wcoord_of(c.x), cwy = wcoord_of(c.y);
+			if (!g.world.in_w(cwx, cwy) || g.world.w(cwx, cwy).region != treg) continue;
+			const int32_t w8 = std::max(1, ai::danger_at_w(g, u.who, cwx, cwy));
+			int32_t d = vector_dist(c.x - u.x, c.y - u.y) / w8;
+			if (c.city_flags & cityflag::kUnderAttack) d /= 2;
+			if (d < best) best = d, bi = i;
+		}
+		if (bi >= 0) unit_go_to_city(g, u, bi, u.who, kAttackTo);
+	}
 	return 0;
 }
 

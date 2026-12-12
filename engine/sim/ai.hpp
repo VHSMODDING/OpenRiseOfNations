@@ -169,6 +169,10 @@ void calc_danger(Game& g);  // GameDaemon::calc_danger @732d10 (World.danger, ev
 void think_ai(Game& g, Unit& u, bool tick);
 int32_t think_scout(Game& g, Unit& u, int32_t region_mode);  // Unit::think_scout @5f6010
 int32_t think_civilian_transport(Game& g, Unit& u, int32_t mode);  // Unit::think_civilian_transport @5f40d0
+// Unit::go_to @5f7a50: find_nearby_spot(x, y, r0, r1) then a one-unit group action_move_to of order type `ord`.
+void unit_go_to(Game& g, Unit& u, int32_t x, int32_t y, int32_t ord, int32_t r0, int32_t r1);
+// Unit::go_to_city @5f79c0: go_to(city object, ord, 0x240, 0) when farther than 0x480.
+void unit_go_to_city(Game& g, Unit& u, int32_t city, int32_t who, int32_t ord);
 int32_t think_spellcaster(Game& g, Unit& u);                // Unit::think_spellcaster @5f27a0
 void explore_goody(Game& g, Unit& u);  // Unit::explore_goody @5f9780 (G1 draws)
 int32_t ai_find_goody_box(Game& g, Unit& u);  // Unit::find_goody_box @5f2540

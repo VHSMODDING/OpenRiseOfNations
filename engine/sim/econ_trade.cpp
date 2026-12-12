@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "sim/ai.hpp"
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
 #include "sim/groups.hpp"
@@ -752,7 +753,10 @@ int32_t do_trade(Game& g, Unit& u, Order& ord) {
 			if (ord.flags & orderflag::kExplicit) game_message(g, u.who, 0x11f80, kMsgFeedback, "INVALID_ORDER");
 			u.idle = 99;
 			kill_current_order(g, u, false);
-			// TODO(AI): AI caravans go_to_city(a + 1, pa, 1).
+			// AI caravans walk on to the next city of the start leader (go_to_city(ca + 1, pa, MOVE_TO)).
+			if ((u.unit_masks & umask::kAiControl) && ca + 1 < g.leaders[size_t(pa)].city_mark &&
+			    size_t(ca + 1) < g.cities[size_t(pa)].size() && g.cities[size_t(pa)][size_t(ca + 1)].valid())
+				unit_go_to_city(g, u, ca + 1, pa, kMoveTo);
 			return 0;
 		}
 		b_o = g.cities[size_t(bp)][size_t(bc)].o;
