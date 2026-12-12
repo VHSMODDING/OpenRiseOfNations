@@ -23,6 +23,7 @@
 #include "sim/production.hpp"
 #include "sim/spells.hpp"
 #include "sim/passability.hpp"
+#include "tutorialwin.hpp"
 
 #include <cstdarg>
 
@@ -576,7 +577,7 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 					if (g_ctw) ron::net::ctw_apply_battle_header(msc, *g_ctw);
 					for (int32_t seat : seats)
 						if (seat < 0) throw std::runtime_error("a player has no seat on this map");
-					ron::net::apply_game_options(*_game, g_lan ? g_lan->setup() : g_setup);
+					ron::net::apply_game_options(*_game, g_lan ? g_lan->setup() : g_setup, g_lan != nullptr);
 					_game->load(files, msc, *_simRules, _simSeed);
 					_game->local_play = seats[0];
 				}
@@ -4010,7 +4011,7 @@ void MapRenderer::fillStatLines(std::vector<hud::StatLine>& out) {
 		if (v == 0 || v == 1 || v == 6) {
 			if (const int wn = sim::wonder_net(g, who)) l.wonder = std::to_string(wn) + " #ICON46";
 		}
-		if (v == 8) l.econ = std::to_string(L.score);  // TODO(stats): get_economic for the economic victory
+		if (v == 8) l.econ = std::to_string(ron::sim::get_economic(*_game, who));
 		else if (v != 9) l.score = std::to_string(L.score);
 		l.flags = (L.flags & sim::leaderflag::kDefeated) ? 1 : 0;
 		if (v != 8 && v != 9 && (ts == 0 || ts == 8 || ts == 11 || ts == 7)) l.flags |= 2;
@@ -7173,7 +7174,14 @@ bool MapRenderer::resumeFrom(const savegame::Save& s, std::string* error) {
 	while (_game->frame < s.frame) {
 		run_cmds();
 		replayScriptInput();
+		const int32_t before = _game->frame;
 		_game->do_frame();
+		if (_game->frame == before) {
+			_replaying = false;
+			_replaySave = nullptr;
+			if (error) *error = "saved game replay ended before the saved frame";
+			return false;
+		}
 	}
 	run_cmds();
 	_replaying = false;
@@ -7374,6 +7382,14 @@ void MapRenderer::consumeScript() {
 		if (!won && !lost) continue;
 		const std::string msg = p ? (won ? p->victory_message : p->defeat_message) : std::string();
 		std::printf("frame %d: %s%s%s\n", _game->frame, won ? "victory" : "defeat", msg.empty() ? "" : ": ", msg.c_str());
+		// PlayerProfile::scenario_won: a won campaign scenario (TutorialWin's last_campaign / last_scenario) gets its
+		// check mark in Learn to Play.
+		if (won && !_headless) {
+			const std::string file = prefs::get("LastScenarioFile");
+			const std::string arg = ron::normalize_game_path(_scenarioArg);
+			if (!file.empty() && arg.size() >= file.size() && arg.compare(arg.size() - file.size(), file.size(), file) == 0)
+				prefs::set_int(TutorialWin::wonKey(prefs::get("LastCampaign"), prefs::get("LastScenario")), 1);
+		}
 		if (_sviewOn) _sview.game_over(won, msg, env, cb);
 		if (_audio) {
 			if (won) _audio->music_win();

@@ -1,0 +1,3 @@
+re/decomp/frontwins/asm
+WorkshopWin::.*
+PaneModManager::.*

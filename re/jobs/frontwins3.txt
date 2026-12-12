@@ -1,0 +1,4 @@
+re/decomp/frontwins
+PaneModManager::.*
+PaneBase::.*
+ModManager::.*

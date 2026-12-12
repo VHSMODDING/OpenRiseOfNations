@@ -19,6 +19,8 @@
 #include "launcher.hpp"
 #include "optionswin.hpp"
 #include "setup_screen.hpp"
+#include "tutorialwin.hpp"
+#include "workshopwin.hpp"
 #include "host.hpp"
 #include "logo_quad.hpp"
 #include "platform.hpp"
@@ -37,8 +39,6 @@ struct FrontEndHost {
 	virtual void frontEndQuit() = 0;
 	// The mod list changed (prefs ModsDir / ModsEnabled saved): apply the overlay and reload the menu.
 	virtual void frontEndModsChanged() {}
-	// "Folder…" on the Mods screen: pick the folder holding the mods, then call setModsDir.
-	virtual void frontEndChooseModsFolder() {}
 	// Options: the language or the display settings changed.
 	virtual void frontEndLanguageChanged() {}
 	virtual void frontEndDisplayChanged() {}
@@ -110,10 +110,6 @@ public:
 	const std::vector<SetupRow>& setupRows() const { return _setupRows; }
 	void mouseDownRight(Pt p);
 	void showMods();
-	void setModsDir(const std::string& dir);
-	void modsToEntries();
-	void toggleMod(int i);
-	void leaveMods();
 	void layoutSetup();
 	void drawSetup(const Layout& L);
 	void stepSetupCell(int row, int cell, int d);
@@ -191,6 +187,11 @@ public:
 	void showCredits();
 	void drawCredits();
 	void showAbout();
+	void drawAbout();  // AboutBox (aboutbox.xml ABOUTBOX), over the menu
+	bool _aboutOpen = false;
+	std::unique_ptr<ron::XmlElement> _aboutXml;
+	std::vector<std::string> _aboutLegal;
+	IfaceRect _aboutClose, _aboutCredits;
 	// Conquer the World (ctw_win.hpp): the campaign's window, and its step between frames (the app calls tick
 	// outside any drawing, since the campaign's popups run nested frames).
 	void showCtw();
@@ -250,6 +251,9 @@ private:
 	} _popup;
 	std::unique_ptr<OptionsWin> _opts;  // Options & Profiles
 	std::unique_ptr<CtwWin> _ctwWin;    // Conquer the World
+	std::unique_ptr<TutorialWin> _tutWin;  // Learn to Play (kTutorials)
+	void openTutorialWin();
+	bool tutorialWin() const { return _screen == fe::kTutorials && _tutWin; }
 	bool _ctwClose = false;
 	bool _updateOffered = false;  // the update dialog was shown this run
 	bool _updateQuit = false, _updateFailShown = false;  // the self-install's quit / its error, once
@@ -268,10 +272,10 @@ private:
 	std::vector<SetupRow> _setupRows, _setupInitial;
 	std::function<void(bool start)> _setupDone;
 	// The Mods screen.
-	std::string _modsDir;
-	std::vector<ron::mods::Mod> _mods;
-	std::vector<std::string> _modsOn;  // enabled ids, in load order
-	bool _modsDirty = false;
+	std::unique_ptr<WorkshopWin> _workshop;  // Steam Workshop (kModsScreen)
+	bool _modsReload = false;                // the workshop closed with changed mods
+	bool workshopWin() const;
+	void afterWorkshop();
 	std::vector<std::string> _setupHeaders;
 	// TopMenu pages.
 	std::vector<MenuBtn> _menu;

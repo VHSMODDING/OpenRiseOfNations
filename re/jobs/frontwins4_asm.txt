@@ -1,0 +1,4 @@
+re/decomp/frontwins/asm
+ModPackage::getSteamTagName
+ModPackage::calculateSteamTags
+ModCategories::.*

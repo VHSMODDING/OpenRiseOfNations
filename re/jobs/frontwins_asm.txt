@@ -1,0 +1,8 @@
+re/decomp/frontwins/asm
+TutorialWin::.*
+AboutBox::.*
+Popup::.*
+BasePop::on_redraw
+BasePop::calculate_dimensions
+BasePop::init
+WorkshopWin::.*
