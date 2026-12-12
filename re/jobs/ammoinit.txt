@@ -1,0 +1,2 @@
+re/decomp/ammoinit
+Ammo::init

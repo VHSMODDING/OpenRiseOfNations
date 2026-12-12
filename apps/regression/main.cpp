@@ -185,6 +185,23 @@ int main(int argc, char** argv) {
   const int counter = g->ammo_counter;
   for (int i = 0; i < 100; i++) wall_inc_time(*g, *b);
   check(g->ammo_counter > counter, "anti-air animation emits projectiles");
+  {  // squad regeneration: healing overflow re-creates a dead uber member (Unit::repair_damage)
+    auto r = make();
+    int ut = -1;
+    for (int t = 50; t < 402 && ut < 0; t++)
+      if (r->type(t).loaded && r->type(t).uber_size >= 2 && r->type(t).domain == 0 && r->type(t).attack > 0) ut = t;
+    const City& c0 = r->cities[0][0]; const Build* cb = r->build(0, c0.o);
+    const int cap = ut >= 0 ? init_unit(*r, 0, ut, cb->x + 1500, cb->y + 1500) : -1;
+    Unit* cu = cap >= 0 ? r->unit(0, cap) : nullptr;
+    const int before = cu ? unit_curr_uber_size(*r, *cu) : 0;
+    Unit* last = cu;
+    while (last && last->o_down >= 0) last = r->unit(0, last->o_down);
+    if (last && last != cu) unit_close(*r, *last, 0, -1, 0.f);
+    const int dead = cu ? unit_curr_uber_size(*r, *cu) : 0;
+    if (cu) unit_repair_damage(*r, *cu, 100000);
+    check(cu && before >= 2 && dead == before - 1 && unit_curr_uber_size(*r, *cu) == before,
+          "healing regenerates dead squad members");
+  }
   {  // pushers: a general (hero) shoves an idle friendly soldier out of its circles (Unit::detect_boat_collision)
     auto p = make();
     const City& c0 = p->cities[0][0]; const Build* cb = p->build(0, c0.o);

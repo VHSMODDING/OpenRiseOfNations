@@ -1286,23 +1286,9 @@ bool chain_damaged(const Game& g, const Unit& u) {
 	return false;
 }
 
-// Unit::repair_damage(hp, show, conquest) @60de10, the damage part: heals `hp` down the chain (the overflow of one
-// member goes to the next). TODO(combat-spec 7.3): regenerating dead members (find_free + Unit::init with the guys'
-// RNG draws) is not ported.
-void repair_chain(Game& g, Unit& u, int32_t hp) {
-	Unit* m = &u;
-	for (int guard = 0; m && hp > 0 && guard < kUnitLimit; guard++) {
-		const int32_t left = hp - m->damage;
-		if (m->damage != 0) {
-			m->damage = std::min(m->damage, obj_hits(g, *m));
-			m->damage = m->damage > hp ? m->damage - hp : 0;
-			m->damage_frac = 0;
-		}
-		hp = left;
-		m = m->o_down >= 0 ? g.unit(u.who, m->o_down) : nullptr;
-		if (m && !m->alive()) break;
-	}
-}
+// Unit::repair_damage(hp, show, conquest) @60de10 without the CTW card bonus (no cards are kept) and the heal underlay
+// (presentation). See unit_repair_damage.
+void repair_chain(Game& g, Unit& u, int32_t hp) { unit_repair_damage(g, u, hp); }
 
 // The territory owner of the unit's wcoord (WData.who), -1 for none.
 int32_t territory_at(const Game& g, const Unit& u) {
@@ -1318,6 +1304,56 @@ void heal_tick(Game& g, Unit& u, int32_t rate, bool clear_aztec) {
 }
 
 }  // namespace
+
+void unit_repair_damage(Game& g, Unit& u, int32_t hp) {
+	const int32_t left = hp - u.damage;  // before the clamp
+	if (u.damage != 0) {
+		const int32_t h = obj_hits(g, u);
+		if (h < u.damage) u.damage = h;
+		u.damage = hp < u.damage ? u.damage - hp : 0;
+		u.damage_frac = 0;
+	}
+	if (left <= 0) return;
+	// The overflow goes down the chain to the next living member...
+	if (u.o_down >= 0) {
+		Unit* d = g.unit(u.who, u.o_down);
+		if (d && d->alive()) {
+			unit_repair_damage(g, *d, left);
+			return;
+		}
+	}
+	// ... or regenerates the dead member kept at the chain's tail (slot o_down), outside combat or in a garrison.
+	const int32_t uber = u.ptype->uber_size;
+	if (unit_curr_uber_size(g, u) >= uber || (u.inside_up < 0 && (u.unit_masks & umask::kInCombat))) return;
+	const int32_t who = u.who;
+	const int32_t s = find_free(g, who, 0, kUnitLimit, u.o_down);
+	if (s < 0) return;
+	Unit* n = g.unit(who, s);
+	if (!n) return;
+	const int16_t down = n->o_down, up = n->o_up;
+	unit_init(g, *n, who, u.type, s, u.x, u.y);  // vslot 0x8c Unit::init (Guy::init_real draws per guy)
+	n->o_up = up, n->o_down = down;
+	n->damage = obj_hits(g, u) / std::max(1, uber);
+	n->stance = u.stance;
+	n->unit_masks = u.unit_masks;
+	if (u.inside_up < 0) {
+		int32_t x = n->x, y = n->y;
+		find_nearby_spot(g, *n->ptype, n->x, n->y, &x, &y, 0, -1, 0, 0x55555555u, kFilterNotMe, n->o, who, 0, 0, -1, 0, -1);
+		add_move_order(g, *n, x, y, 1, false, kQueueNew, false, -1, -1);
+	} else {
+		insert_inside(g, *n, u.inside_up, u.inside_up_who);
+	}
+	// The member's group refreshes its entry (GroupData::member, then kill + add). (Selection and hotkey groups
+	// are the front end's.)
+	if (u.group >= 0 && size_t(u.group) < g.groups.g.size()) {
+		Group& gr = g.groups.g[size_t(u.group)];
+		if (group_member(g, gr, u.o, who)) {
+			group_kill(g, gr, u.o, who, 0, 0);
+			group_add(g, gr, u.o, who, 0, 0);
+		}
+	}
+	unit_repair_damage(g, *n, left);
+}
 
 void process_healing(Game& g, Unit& u) {
 	// Unit::process_healing @5e0670 (re/decomp/heal). Captains only, never aircraft, only when damaged.
