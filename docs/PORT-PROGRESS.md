@@ -6,9 +6,8 @@
 > (`docs/STATUS.md` a été fusionné ici le 2026-12-01.)
 
 Dernière mise à jour : 2026-12-12. Branche locale : `main`. Dépôt : `VHSMODDING/OpenRiseOfNations`.
-État git au 2026-12-12 (audit) : `main` a 7 commits non poussés (c7ca185..5a30102) et 1 commit distant à récupérer
-(56b5802, README) ; 33 fichiers modifiés et des fichiers neufs non commités (`apps/regression/`, `engine/sim/checksum.*`,
-`apps/shared/tutorialwin.*`, `workshopwin.*`), dont `build-mac.sh` dépend déjà. Dernière release publiée : v0.1.1 ;
+État git au 2026-12-12 (soir) : `main` a 25 commits non poussés (c7ca185..éditeurs) et 1 commit distant à
+récupérer (56b5802, README) ; arbre de travail propre après le commit des éditeurs. Dernière release publiée : v0.1.1 ;
 `VERSION` = 1.0.0 (release en attente).
 
 ## Objectif
@@ -2224,3 +2223,5 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   par clic, liste des scénarios).
 - Contrôles : `ron-regression` 55/55 (nouveau test d'aller-retour .scx), europe 3000 images déterministe, ctw-check
   sur les quatre cartes : code 0, `build-mac.sh` et build Windows : code 0.
+- App reconditionnée (`SKIP_BUILD=1 package-mac.sh`) : `build/OpenRiseOfNations.app` (arm64 seulement, le binaire
+  venant du build local ; `UNIVERSAL=1 bash build-mac.sh` avant une release pour Intel) et `OpenRiseOfNations-1.0.0.dmg`.
