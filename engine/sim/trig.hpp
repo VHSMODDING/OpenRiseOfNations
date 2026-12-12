@@ -16,6 +16,9 @@ int32_t vector_dist(int32_t dx, int32_t dy);
 
 // find_angle @0092d130: the angle of the displacement (dx, dy). (0, 0) -> 0x80000000.
 uint32_t find_angle(int32_t dx, int32_t dy);
+// angle_to_degrees @a28e00 (rounded whole degrees) and fast_angle_to_degrees @a28f70 (top byte only); ctw_armies.cpp.
+int32_t angle_degrees(uint32_t a);
+int32_t fast_angle_degrees(uint32_t a);
 
 // sin_table @00a46a00 on an angle as passed in ECX (no folding), radius r (EDX).
 int32_t sin_table(uint32_t a, int32_t r);

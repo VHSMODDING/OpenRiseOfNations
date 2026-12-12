@@ -121,6 +121,10 @@ void build_tactical(ron::sim::CtwGame& g) {
 	            res.bonus_amt, res.bonus_text.empty() ? "" : (" \"" + res.bonus_text.substr(0, 40) + "\"").c_str(),
 	            g.reinforcements.size(), g.reinforcements.empty() ? -1 : g.reinforcements[0].time);
 	for (const std::string& e : rep.errors) std::printf("          script error: %s\n", e.c_str());
+	if (game->scripts) {
+		for (const std::string& m : game->scripts->messages) std::printf("          script: %s\n", m.c_str());
+		for (const auto& [name, n] : game->scripts->todo_calls) std::printf("          script todo: %s x%d\n", name.c_str(), n);
+	}
 	if (g.battle.barbarian_tribe >= 0)
 		std::printf("          barbarians: tribe %d %s (%s)\n", g.battle.barbarian_tribe,
 		            ron::bhs::to_utf8(rules.tribes[size_t(g.battle.barbarian_tribe)].name).c_str(),

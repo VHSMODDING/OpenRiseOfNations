@@ -1,0 +1,6 @@
+re/decomp/misc_sf
+Leader::set_age$
+City::set_name$
+ObjectData::get_inside$
+Group::action_air_patrol$
+SpellType::cast_to_arms$

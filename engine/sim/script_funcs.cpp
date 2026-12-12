@@ -753,6 +753,7 @@ void install_script_funcs(ScriptHost& h) {
 	sf::install_mutation_funcs(h);
 	sf::install_order_funcs(h);
 	sf::install_ui_funcs(h);
+	sf::install_extra_funcs(h);
 }
 
 }  // namespace ron::sim

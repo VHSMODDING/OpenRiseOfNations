@@ -6,7 +6,10 @@
 // +0x7f0 att / +0x7f4 anti_att, refreshed by Leader::calc_*). Not ported yet: scenario attrition-free circles,
 // supply wagons and the generals that supply (Supplies::find_supply, has_general), the CTW conquest bonus, and the
 // "attrition" messages / sound (UI only).
+#include <cstdlib>
+
 #include "sim/attrition.hpp"
+#include "sim/trig.hpp"
 
 #include <algorithm>
 
@@ -115,7 +118,11 @@ void unit_process_attrition(Game& g, Unit& u) {
 	u.attrition = 0;
 	const int32_t who = u.who, t = territory_owner(g, u);
 	const Leader& me = g.leaders[size_t(who)];
-	// TODO(combat-spec 7.4): ScenarioData::attrition_free_points (scenario circles without attrition).
+	// ScenarioData::attrition_free_points[who] (set_attrition_free_point): no attrition within a circle (tiles).
+	for (const auto& pt : g.scen.attrition_free_points[size_t(who)]) {
+		const int32_t tx = (u.x >> 6) / 3, ty = (u.y >> 6) / 3;
+		if (vector_dist(std::abs(tx - pt[0]), std::abs(ty - pt[1])) <= pt[2]) return;
+	}
 	if (t < 0) {
 		if (me.neutral_attrition == 0) return;
 		if (u.ptype->domain != 1) u.attrition = int16_t(me.neutral_attrition);

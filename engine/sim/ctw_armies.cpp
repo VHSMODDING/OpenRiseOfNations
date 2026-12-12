@@ -242,6 +242,11 @@ int32_t army_type_index(const Game& game, const std::string& name) {
 
 }  // namespace
 
+int32_t angle_degrees(uint32_t a) { return angle_to_degrees(a); }
+
+// fast_angle_to_degrees @a28f70: the 256-entry table of angle_to_degrees(i << 24), indexed by the top byte.
+int32_t fast_angle_degrees(uint32_t a) { return angle_to_degrees((a >> 24) << 24); }
+
 // ScenarioEditor::add_unit @99c750 without the selection: `num` units of `type` for `who` near (x, y) (units,
 // 0x300 a wcoord) within `radius` (<= 0: 0xc00), into `grp` (null: a group of its own). Land units on water come
 // in transport barges (the barges join `grp`); aircraft need an airfield or a carrier (not ported).

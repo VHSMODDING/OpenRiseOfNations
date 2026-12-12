@@ -282,6 +282,15 @@ void ctw_build_battle(Game& game, CtwGame& g) {
 	const CtwBattle& b = g.battle;
 	const CtwBattleStyle* st = ctw_battle_style(g);
 	if (b.time_limit == 8 && b.custom_time_limit > 0) game.scen.custom_time_limit = b.custom_time_limit;
+	// MapScenario::make @68c8f0 (custom battle maps): the style's player then AI start, each when inside the map.
+	if (st && !st->custom_map.empty()) {
+		game.start_locs.clear();
+		auto add = [&game](int32_t x, int32_t y) {
+			if (x >= 0 && y >= 0 && x < game.world.tile_xs && y < game.world.tile_ys) game.start_locs.push_back({x >> 2, y >> 2});
+		};
+		add(st->player_start_x, st->player_start_y);
+		add(st->ai_start_x, st->ai_start_y);
+	}
 	// (setup_scenario_diplo is the Setup's teams: net::ctw_battle_setup.)
 	for (int32_t who = 0; who < 8; ++who)
 		if (valid(game, who)) scenario_bonuses(game, g, who);

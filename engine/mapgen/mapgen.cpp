@@ -661,6 +661,7 @@ Scenario generate(const GameFiles& files, const Params& in) {
 		sc.players.push_back(pl);
 		const int cx = cities[size_t(i)][0] * 768 + 384, cy = cities[size_t(i)][1] * 768 + 384;
 		sc.camera_x[size_t(i)] = cx, sc.camera_y[size_t(i)] = cy;
+		sc.start_locs.push_back({cities[size_t(i)][0], cities[size_t(i)][1]});  // World::add_starting_location
 		if (p.start_town >= 1) {
 			ScenarioBuilding b;
 			b.who = i, b.o = 2000, b.type = p.start_town == 3 ? "Large City" : "Small City", b.cx = cx, b.cy = cy;
