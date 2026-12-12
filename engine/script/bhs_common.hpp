@@ -82,6 +82,7 @@ int wcsicmp_c(const U16& a, const U16& b);
 inline bool ieq(const U16& a, const U16& b) { return a.size() == b.size() && wcsicmp_c(a, b) == 0; }
 U16 to_u16(const std::string& latin1_or_ascii);
 std::string to_utf8(const U16& s);
+U16 utf8_to_u16(const std::string& s);  // UTF-8 text (BMP); bytes that are not UTF-8 read as Latin-1
 
 // Numeric text conversions of the original's String class.
 int32_t convert_int(const U16& s);         // String::convert_int: 0x / 0b / 0d prefixes, else _wtoi

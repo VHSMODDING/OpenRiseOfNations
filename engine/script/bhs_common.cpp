@@ -134,6 +134,26 @@ U16 to_u16(const std::string& s) {
 	return out;
 }
 
+U16 utf8_to_u16(const std::string& s) {
+	U16 out;
+	out.reserve(s.size());
+	for (size_t i = 0; i < s.size();) {
+		const unsigned char c = static_cast<unsigned char>(s[i]);
+		auto cont = [&](size_t k) { return i + k < s.size() && (static_cast<unsigned char>(s[i + k]) & 0xC0) == 0x80; };
+		if (c >= 0xE0 && c < 0xF0 && cont(1) && cont(2)) {
+			out += char16_t(((c & 0x0F) << 12) | ((s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F));
+			i += 3;
+		} else if (c >= 0xC0 && c < 0xE0 && cont(1)) {
+			out += char16_t(((c & 0x1F) << 6) | (s[i + 1] & 0x3F));
+			i += 2;
+		} else {
+			out += char16_t(c);  // ASCII, or a byte that is not UTF-8: kept as Latin-1
+			i += 1;
+		}
+	}
+	return out;
+}
+
 std::string to_utf8(const U16& s) {
 	std::string out;
 	for (char16_t c : s) {

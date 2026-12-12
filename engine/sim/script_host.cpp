@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "assets/xml.hpp"
 #include "script/bhs_builtins.hpp"
 #include "script/bhs_compiler.hpp"
 #include "sim/fog.hpp"
@@ -196,6 +197,82 @@ ScriptEvent& push_event(Game& g, ScriptEvent::Kind k) {
 	return p.events.back();
 }
 }  // namespace sf
+
+// ---------------------------------------------------------------- profile XML files (open_file / close_file)
+
+namespace {
+std::string& profile_dir_ref() {
+	static std::string d;
+	return d;
+}
+
+std::shared_ptr<ScriptHost::XmlNode> to_node(const ron::XmlElement& e) {
+	auto n = std::make_shared<ScriptHost::XmlNode>();
+	n->name = e.name;
+	for (const auto& kv : e.raw_attrs) n->attribs.push_back({bhs::utf8_to_u16(kv.first), bhs::utf8_to_u16(kv.second)});
+	auto t = e.attrs.find("#text");
+	if (t != e.attrs.end()) n->text = bhs::utf8_to_u16(t->second);
+	for (const ron::XmlElement& c : e.children) n->children.push_back(to_node(c));
+	return n;
+}
+
+std::string escape(const std::string& v) {
+	std::string o;
+	for (char c : v) {
+		if (c == '&') o += "&amp;";
+		else if (c == '<') o += "&lt;";
+		else if (c == '>') o += "&gt;";
+		else if (c == '"') o += "&quot;";
+		else o += c;
+	}
+	return o;
+}
+
+void write_node(std::string& out, const ScriptHost::XmlNode& n, int depth) {
+	const std::string pad(size_t(depth) * 2, ' ');
+	const std::string name = n.name.empty() ? std::string("root") : n.name;
+	out += pad + "<" + name;
+	for (const auto& kv : n.attribs) out += " " + bhs::to_utf8(kv.first) + "=\"" + escape(bhs::to_utf8(kv.second)) + "\"";
+	if (n.children.empty() && n.text.empty()) {
+		out += "/>\n";
+		return;
+	}
+	out += ">";
+	if (!n.text.empty()) out += escape(bhs::to_utf8(n.text));
+	if (!n.children.empty()) {
+		out += "\n";
+		for (const auto& c : n.children) write_node(out, *c, depth + 1);
+		out += pad;
+	}
+	out += "</" + name + ">\n";
+}
+}  // namespace
+
+void set_script_profile_dir(const std::string& dir) { profile_dir_ref() = dir; }
+const std::string& script_profile_dir() { return profile_dir_ref(); }
+
+std::shared_ptr<ScriptHost::XmlNode> read_profile_xml(const std::string& name) {
+	if (profile_dir_ref().empty() || name.empty()) return nullptr;
+	std::ifstream f(profile_dir_ref() + name, std::ios::binary);
+	if (!f) return nullptr;
+	const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	try {
+		const ron::XmlElement doc = ron::parse_xml(text);
+		for (const ron::XmlElement& c : doc.children) return to_node(c);  // the document element
+	} catch (...) {
+	}
+	return nullptr;
+}
+
+bool write_profile_xml(const std::string& name, const ScriptHost::XmlNode& root) {
+	if (profile_dir_ref().empty() || name.empty()) return false;
+	std::string out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+	write_node(out, root, 0);
+	std::ofstream f(profile_dir_ref() + name, std::ios::binary | std::ios::trunc);
+	if (!f) return false;
+	f << out;
+	return bool(f);
+}
 
 // ---------------------------------------------------------------- loading
 
