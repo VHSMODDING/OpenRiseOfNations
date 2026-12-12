@@ -148,26 +148,6 @@ void remove_from_inside(Game& g, Unit& u) {
 	add_to_world(g, u);
 }
 
-namespace {
-
-void unit_set_stance(Game& g, Unit& u, int32_t s) {
-	Unit* c = &u;
-	for (int guard = 0; c->o_up >= 0 && guard < 64; guard++) {
-		Unit* p = g.unit(c->who, c->o_up);
-		if (!p) break;
-		c = p;
-	}
-	for (int guard = 0; c && guard < 64; guard++) {
-		c->stance = int8_t(s);
-		if (c->o_down < 0) break;
-		Unit* d = g.unit(c->who, c->o_down);
-		if (!d || !d->alive()) break;
-		c = d;
-	}
-}
-
-}  // namespace
-
 void unit_go_inside(Game& g, Unit& u, int32_t o, int32_t who) {
 	Unit* c = &u;
 	for (int guard = 0; c->o_up >= 0 && guard < 64; guard++) {  // followers go inside through their captain

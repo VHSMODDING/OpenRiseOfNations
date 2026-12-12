@@ -127,5 +127,7 @@ void add_group_move_order(Game& g, Unit& u, int32_t ux, int32_t uy, uint32_t ang
 int32_t do_group_move(Game& g, Unit& u, Order& m);  // Unit::do_group_move @5e79a0
 void ungroup_move_order(Game& g, Unit& u);          // Unit::ungroup_move_order @5fd140
 void unit_kill_group_move(Game& g, Unit& u, int32_t id);  // Unit::kill_group_move @5e3400
+void unit_kill_group_order(Game& g, Unit& u, int32_t id);  // Unit::kill_group_order @5e3310
+void group_kill_group_order(Game& g, Group& gr, int32_t id);  // Group::kill_group_order @710aa0
 
 }  // namespace ron::sim

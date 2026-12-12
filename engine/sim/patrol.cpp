@@ -53,11 +53,16 @@ void group_action_patrol(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q) {
 	const int32_t lo = gr.list[size_t(li)];
 	Unit* L = g.unit(who, lo);
 	if (!L) return;
-	if (unit_is_plane(*L)) {
+	// GroupData::count(COUNT_DOMAIN, 4): any live plane in the group also sends it to action_air_patrol.
+	bool planes = unit_is_plane(*L);
+	for (int32_t i = 0; !planes && i < gr.num; i++) {
+		const Unit* m = g.unit(who, gr.list[size_t(i)]);
+		planes = m && m->alive() && unit_is_plane(*m);
+	}
+	if (planes) {
 		group_action_launch_patrol(g, gr, x, y, qq);  // action_air_patrol
 		return;
 	}
-	// TODO(orders): GroupData::count(COUNT_DOMAIN, 4) != 0 also sends the group to action_air_patrol.
 	int32_t fx = L->x, fy = L->y;
 	bool append = false;
 	if (qq == kQueueLast) {

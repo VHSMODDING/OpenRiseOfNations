@@ -1620,23 +1620,24 @@ void ungroup_move_order(Game& g, Unit& u) {
 	}
 }
 
-void unit_kill_group_move(Game& g, Unit& u, int32_t id) {
-	// Unit::kill_group_move @5e3400, with the original's list iterator: walk front -> newest; a pathed move clears
-	// its pathed bit and kills the CURRENT path; a matching group move kills the CURRENT (front) order, after which
-	// the walk resumes from where update_action left the iterator.
+// Unit::kill_group_move @5e3400 (moves_only) and Unit::kill_group_order @5e3310, with the original's list iterator:
+// walk front -> newest; a pathed move clears its pathed bit and kills the CURRENT path; a matching group order kills
+// the CURRENT (front) order, after which the walk resumes from where update_action left the iterator.
+// kill_group_move skips GROUP_ATTACK_TO and non-move group orders; kill_group_order takes every group order of `id`.
+static void kill_group_walk(Game& g, Unit& u, int32_t id, bool moves_only) {
 	if (u.orders.empty()) return;
 	size_t cur = 0;
 	for (int guard = 0; guard < 4096; guard++) {
 		size_t at = cur;
 		{
 			Order& o = u.orders[cur];
-			if (order_is_move(o.type) && o.type != kGroupAttackTo && order_is_pathed(o)) {
+			if (order_is_move(o.type) && (!moves_only || o.type != kGroupAttackTo) && order_is_pathed(o)) {
 				o.flags &= uint8_t(~orderflag::kPathed);
 				kill_current_path(g, u);
 			}
 		}
 		const Order& o = u.orders[cur];
-		if (order_is_group(o.type) && o.id == id && order_is_move(o.type) && o.type != kGroupAttackTo) {
+		if (order_is_group(o.type) && o.id == id && (!moves_only || (order_is_move(o.type) && o.type != kGroupAttackTo))) {
 			kill_current_order(g, u, false);
 			if (u.orders.empty()) return;
 			// update_action's stop node
@@ -1652,5 +1653,8 @@ void unit_kill_group_move(Game& g, Unit& u, int32_t id) {
 		cur = at + 1;
 	}
 }
+
+void unit_kill_group_move(Game& g, Unit& u, int32_t id) { kill_group_walk(g, u, id, true); }
+void unit_kill_group_order(Game& g, Unit& u, int32_t id) { kill_group_walk(g, u, id, false); }
 
 }  // namespace ron::sim

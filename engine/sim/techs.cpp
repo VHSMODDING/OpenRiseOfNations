@@ -596,7 +596,9 @@ void track_unit_type(Game& g, int32_t who, int32_t t, int32_t d, int32_t o) {
 	else if (t == ptype::kScholars || t == ptype::kScholarsKorean) l.scholars += d;    // TypeData::is_scholar
 	else if (ty.role & 0x10) l.scouts += d;
 	if (o >= 0 && is_t(g, t, ptype::kMilitia)) {
-		// UnitData +0x54 (the type the militia was made from): TODO(spells) — no unit records it yet.
+		// UnitData +0x54 `rare`: the type the militia was made from (cast_retype); scholars turned militia count.
+		const Unit* u = g.unit(who, o);
+		if (u && u->rare >= 0 && is_t(g, u->rare, ptype::kScholars)) l.scholar_militia += d;
 		return;
 	}
 	if (is_t(g, t, 0x4b /*SPECIALFORCES*/)) {
@@ -946,7 +948,7 @@ void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notif
 			bucket_add(g, who, k, amt);
 			if (g.info.starting_resources == 8) l.bucket[size_t(k)] = 99999;
 		}
-		// Goods made obsolete by t (stock data: none) would be sold down to 100: TODO(economy) Leader::action_sell.
+		// Goods made obsolete by t would be sold down to 100 (Leader::action_sell); no stock tech obsoletes a good.
 		if (t == ptype::kClassicalAge && has_tribe_bonus(g, who, 5) && cst(g, "greek_delay_knowledge") != 0) {
 			int32_t amt = g.starting[3];
 			if (g.info.game_rules == 8 && g.info.team[size_t(who & 7)] == 0) amt = (g.info.starting_resources2 + 1) * amt;
@@ -957,7 +959,7 @@ void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notif
 	// 14.
 	if (is_epoch_type(t) && T.cat == 1 && l.epoch[1] == cst(g, "ctw_wonder_min_civics")) {
 		calc_pop_cap(g, who);
-		// TODO(combat-spec 10 step 7): calc_anti_attrition, calc_attrition.
+		// (calc_anti_attrition / calc_attrition: computed on demand, attrition.cpp.)
 		regions_fix_all_borders(g);
 	}
 	// 15-18. Fog bonuses.
@@ -969,11 +971,20 @@ void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notif
 	if (g.type(ptype::kExploreMapBonus).preq[0] == t) l.flags |= leaderflag::kExploreMap;
 	if (get_preq(g, ptype::kRevealEnemyBonus, 0, who) == t) l.flags |= leaderflag::kRevealEnemy;
 	if (get_preq(g, ptype::kActivePingBonus, 0, who) == t) l.flags |= leaderflag::kActivePing;
-	// 19. World Government: assimilate own captured cities. TODO(victory): Leader::defeat of capital-less leaders.
+	// 19. World Government: assimilate own captured cities; every other leader whose capital (capital elimination:
+	// LeaderData::has_capital @6d54c0 / holds_capital) is held by us or an ally of ours is defeated.
 	if (get_preq(g, ptype::kGlobalGovernmentBonus, 0, who) == t) {
 		for (int32_t c = 0; c < l.city_mark && size_t(c) < g.cities[size_t(who)].size(); c++) {
 			City& ct = g.cities[size_t(who)][size_t(c)];
 			if (ct.valid() && ct.race != who) city_assimilate(g, who, c);
+		}
+		if (g.info.elimination == 1) {
+			for (int32_t p = 0; p < 8; p++) {
+				if (p == who) continue;
+				int32_t c = -1, w = p;
+				find_capital(g, p, &c, &w, -1, -1);
+				if (w != p && (w == who || is_ally(g, who, w))) leader_defeat(g, p, 1, who, 1);
+			}
 		}
 	}
 	// 20.
@@ -1193,10 +1204,11 @@ void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notif
 	if (rush_end && g.info.team_style != 0 && g.info.team_style != 8 && g.info.team_style != 11) {
 		for (int32_t p = 0; p < 8; p++) {
 			if (!(L(g, p).flags & leaderflag::kValid)) continue;
-			L(g, p).attrition_stamp3 = L(g, p).attrition_stamp3;  // +0x1f4 attrition_stamp = 0: TODO(state)
+			g.attrition_warn_frame[size_t(p)] = 0;  // Leader +0x1f4
+			if (is_neutral(g, p)) continue;
 			for (int32_t q = 0; q < 8; q++) {
-				if (q == p || !(L(g, q).flags & leaderflag::kValid)) continue;
-				if (!is_ally(g, p, q) && !is_enemy(g, p, q)) L(g, p).diplo[size_t(q)] = 0;  // TODO: Leader::set_diplo side effects
+				if (q == p || !(L(g, q).flags & leaderflag::kValid) || is_neutral(g, q)) continue;
+				if (!is_ally(g, p, q) && !is_enemy(g, p, q)) leader_set_diplo(g, p, q, 0);
 			}
 		}
 	}
@@ -1206,8 +1218,7 @@ void gain_tech(Game& g, int32_t who, int32_t t, int32_t x, int32_t y, bool notif
 			Unit* u = g.unit(who, o);
 			if (!u || !u->alive()) continue;
 			unit_update_gpiece(g, *u);
-			// TODO(garrison): the original also re-places garrisoned units; only units on the map are moved here.
-			if (u->on_map()) unit_set_new_location(g, *u, u->x, u->y, true, true);
+			unit_set_new_location(g, *u, u->x, u->y, true, true);  // garrisoned units too (no world move off the map)
 		}
 		// Wall::update_gpiece for every building (presentation, 7.14 open question 3).
 	}

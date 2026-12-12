@@ -1,0 +1,5 @@
+re/decomp/todos3
+Unit::check_target_path.*
+ScenarioFuncSet::get_spell_name.*
+Leader::process_leader_options.*
+CommandPackage::process_leader_options.*

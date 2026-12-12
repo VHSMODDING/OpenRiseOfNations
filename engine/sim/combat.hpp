@@ -79,6 +79,7 @@ int32_t unit_recharge(const Game& g, const Unit& u, int32_t* sup);
 // get_combat_stance: UnitData @610a30 / BuildData @62e0f0 (STAND_GROUND for types without a COMBAT stance type).
 int32_t get_combat_stance(const Game& g, const Object& ob);
 int32_t unit_stance_type(const Type& t);  // UnitTypeData::get_stance_type @61d350
+void unit_set_stance(Game& g, Unit& u, int32_t s);  // Unit::set_stance(s, 0) @605310 (the whole uber chain)
 // Captain chain: UnitData::get_captain @610ab0 (self for buildings), curr_uber_size @60a760.
 int32_t obj_captain(const Game& g, const Object& ob);
 int32_t unit_curr_uber_size(const Game& g, const Unit& u, bool from_here = false);

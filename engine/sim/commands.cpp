@@ -222,13 +222,50 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 			action_respond(g, c.who, c.whom, g.leaders[size_t(c.who)].dip[size_t(c.whom)].agree == 1 ? 0 : 2);
 		return;
 	case Verb::LeaderOptions:
-		// TODO(spec): process_leader_options also applies stances (Unit::set_stance); only the options are kept.
+		// process_leader_options @9441d0: store the options, then push changed stances to the units and buildings.
 		if (c.who >= 0 && c.who < kNumLeaders) {
 			Leader& l = g.leaders[size_t(c.who)];
+			const int32_t who = c.who;
+			const int32_t old_peasants = l.opt_peasants, old_buildings = l.opt_buildings;
+			const uint32_t old_flags = l.options_flags;
 			l.opt_peasants = c.peasants;
 			l.opt_peasants_wait = c.peasants_wait;
 			l.opt_buildings = c.buildings;
 			l.options_flags = c.option_flags;
+			auto units = [&](auto&& fn) {
+				for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
+					Unit* u = g.unit(who, o);
+					if (u && u->alive()) fn(*u);
+				}
+			};
+			auto builds = [&](int32_t st, int32_t v) {  // Build +0x7e for the buildings of stance type st
+				for (int32_t o = kBuildBase; o < g.objects[size_t(who)].build_mark; o++) {
+					Build* b = g.build(who, o);
+					if (b && b->alive() && build_stance_type(g, b->type) == st) b->stance = int8_t(v);
+				}
+			};
+			if (old_peasants != l.opt_peasants) {  // citizens (0x32 / 0x33) and the worker buildings
+				units([&](Unit& u) { if (u.type == ptype::kPeasants || u.type == ptype::kPeasantsKorean) unit_set_stance(g, u, l.opt_peasants); });
+				builds(kStanceWorker, l.opt_peasants);
+			}
+			if (old_buildings != l.opt_buildings) {  // combat units (the stance byte alone) and combat buildings
+				units([&](Unit& u) { if (unit_stance_type(*u.ptype) == kStanceCombat) u.stance = int8_t(l.opt_buildings); });
+				builds(kStanceCombat, l.opt_buildings);
+			}
+			if (((old_flags ^ l.options_flags) & 2) != 0) {  // is(0x45): UNIT_CAN_TRANSPORT
+				units([&](Unit& u) {
+					if (!type_is(*u.ptype, 0x45)) return;
+					if (!(l.options_flags & 2)) u.unit_masks &= ~umask::kCanTransport;
+					else if (l.flags & 0x700) u.unit_masks |= umask::kCanTransport;
+				});
+			}
+			// Packers (bit 3) and casters (bit 4): stance 1 when the bit is clear.
+			for (const auto& [bit, st] : {std::pair<uint32_t, int32_t>{8, kStancePacker}, {0x10, kStanceCaster}}) {
+				if (((old_flags ^ l.options_flags) & bit) == 0) continue;
+				const int32_t v = (l.options_flags & bit) == 0 ? 1 : 0;
+				units([&](Unit& u) { if (unit_stance_type(*u.ptype) == st) unit_set_stance(g, u, v); });
+				builds(st, v);
+			}
 		}
 		return;
 	case Verb::Ping: {

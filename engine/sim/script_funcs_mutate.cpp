@@ -900,25 +900,18 @@ void install_mutation_funcs(ScriptHost& h) {
 		const int32_t w = g.local_play;
 		if (uint32_t(w) >= 8) return make_int(-1);
 		Leader& l = g.leaders[size_t(w)];
-		if (lv != l.worker_stance) {
+		if (lv != l.opt_peasants) {
 			for (int32_t o = 0; o < g.objects[size_t(w)].unit_mark; o++) {
 				Unit* u = unit_at(g, w, o);
 				if (!u || !(u->flags & objflag::kValid) || (u->type != 50 && u->type != 51)) continue;
-				// Unit::set_stance(lv, 0): the stance of the whole chain from the captain.
-				Unit* q = unit_at(g, w, get_captain(g, w, o));
-				for (int guard = 0; q && guard < 64; guard++) {
-					q->stance = int8_t(lv);
-					if (q->o_down < 0) break;
-					q = unit_at(g, w, q->o_down);
-					if (q && !(q->flags & objflag::kValid)) break;
-				}
+				unit_set_stance(g, *u, lv);
 			}
 			for (int32_t o = kBuildBase; o < g.objects[size_t(w)].build_mark; o++) {
 				Build* b = build_at(g, w, o);
 				if (b && (b->flags & objflag::kValid) && build_stance_type(g, b->type) == 1) b->stance = int8_t(lv);
 			}
 		}
-		l.worker_stance = int8_t(lv);  // leader_options[who] +4
+		l.opt_peasants = lv;  // leader_options[who] +4
 		return make_int(1);
 	});
 

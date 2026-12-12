@@ -1,0 +1,4 @@
+re/decomp/todos3
+Unit::set_stance.*
+UnitTypeData::get_stance_type.*
+BuildTypeData::get_stance_type.*

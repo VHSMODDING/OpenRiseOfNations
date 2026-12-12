@@ -33,7 +33,7 @@ int32_t do_follow(Game& g, Unit& u, Order& o);
 void add_attack_ground_order(Game& g, Unit& u, int32_t x, int32_t y, QueuePos q, bool expl, int32_t attack_unit,
                              int32_t accuracy);
 // Group::action_attack_ground: units that can attack the ground fire at (x, y) (not in a peaceful leader's
-// territory). TODO(air): plane groups go to action_air_attack_ground.
+// territory); planes and air bases go to action_air_attack_ground.
 void group_action_attack_ground(Game& g, Group& gr, int32_t x, int32_t y, QueuePos q);
 int32_t do_attack_ground(Game& g, Unit& u, Order& o);
 

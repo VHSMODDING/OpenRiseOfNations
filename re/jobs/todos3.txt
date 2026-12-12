@@ -1,2 +1,3 @@
-re/decomp/todos
-.*Build.*::can_make.*
+re/decomp/todos3
+LeaderData::has_capital.*
+LeaderData::is_neutral.*

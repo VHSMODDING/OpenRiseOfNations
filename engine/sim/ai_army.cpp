@@ -56,8 +56,12 @@ int32_t gcount(const Game& g, const Group& gr, int32_t kind, int32_t p) {
 		const Unit* u = ob->is_unit ? static_cast<const Unit*>(ob) : nullptr;
 		switch (kind) {
 		case kCountAttack:
-			// TODO(transports): a map barge (320) carrying an attack captain also counts.
 			if (ob->ptype->attack != 0 && (!u || u->o_up < 0)) n++;
+			else if (u && u->on_map() && type_is(*u->ptype, ptype::kTransportBarge) && u->inside_down >= 0) {
+				// A map barge counts when its first carried unit is an attack captain.
+				const Object* c = g.object(u->inside_down_who, u->inside_down);
+				if (c && c->alive() && c->ptype->attack != 0 && (!c->is_unit || static_cast<const Unit*>(c)->o_up < 0)) n++;
+			}
 			break;
 		case kCountSiege:
 			if (u && (u->ptype->unit_flags & 0x20000) && (u->unit_masks & 0x40001) != 0x40001) n++;

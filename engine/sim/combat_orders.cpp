@@ -48,22 +48,6 @@ bool grp_on_map(Game& g, const Group& gr) {
 	return false;
 }
 
-// Unit::kill_group_order: drop the group order `id` (moves through kill_group_move, GROUP_ATTACK at the front).
-void unit_kill_group_order(Game& g, Unit& u, int32_t id) {
-	unit_kill_group_move(g, u, id);
-	const Order* f = u.front();
-	if (f && order_is_group(f->type) && f->id == id) kill_current_order(g, u);
-}
-
-void group_kill_group_order(Game& g, Group& gr, int32_t id) {
-	// Group::kill_group_order @710aa0
-	group_normalize(g, gr);
-	for (int32_t i = 0; i < gr.num; i++) {
-		Unit* m = g.unit(gr.who, gr.list[size_t(i)]);
-		if (m && m->alive() && m->on_map()) unit_kill_group_order(g, *m, id);
-	}
-}
-
 // GroupData::get_max_range @711080 (siege = 1: siege members only; 0: non-siege only).
 int32_t group_get_max_range(Game& g, const Group& gr, int32_t siege) {
 	int32_t best = 0;
@@ -155,6 +139,15 @@ int32_t find_melee_pos(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t* rx, 
 }
 
 }  // namespace
+
+void group_kill_group_order(Game& g, Group& gr, int32_t id) {
+	// Group::kill_group_order @710aa0
+	group_normalize(g, gr);
+	for (int32_t i = 0; i < gr.num; i++) {
+		Unit* m = g.unit(gr.who, gr.list[size_t(i)]);
+		if (m && m->alive() && m->on_map()) unit_kill_group_order(g, *m, id);
+	}
+}
 
 // ---------------------------------------------------------------- activity / defend point
 
@@ -305,8 +298,7 @@ int32_t check_target_path(Game& g, Unit& u, Order& act) {
 	Object* T = obj_at(g, ox, whom);
 	if (!T || !obj_is_seen(g, *T, u.who, 0)) return 0;
 	if (t == kCastSpell) {
-		// TODO(spells): SpellTypeData::is_valid_target.
-		if (!T->alive()) {
+		if (!T->alive() || !spell_is_valid_target(g, act.spell, u.who, ox, whom)) {
 			repath(g, u);
 			kill_current_order(g, u);
 			return 1;

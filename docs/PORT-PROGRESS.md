@@ -2330,3 +2330,23 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - `capture.cpp` : Leader::blow_up_units fait sortir les unités en garnison ; scripts `num_garrisoned_in` /
   `building_full` pour les bases aériennes.
 - 56/56, europe déterministe.
+
+### 2026-12-12 — Passe sur les TODO (3) : options du chef, ordres de groupe, technologies
+
+- **Bug corrigé** : `Unit::think_peasant` lisait l'option `peasants` (+4, la posture des citoyens) comme délai de
+  mise au travail ; l'original lit `peasants_wait` (+8), comme `think_caravan` (vérifié dans les deux décompilations).
+- `CommandPackage::process_leader_options` @9441d0 porté en entier : postures des citoyens / unités de combat /
+  lanceurs / unités à déballer et des bâtiments qui les produisent, bit UNIT_CAN_TRANSPORT. La disposition
+  LeaderOption (PDB : +4 peasants, +8 peasants_wait, +0xc buildings, +0x10 flags) remplace les champs
+  `combat_stance` / `worker_stance` jamais écrits (Unit::init / Build::init lisent +0xc et +4).
+  `unit_set_stance` (Unit::set_stance @605310) partagé.
+- `Unit::kill_group_order` @5e3310 porté (distinct de kill_group_move : tous les ordres de groupe de l'id) ;
+  `find_new_target` l'utilise comme l'original.
+- Gouvernement mondial : défaite des chefs dont la capitale est tenue par nous ou un allié (LeaderData::has_capital
+  @6d54c0) ; fin de la paix du rush via `leader_set_diplo` (neutres exclus) ; changement d'âge : les unités en
+  garnison sont replacées aussi ; milice issue d'érudits comptée (Leader::track_unit_type @6e0dd0, +0x9f0).
+- Patrouille : un groupe contenant un avion passe par action_air_patrol (COUNT_DOMAIN 4) ; IA : une barge de
+  transport portant un capitaine d'attaque compte (COUNT_ATTACK) ; unités spéciales humaines : think_spellcaster au
+  premier tour d'inactivité puis toutes les 32 trames ; transport arrivé : action_eject_all sur un groupe local ;
+  check_target_path teste SpellTypeData::is_valid_target ; script `get_spell_name` rend le nom du sort.
+- 56/56, europe déterministe, CtW 4/4.

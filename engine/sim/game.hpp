@@ -46,8 +46,6 @@ struct Leader {
 	int32_t tribe = 0, color = 0, age = 0;
 	std::string name;
 	float plunder_scale = -1.0f;  // +0x914: set_plunder_scale (< 0 = not set; Unit / Build::plunder multiply by it)
-	// LeaderOptions: default stances per stance type (Unit::init reads them).
-	int8_t combat_stance = 0, worker_stance = 0;
 	uint32_t options_flags = 0;  // leader_options +0x1c (caster/packer defaults, transport bit 2)
 	int32_t units_built = 0;
 	// LeaderData +0x74 diplos[8] then +0x94 treaties[8], kept contiguous: the original indexes diplos by any leader

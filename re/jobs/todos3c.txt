@@ -1,0 +1,4 @@
+re/decomp/todos3
+Unit::find_new_target.*
+Group::kill_group_order.*
+Group::kill_group_move.*

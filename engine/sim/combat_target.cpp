@@ -866,8 +866,7 @@ int32_t find_new_target(Game& g, Unit& u, int32_t* whom, bool stand_ground) {
 	repath(g, u);
 	Order* f = u.front();
 	if (f && order_is_group(f->type) && u.group >= 0) {
-		group_kill_group_move(g, g.groups.g[size_t(u.group)], f->id);  // TODO: Group::kill_group_order (non-move)
-		if (u.front() == f && order_is_group(f->type)) kill_current_order(g, u);
+		group_kill_group_order(g, g.groups.g[size_t(u.group)], f->id);
 	} else {
 		kill_current_order(g, u);
 	}

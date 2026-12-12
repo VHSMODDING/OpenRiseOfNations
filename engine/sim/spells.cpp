@@ -1093,7 +1093,7 @@ void unit_process_caster(Game& g, Unit& u) {
 	}
 	if (!(u.ptype->unit_flags2 & 2)) return;    // not a spellcaster (aircraft fuel: air.cpp)
 	if (is_hero(u) && u.hero >= 0) caster_process_spells(g, u.who, u.hero, false);
-	// TODO(spells): Unit::think_spellcaster every 32 frames (AI casts).
+	// (Unit::think_spellcaster runs from Unit::think: econ_gather.cpp for humans, ai_unit.cpp for the AI.)
 	if (u.mana_burn == 0) return;
 	const bool supply = (u.ptype->unit_flags2 & 0x40) != 0;
 	if (supply && !(u.ptype->unit_flags & 0x4000000)) return;  // supply wagons regenerate elsewhere

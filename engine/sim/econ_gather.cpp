@@ -731,7 +731,7 @@ int32_t think_peasant(Game& g, Unit& u, bool force) {
 		if (u.unit_masks & umask::kAiControl) {
 			T = 1;
 		} else {
-			switch (g.leaders[size_t(u.who)].opt_peasants) {
+			switch (g.leaders[size_t(u.who)].opt_peasants_wait) {  // LeaderOption +8 (as think_caravan)
 			case 1: T = 7; break;
 			case 2: T = 0xc; break;
 			case 3: T = 0x11; break;
@@ -810,7 +810,8 @@ void think_economy(Game& g, Unit& u) {
 	if (l.flags & leaderflag::kHuman) {
 		if (!(u.unit_masks & umask::kAutoExplore)) {
 			if (u.ptype->unit_flags2 & 0x10) {
-				// TODO(spells): think_spellcaster on the first idle frame or every 32 frames.
+				// Special units think as spellcasters on their first idle frame and every 32 frames.
+				if ((u.idle == 1 || (u.o + g.frame) % 32 == 0) && think_spellcaster(g, u)) return done();
 				if (u.idle == 1 && (u.group < 0 || g.groups.g[size_t(u.group)].num == 1) &&
 				    (u.unit_masks & umask::kMultimove)) {
 					u.unit_masks &= ~umask::kMultimove;

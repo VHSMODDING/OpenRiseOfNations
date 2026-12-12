@@ -388,9 +388,9 @@ void unit_init(Game& g, Unit& u, int32_t who, int32_t type, int32_t o, int32_t x
 	{
 		const Leader& LO = g.leaders[size_t(who)];
 		switch (unit_stance_type(*u.ptype)) {
-		case kStanceCombat: u.stance = LO.combat_stance; break;
-		case kStanceWorker:
-			u.stance = (LO.flags & leaderflag::kHuman) ? LO.worker_stance : int8_t((g.info.starting_resources == 8) + 1);
+		case kStanceCombat: u.stance = int8_t(LO.opt_buildings); break;  // LeaderOption +0xc
+		case kStanceWorker:  // LeaderOption +4 for humans
+			u.stance = (LO.flags & leaderflag::kHuman) ? int8_t(LO.opt_peasants) : int8_t((g.info.starting_resources == 8) + 1);
 			break;
 		case kStanceCaster: u.stance = int8_t(~(LO.options_flags >> 4) & 1); break;
 		case kStancePacker: u.stance = int8_t(~(LO.options_flags >> 3) & 1); break;
@@ -694,6 +694,23 @@ void objects_inc_time(Game& g) {
 	nuke_do_damage(g);     // Objects::inc_time -> Nuke::do_damage
 	deaths_inc_time(g);    // every corpse
 	farms_inc_time(g);     // Farms::inc_time (G9); Doober / Surf: presentation
+}
+
+// Unit::set_stance(s, 0) @605310: up the uber chain to the captain, then the captain and every follower (o_down).
+void unit_set_stance(Game& g, Unit& u, int32_t s) {
+	Unit* p = &u;
+	for (int guard = 0; p->o_up >= 0 && guard < 256; guard++) {
+		Unit* up = g.unit(p->who, p->o_up);
+		if (!up) break;
+		p = up;
+	}
+	for (int guard = 0; p && guard < 256; guard++) {
+		p->stance = int8_t(s);
+		if (p->o_down < 0) break;
+		Unit* d = g.unit(p->who, p->o_down);
+		if (!d || !d->alive()) break;
+		p = d;
+	}
 }
 
 }  // namespace ron::sim

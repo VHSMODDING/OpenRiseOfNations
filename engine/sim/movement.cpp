@@ -440,6 +440,14 @@ int32_t find_path(Game& g, Unit& u, int32_t dx, int32_t dy) {
 	}
 }
 
+// A transport reaching a disembark point: Group::action_eject_all(0, -1, -1, -1) over a local one-unit group.
+static void eject_all_alone(Game& g, Unit& u) {
+	Group tmp;
+	group_clear(tmp, -1);
+	group_add(g, tmp, u.o, u.who, 0, 0);
+	group_action_eject_all(g, tmp, 0, -1, -1, -1);
+}
+
 // ---------------------------------------------------------------- move_step @5faf30
 
 int32_t move_step(Game& g, Unit& u, Order& m, int32_t speed) {
@@ -586,7 +594,7 @@ int32_t move_step(Game& g, Unit& u, Order& m, int32_t speed) {
 		m.flags &= uint8_t(~orderflag::kPathed);
 		if ((m.flags & orderflag::kDisembark) && (u.ptype->unit_flags & 0x20) && has_passengers(g, u)) {
 			kill_current_order(g, u);
-			// TODO(transport): Group::action_eject_all on a temporary one-unit group.
+			eject_all_alone(g, u);
 			return 1;
 		}
 	} else {
@@ -618,7 +626,7 @@ int32_t move_step(Game& g, Unit& u, Order& m, int32_t speed) {
 		m.flags &= uint8_t(~orderflag::kPathed);
 		if ((m.flags & orderflag::kDisembark) && (u.ptype->unit_flags & 0x20) && has_passengers(g, u)) {
 			kill_current_order(g, u);
-			// TODO(transport): Group::action_eject_all on a temporary one-unit group.
+			eject_all_alone(g, u);
 			return 1;
 		}
 		const Order* act = get_action(u);
