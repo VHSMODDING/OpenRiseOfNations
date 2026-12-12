@@ -2118,3 +2118,16 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - docs/sim-implementation.md : note d'état en tête (les listes « Stubbed » sont historiques) ; nombre de
   fonctions de script, IA, splines et transports corrigés.
 - `ron-regression` 48/48 ; europe 3000 images : auto-contrôle OK ; ctw-check des quatre cartes : code 0.
+
+### 2026-12-12 — Builds finaux et reliquat
+
+- `build-mac.sh` : code 0 (avertissements existants seulement) ; build Windows (`build-sdl.sh windows`) : code 0,
+  `build/windows/OpenRiseOfNations.exe`. Rien n'est poussé.
+- Reste à faire, hors LAN (à tester sur un vrai PC Windows) :
+  - tourelles : restrictions de pivot (GraphicPieces.pivot_restrictions), Guy::set_all_pivots / reset_pivots et
+    décalages de bouche (GraphicPieces::get_position, poses aux images d'événement). Le décalage change le point de
+    départ, donc la durée de vol des projectiles. Chantier à part (données d'art, pose.cpp) ;
+  - menus et éditeurs absents (tests d'aptitude, parties sauvegardées complètes, éditeur de scripts et de scénarios,
+    éléments de l'écran de configuration) ;
+  - marqueurs TODO restants dans le code (aviation, sorts ciblés, routes de caravanes, falaises…), chacun avec sa
+    référence de spec.
