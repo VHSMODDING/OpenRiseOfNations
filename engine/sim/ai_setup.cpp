@@ -12,6 +12,7 @@
 
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
+#include "sim/fog.hpp"
 #include "sim/orders.hpp"
 #include "sim/spells.hpp"
 #include "sim/production_internal.hpp"
@@ -495,8 +496,7 @@ bool valid_search(const Game& g, int32_t cand, int32_t s, int32_t who) {
 	}
 }
 
-// Search::valid_filter @67dbb0 (jump table @67e57c; cases from the disassembly). Filters the AI does not pass are
-// treated as passing (TODO(search): the rest of the table).
+// Search::valid_filter @67dbb0 (jump table @67e57c, indexed by filter - 1; every case from the disassembly).
 bool valid_filter(const Game& g, int32_t cw, int32_t co, int32_t f1, int32_t f2, int32_t filter) {
 	if (filter == filter::kAll || uint32_t(filter - 1) > 0x16u) return true;
 	const Object* ob = g.object(cw, co);
@@ -505,6 +505,44 @@ bool valid_filter(const Game& g, int32_t cw, int32_t co, int32_t f1, int32_t f2,
 	case 1: return type_is(*ob->ptype, f1, true);   // FILTER_TYPE
 	case 2: return type_is(*ob->ptype, f1, false);  // FILTER_BASE_TYPE
 	case 3: return !(co == f1 && cw == f2);         // FILTER_NOT_ME
+	case 4: {                                        // FILTER_NOT_MY_UBER: not in the uber group of (f1, f2)
+		if (cw != f2) return true;
+		const Object* m = g.object(f2, f1);
+		return !m || obj_captain(g, *m) != obj_captain(g, *ob);
+	}
+	case 5: {  // FILTER_CAN_COLLIDE: two map units, not the same, not of one group, of one domain
+		if (co == f1 && cw == f2) return false;
+		const Object* m = g.object(f2, f1);
+		if (!m || !m->is_unit || !ob->is_unit) return false;
+		const Unit& mu = *static_cast<const Unit*>(m);
+		const Unit& ou = *static_cast<const Unit*>(ob);
+		if (!mu.on_map() || !ou.on_map()) return false;
+		if (mu.group == ou.group && ou.group != -1) return false;
+		return mu.ptype->domain == ou.ptype->domain;
+	}
+	case 6: return !ob->is_unit && !(ob->flags & objflag::kActive);  // FILTER_CONSTRUCT: an unfinished building
+	case 7: return !ob->is_unit && (ob->flags & objflag::kActive) && ob->damage != 0;  // FILTER_DAMAGED
+	case 10: {  // FILTER_BUILDREPAIR: a unit building or repairing (its action when f1, else its front order)
+		if (!ob->is_unit) return false;
+		const Unit& u = *static_cast<const Unit*>(ob);
+		const OrderType a = f1 != 0 ? action_type(u) : u.order_type();
+		return a == kBuildAt || a == kRepair;
+	}
+	case 15: case 16: {  // FILTER_REGION / FILTER_NOT_REGION: the object's tile is (not) in tregion f1
+		if (ob->is_unit && !static_cast<const Unit*>(ob)->on_map()) return false;  // (vslot 0xbc: on the map)
+		const int32_t tx = tcoord_of(ob->x), ty = tcoord_of(ob->y);
+		const bool in = g.world.in_t(tx, ty) && g.world.get_tregion(tx, ty) == f1;
+		return filter == 15 ? in : !in;
+	}
+	case 17: return object_is_seen(g, *ob, f1, false);  // FILTER_SEEN
+	case 18: return city_has_trade_partner(g, cw, co);  // FILTER_CAN_TRADE
+	case 19:  // FILTER_CAN_CARRY (ObjectData::can_carry(DomainIndex) @646c40)
+		if (f1 == 2)
+			return type_is(*ob->ptype, ptype::kAirbase, true) || type_is(*ob->ptype, ptype::kCarrier, true) ||
+			       type_is(*ob->ptype, ptype::kMissileSilo, true);
+		return f1 == 0 && ob->is_unit && ob->ptype->carry != 0 && !type_is(*ob->ptype, ptype::kCarrier);
+	case 22:  // FILTER_UNPACKED: an unpacked packer
+		return ob->is_unit && (ob->ptype->unit_flags2 & 4) && !(static_cast<const Unit*>(ob)->unit_masks & umask::kPacked);
 	case 8:                                          // FILTER_NOT_UNDER_ATTACK
 		return ob->is_unit ? true : !(static_cast<const Build*>(ob)->build_masks & bmask::kUnderAttack);
 	case 9:  // FILTER_COMBAT

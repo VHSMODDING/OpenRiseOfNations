@@ -2294,3 +2294,19 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   3000 images ; il échoue sans la correction. europe 3000 images déterministe, ctw-check des quatre cartes OK.
 - Reste (non bloquant) : 189 TODO dans `engine/sim`, dont une partie périmée ; les plus visibles touchent les sorts,
   les transports et l'aviation (bases aériennes).
+
+### 2026-12-12 — Passe sur les TODO (1) : file d'attente, aviation, recherche, réparation
+
+- `queues.cpp` : course aux technologies (victoire 9, Build::queue_up @620f40 : un âge mis en file par un joueur à un
+  âge de la fin, guerre encore interdite, est acquis tout de suite ; sinon message 0x910 aux autres), érudits de
+  l'université comptés (num_gatherers), plafond d'avions des bases aériennes (Build::finished @628490), points de
+  ralliement des bases aériennes (Build::add_gather_point @622e70 / clear_gather @623180), silo (has_nuke @643d40,
+  can_carry @645e00), barge de transport qui fait sortir les unités terrestres d'une plate-forme pétrolière
+  (Unit::come_out @617c10), altitude des avions et position du PDG à la sortie.
+- `guys.cpp` : Unit::update_ceo_position @5f96b0 (le PDG qui change de ville fait recalculer les ressources).
+- `ai_setup.cpp` : Search::valid_filter complet (table de sauts @67e57c désassemblée, `re/jobs/asm_vf.txt`) :
+  NOT_MY_UBER, CAN_COLLIDE, CONSTRUCT, DAMAGED, BUILDREPAIR, REGION / NOT_REGION, SEEN, CAN_TRADE, CAN_CARRY, UNPACKED.
+- `construct.cpp` : UnitData::is_busy @60a370 / is_entering_or_exiting @60a6f0 (emballage, entrée / sortie),
+  GroupData::count COUNT_PEASANTS @711720 (citoyen transporté), Objects::find_builds @65a120 (cercles ou liste),
+  Unit::find_repair_spot @604320 (les citoyens réparent seuls les bâtiments endommagés : avant, jamais).
+- `ron-regression` 56/56, europe 3000 images déterministe, ctw-check des quatre cartes OK.

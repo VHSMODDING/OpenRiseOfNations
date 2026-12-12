@@ -651,6 +651,17 @@ void add_air_patrol_order(Game& g, Unit& u, int32_t x, int32_t y, QueuePos q, in
 	if (u.on_map()) update_action(g, u);
 }
 
+// UnitData::home_base @609dc0: the base the plane is in, else its air order's base if that still takes it.
+Object* unit_home_base(Game& g, const Unit& u) {
+	if (!u.on_map()) {
+		const Object* c = container_of(g, u);
+		return c ? object_at(g, c->o, c->who) : nullptr;
+	}
+	if (u.orders.empty() || !is_air_order(u.orders.front().type)) return nullptr;
+	Object* b = object_at(g, u.orders.front().oxx, u.orders.front().whose);
+	return b && b->alive() && can_carry_plane(g, *b, u) ? b : nullptr;
+}
+
 // Unit::add_strafe_order @5e48c0: STRAFE on (ox, whom); ox < 0: a return (recall / rebase) to the home base, which
 // ends the order list on landing when clear_on_land. Missiles go for the ground under the target instead.
 void add_strafe_order(Game& g, Unit& u, int32_t ox, int32_t whom, QueuePos q, int32_t base_o, int32_t base_who,

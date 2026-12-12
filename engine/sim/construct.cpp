@@ -11,6 +11,7 @@
 #include "sim/capture.hpp"
 #include "sim/combat.hpp"
 #include "sim/combat_internal.hpp"
+#include "sim/compass.hpp"
 #include "sim/economy.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
@@ -47,14 +48,6 @@ bool group_on_map(Game& g, const Group& gr) {
 // UnitData::get_worker_stance (vslot 0xf8): the unit's stance if its type has the WORKER stance type, else 0.
 int32_t worker_stance(const Unit& u) { return unit_stance_type(*u.ptype) == kStanceWorker ? u.stance : 0; }
 
-// UnitData::is_busy @60a370: the current order is a PACK / UNPACK cast, or the unit is entering / leaving a building.
-// TODO(spells, garrison): neither state is simulated, so no unit is busy.
-}  // namespace
-bool unit_is_busy(const Unit& u) {
-	(void)u;
-	return false;
-}
-namespace {
 
 bool is_peasant_type(int32_t t) { return t == ptype::kPeasants || t == ptype::kPeasantsKorean; }
 
@@ -72,13 +65,18 @@ int32_t count_inside_peasants(const Game& g, const Unit& u) {
 	return n;
 }
 
-// GroupData::count(COUNT_PEASANTS 1 / COUNT_GATHER_PEASANTS 0xb / COUNT_BUILD_PEASANTS 0xe).
-// TODO(spec): the counting rules are taken from the names (citizen members; with a GATHER / BUILD_AT action).
+// GroupData::count @711720 (COUNT_PEASANTS 1 / COUNT_GATHER_PEASANTS 0xb / COUNT_BUILD_PEASANTS 0xe): citizen members
+// (for COUNT_PEASANTS a map unit carrying a citizen first inside counts one more), with a GATHER / BUILD_AT action.
 int32_t group_count_peasants(const Game& g, const Group& gr, int32_t kind) {
 	int32_t n = 0;
 	for (int32_t i = 0; i < gr.num; i++) {
 		const Object* ob = g.object(gr.who, gr.list[size_t(i)]);
-		if (!ob || !ob->is_unit || !ob->alive() || !is_peasant_type(ob->type)) continue;
+		if (!ob || !ob->is_unit || !ob->alive()) continue;
+		if (kind == 1 && static_cast<const Unit*>(ob)->on_map() && ob->inside_down >= 0) {
+			const Object* c = g.object(ob->inside_down_who, ob->inside_down);
+			if (c && is_peasant_type(c->type)) n++;
+		}
+		if (!is_peasant_type(ob->type)) continue;
 		const Unit& u = static_cast<const Unit&>(*ob);
 		if (kind == 1) n++;
 		else if (kind == 0xb) n += action_type(u) == kGather ? 1 : 0;
@@ -131,20 +129,43 @@ std::vector<const Unit*> find_units_friendly(const Game& g, int32_t x, int32_t y
 	return out;
 }
 
-// Objects::find_builds(x, y, SEARCH_FRIENDLY, who, radius, 0x200, FILTER_CONSTRUCT, 0, _, 0) @65a120.
-// TODO(spec 4.7): find_builds is not decoded; taken as find_units' dense mode over the leader's buildings (slot
-// order, distance from the centre) with FILTER_CONSTRUCT = an unfinished site, same tregion.
+// Objects::find_builds(x, y, SEARCH_FRIENDLY, who, radius, 0x200, FILTER_CONSTRUCT, 0, _, 0) @65a120: unfinished
+// sites of the leader in the same land region (WData.region) as (x, y). Like the original: the circle cells around the
+// wcoord (each cell's object chain) when the radius' circle has at most num_def_builds (200) cells, else the leader's
+// buildings in slot order measured to their footprint edge.
 std::vector<Build*> find_builds_construct(Game& g, int32_t x, int32_t y, int32_t who, int32_t radius) {
 	std::vector<Build*> out;
 	const World& w = g.world;
-	const int32_t tx = tcoord_of(x), ty = tcoord_of(y);
-	const int32_t reg = w.in_t(tx, ty) ? w.get_tregion(tx, ty) : -1;
+	const int32_t wx0 = wcoord_of(x), wy0 = wcoord_of(y);
+	const int32_t reg = w.in_w(wx0, wy0) ? w.w(wx0, wy0).region : -1;
+	auto pass = [&](Build* b) { return b && b->alive() && b->who == who && !(b->flags & objflag::kActive); };
+	const Circles& C = circles();
+	const int32_t k = (radius + 0x2ff) / 0x300;
+	if (radius >= 0 && k <= 64 && C.radius[size_t(k)] <= 200) {
+		for (int32_t i = 0; i < C.radius[size_t(k)]; i++) {
+			const int32_t cx = wx0 + C.x[size_t(i)], cy = wy0 + C.y[size_t(i)];
+			if (!w.in_w(cx, cy)) continue;
+			const WData& d = w.w(cx, cy);
+			if (d.region != reg) continue;
+			int32_t co = d.down, cw = d.down_who;
+			while (co >= 0) {
+				Object* ob = g.object(cw, co);
+				if (!ob) break;
+				const int32_t no = ob->down, nw = ob->down_who;
+				if (cw == who && !ob->is_unit && pass(static_cast<Build*>(ob))) out.push_back(static_cast<Build*>(ob));
+				co = no;
+				cw = nw;
+			}
+		}
+		return out;
+	}
 	for (int32_t o = kBuildBase; o < g.objects[size_t(who)].build_mark; o++) {
 		Build* b = g.build(who, o);
-		if (!b || !b->alive() || (b->flags & objflag::kActive)) continue;
-		const int32_t bx = tcoord_of(b->x), by = tcoord_of(b->y);
-		if (!w.in_t(bx, by) || w.get_tregion(bx, by) != reg) continue;
-		if (vector_dist(iabs(b->x - x), iabs(b->y - y)) <= radius) out.push_back(b);
+		if (!pass(b)) continue;
+		const int32_t bx = wcoord_of(b->x), by = wcoord_of(b->y);
+		if (!w.in_w(bx, by) || w.w(bx, by).region != reg) continue;
+		const int32_t ex = std::max(0, iabs(b->x - x) - b->ptype->x_size * 192), ey = std::max(0, iabs(b->y - y) - b->ptype->y_size * 192);
+		if (radius < 0 || vector_dist(ex, ey) <= radius) out.push_back(b);
 	}
 	return out;
 }
@@ -299,12 +320,44 @@ int32_t find_build_spot(Game& g, Unit& u) {
 	return 1;
 }
 
-// Unit::find_repair_spot @604320 🟡. TODO(spec 4.7): ObjectsData::find_any_building with FILTER_DAMAGED and the
-// territory test are not ported; nothing is auto-repaired.
+// Unit::find_repair_spot @604320: the nearest damaged, finished own building not under attack in the unit's land
+// region (ObjectsData::find_any_building(SEARCH_FRIENDLY, 0x200, FILTER_DAMAGED, FILTER_NOT_UNDER_ATTACK)) within
+// unit_build_respond_range wcoords (twice that for a human's worker stance 1 / 2; an AI repairs only from difficulty
+// 2 up), standing on unowned, own or mutually allied land; the unit swarms around it to REPAIR.
 int32_t find_repair_spot(Game& g, Unit& u) {
-	(void)g;
-	(void)u;
-	return 0;
+	const int32_t who = u.who;
+	int32_t R = K("unit_build_respond_range") * 0xc0;
+	if (!(LD(g, who).flags & leaderflag::kHuman)) {
+		if (get_diff(g, who) < 2) return 0;
+	} else {
+		const int32_t st = worker_stance(u);
+		if (st == 1 || st == 2) R = K("unit_build_respond_range") * 0x180;
+	}
+	const World& w = g.world;
+	const int32_t uwx = wcoord_of(u.x), uwy = wcoord_of(u.y);
+	const int32_t reg = w.in_w(uwx, uwy) ? w.w(uwx, uwy).region : -1;
+	int32_t best = -1, bestd = 99999999;
+	for (int32_t o = kBuildBase; o < g.objects[size_t(who)].build_mark; o++) {
+		const Build* b = g.build(who, o);
+		if (!b || !b->alive() || !(b->flags & objflag::kActive) || b->damage == 0) continue;
+		if (b->build_masks & bmask::kUnderAttack) continue;
+		const int32_t bx = wcoord_of(b->x), by = wcoord_of(b->y);
+		if (!w.in_w(bx, by) || w.w(bx, by).region != reg) continue;
+		const int32_t d = vector_dist(b->x - u.x, b->y - u.y);
+		if (d > R || d > bestd) continue;
+		bestd = d;
+		best = o;
+	}
+	if (best < 0) return 0;
+	const Build* b = g.build(who, best);
+	const int32_t bx = wcoord_of(b->x), by = wcoord_of(b->y);
+	const int32_t own = w.w(bx, by).who;
+	if (own >= 0 && own != who && (LD(g, who).diplos(own) != 2 || LD(g, own).diplos(who) != 2)) return 0;
+	Group tmp;
+	group_clear(tmp, -1);
+	group_add(g, tmp, u.o, who, 0, 0);
+	group_action_swarm_around(g, tmp, best, who, kQueueLast, kRepair, false);
+	return 1;
 }
 
 }  // namespace

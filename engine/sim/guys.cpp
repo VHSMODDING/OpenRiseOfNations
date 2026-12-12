@@ -12,6 +12,7 @@
 // category (the original cannot run like that: "No Animation Packet").
 #include "sim/ai.hpp"
 #include "sim/guys.hpp"
+#include "sim/production.hpp"
 
 #include "sim/transport.hpp"
 
@@ -352,10 +353,20 @@ int32_t unit_set_new_location(Game& g, Unit& u, int32_t x, int32_t y, bool p3, b
 		// A new 384-unit fog cell: Object::update_seen(teleport == 0) (a rim update for a normal move, the full disc for
 		// a teleport), at the moment of the move.
 		if ((otx >> 1) != fcoord_of(x) || (oty >> 1) != fcoord_of(y)) object_update_seen(g, u, !p3);
-		// TODO(@5f912d): unit_masks2 0x10000 (the CEO) calls update_ceo_position(old tile, new tile).
+		if (u.unit_masks2 & umask2::kTheCeo) unit_update_ceo_position(g, u, otx, oty, ntx, nty);  // @5f912d
 	}
 	unit_place_guys(g, u, p3, p4);
 	return 1;
+}
+
+// Unit::update_ceo_position @5f96b0: the CEO moving into another of its owner's cities (or out of one) makes the
+// leader recompute its city resources (the CEO multiplier follows the city it stands in).
+void unit_update_ceo_position(Game& g, const Unit& u, int32_t otx, int32_t oty, int32_t ntx, int32_t nty) {
+	auto city = [&](int32_t tx, int32_t ty) {
+		if (!g.world.in_t(tx, ty)) return -1;
+		return find_city_at(g, tx * 0xc0 + 0x60, ty * 0xc0 + 0x60, u.who, -1, 0);
+	};
+	if (city(otx, oty) != city(ntx, nty)) g.leaders[size_t(u.who)].flags |= leaderflag::kRecompute;
 }
 
 void unit_place_guys(Game& g, Unit& u, bool teleport, bool set_angle) {

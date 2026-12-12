@@ -1,0 +1,4 @@
+re/decomp/todos
+ObjectData::has_nuke
+UnitTypeData::is_missile
+UnitType::is_missile

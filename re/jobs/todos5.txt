@@ -1,0 +1,14 @@
+re/decomp/todos
+UnitData::is_busy
+UnitData::is_entering_or_exiting
+Unit::find_repair_spot
+ObjectsData::find_any_building
+Objects::find_builds
+LeaderData::can_transport
+GroupData::count
+Object::do_launch
+LeaderData::has_spell
+Group::action_eject_all
+Unit::action_unqueue
+UnitData::total_damage
+Group::action_alarm

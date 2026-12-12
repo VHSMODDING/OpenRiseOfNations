@@ -67,7 +67,8 @@ uint32_t guy_turn_angles(const Game& g, const Unit& u, const Guy& gy, uint32_t t
 void guy_set_new_location(Game& g, Unit& u, Guy& gy, int32_t x, int32_t y, bool now);  // @5d86f0
 void guy_set_new_z(Guy& gy, int32_t z, bool now);                                        // Guy::set_new_z @5d86c0
 void guy_update_z(Game& g, Unit& u, Guy& gy);                                            // Guy::update_z @5d9950
-void guy_move(Game& g, Unit& u, Guy& gy);                                   // Guy::move @5d9240
+void guy_move(Game& g, Unit& u, Guy& gy);
+void unit_update_ceo_position(Game& g, const Unit& u, int32_t otx, int32_t oty, int32_t ntx, int32_t nty);  // @5f96b0                                   // Guy::move @5d9240
 
 // ---- turrets (combat-spec 4.17)
 // GraphicPieces::get_type @902540 for unit and bird pieces (-1 otherwise).

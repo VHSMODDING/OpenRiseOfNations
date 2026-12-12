@@ -21,6 +21,7 @@ struct Group;
 bool can_carry_plane(const Game& g, const Object& base, const Unit& plane);  // ObjectData::can_carry (aircraft)
 int32_t num_aircraft_here(const Game& g, const Object& base);
 int32_t num_aircraft_limit(const Game& g, const Object& base);
+Object* unit_home_base(Game& g, const Unit& u);  // UnitData::home_base @609dc0 (container, else the air order's base)
 
 // Orders. kAirPatrol: (x, y) patrol point. kStrafe: target (ox, whom). Both carry the home base in (oxx, whose).
 // Orders given to a plane inside a base wait there until the base launches it (do_launch). QUEUE_LAST onto an air

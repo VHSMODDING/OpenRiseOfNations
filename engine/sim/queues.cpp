@@ -13,6 +13,7 @@
 #include "sim/fog.hpp"
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
+#include "sim/transport.hpp"
 #include "sim/heroes.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
@@ -21,6 +22,9 @@
 #include "sim/trig.hpp"
 
 namespace ron::sim {
+
+bool object_has_missile(const Game& g, const Build& b);
+bool object_can_carry_type(const Game& g, const Object& b, int32_t t);
 
 using prod::is_t;
 using prod::tb;
@@ -316,7 +320,10 @@ int32_t build_can_make(const Game& g, const Build& b, int32_t t, int32_t p) {
 		return a;
 	}
 	if (is_spell_type(t)) {
-		// TODO(spells): SpellTypeData::is_castable for owned spells.
+		// An owned spell needs SpellTypeData::is_castable == 3 at this building. The only owned spell a building queues
+		// here is DISBAND (DEPOPULATE is redirected to it by is_castable); its city checks (is_disbanding, the
+		// sieging leaders) are made where DISBAND is queued (construct.cpp, Build::disband) and the others are
+		// unit-only casts, which is_castable refuses for a building.
 		if (LD(g, b.who).has_tech_bit(t)) return t == ptype::kDisband ? a : 0;
 		return type_is(*b.ptype, g.type(t).where) ? a : 0;
 	}
@@ -338,8 +345,8 @@ bool build_could_queue(Game& g, const Build& b, int32_t t) {
 		return false;
 	}
 	if (type_is(*b.ptype, ptype::kUniversity) && (t == 52 || t == 53)) {
-		// count_queue(TYPE, SCHOLARS) + num_gatherers(0, 0) > 6 (scholars inside: TODO(economy), 0).
-		if (build_count_queue(g, b, 1, ptype::kScholars) + 0 > 6) {
+		// count_queue(TYPE, SCHOLARS) + num_gatherers(0, 0) > 6.
+		if (build_count_queue(g, b, 1, ptype::kScholars) + build_num_gatherers(g, b, false, false) > 6) {
 			g.queue_fail = 2;
 			return false;
 		}
@@ -375,7 +382,16 @@ int32_t build_queue_up(Game& g, Build& b0, int32_t t, int32_t use_escrow) {
 		if (is_final_type(t))
 			game_message(g, -1, 0x910, kMsgNeon, LD(g, who).age + 1 == g.info.ending_technology ? "WONDER_STARTED" : "WONDER_WARNING",
 			             b0.x, b0.y, who, t);  // (the front end skips the owner)
-		// (tech-race shortcut: victory 9 is not modelled, TODO(victory))
+		// Tech race (victory 9): an age queued by a player one age short of the game's ending technology while war is not
+		// yet allowed is gained at once; otherwise every other player is told (0x910, the same sounds).
+		if (is_age_type(t) && g.info.victory == 9) {
+			const bool last = LD(g, who).age + 1 == g.info.ending_technology;
+			if (last && !war_allowed(g)) {
+				gain_tech(g, who, t, -1, -1, true, true);
+				return 0;
+			}
+			game_message(g, -1, 0x910, kMsgNeon, last ? "WONDER_STARTED" : "WONDER_WARNING", b0.x, b0.y, who, t);
+		}
 	}
 	Build& b = *bp;
 	if (!can_pay_cost(g, t, who, -1, b.o, 1)) {
@@ -445,7 +461,8 @@ void group_action_queue_up(Game& g, Group& gr, int32_t t, int32_t num) {
 			for (int16_t o : S) {
 				Build* b = bld(o);
 				if (!b || !b->alive() || !(b->flags & objflag::kActive)) continue;
-				// Missile silos skip unit types they cannot carry (ObjectData::can_carry, TODO(air)).
+				// Missile silos skip unit types they cannot carry (ObjectData::can_carry: one missile at a time).
+				if (type_is(*b->ptype, ptype::kMissileSilo) && is_unit_type(t) && !object_can_carry_type(g, *b, t)) continue;
 				build_queue_up(g, *b, t, 1);
 			}
 		}
@@ -572,18 +589,75 @@ bool build_gather_inside(const Build& b) {
 	return p.action != 3 && (p.x < 0 || p.y < 0);
 }
 
+namespace {
+// The leader's planes based at airbase b (Build::clear_gather / add_gather_point: alive, AIR domain, home_base == b).
+template <class F>
+void for_based_planes(Game& g, Build& b, F f) {
+	for (int32_t o = 0; o < g.objects[size_t(b.who)].unit_mark; o++) {
+		Unit* u = g.unit(b.who, o);
+		if (!u || !(u->flags & objflag::kValid) || u->ptype->domain != 2) continue;
+		if (unit_home_base(g, *u) == &b) f(*u);
+	}
+}
+}  // namespace
+
+// ObjectData::has_nuke @643d40: a missile queued here, inside, or launched from here (a STRAFE whose base is b).
+bool object_has_missile(const Game& g, const Build& b) {
+	for (int32_t i = 0; i < b.queued && size_t(i) < b.build_queue.queue.size(); i++) {
+		const int32_t t = b.build_queue.queue[size_t(i)].type;
+		if (t >= 0 && is_unit_type(t) && (g.type(t).obj_masks & 0x8000000)) return true;
+	}
+	for (int32_t o = 0; o < g.objects[size_t(b.who)].unit_mark; o++) {
+		const Unit* u = g.unit(b.who, o);
+		if (!u || !(u->flags & objflag::kValid) || !(u->ptype->obj_masks & 0x8000000)) continue;
+		if (!u->orders.empty() && u->orders.front().type == kStrafe && u->orders.front().oxx == b.o) return true;
+		if (u->inside_up == b.o && u->inside_up_who == b.who) return true;
+	}
+	return false;
+}
+
+// ObjectData::can_carry(TypeIndex) @645e00: whether base b takes a unit of type t.
+bool object_can_carry_type(const Game& g, const Object& b, int32_t t) {
+	if (!is_unit_type(t)) return false;
+	const Type& T = g.type(t);
+	if (type_is(*b.ptype, ptype::kMissileSilo))
+		return (T.obj_masks & 0x8000000) && !(!b.is_unit && object_has_missile(g, static_cast<const Build&>(b)));
+	if (type_is(*b.ptype, ptype::kAirbase)) return T.domain == 2 && !(T.obj_masks & 0x8000000) && !type_is(T, 0x134);
+	if (type_is(*b.ptype, ptype::kCarrier)) return type_is(T, 0x134);
+	return T.domain == 0 && b.is_unit && b.ptype->carry != 0;
+}
+
 void build_clear_gather(Game& g, Build& b) {
-	(void)g;
+	// Build::clear_gather @623180
 	b.gather.clear();
-	// TODO(air): airbases send their based planes home / clear their orders.
+	if (!(b.flags & objflag::kActive) || !type_is(*b.ptype, ptype::kAirbase)) return;
+	// An active airbase calls its flying planes home and clears the orders of those inside.
+	for_based_planes(g, b, [&](Unit& u) {
+		if (u.on_map()) add_strafe_order(g, u, -1, -1, kQueueNew, b.o, b.who, false, false);
+		else clear_orders(g, u);
+	});
 }
 
 void build_add_gather_point(Game& g, Build& b, int32_t x, int32_t y, int32_t action, QueuePos q) {
+	// Build::add_gather_point @622e70
 	if (q == kQueueNew) build_clear_gather(g, b);
 	GatherPoint p{x, y, uint8_t(action)};
 	if (q == kQueueLast) b.gather.push_back(p);  // add before the head, then head = head.next: the new tail
 	else b.gather.insert(b.gather.begin(), p);   // the new head
-	// TODO(air): airbases re-issue the patrols of their planes.
+	if (!(b.flags & objflag::kActive) || !type_is(*b.ptype, ptype::kAirbase)) return;
+	// An active airbase re-issues its planes' orders from the point list: action 3 strafes the target (ox, whom) kept
+	// in (x, y); the first other point starts an air patrol, the following ones are its waypoints.
+	for_based_planes(g, b, [&](Unit& u) {
+		bool patrol = false;
+		for (const GatherPoint& gp : b.gather) {
+			if (gp.action == 3) {
+				add_strafe_order(g, u, gp.x, gp.y, kQueueNew, b.o, b.who, true, false);
+			} else {
+				add_air_patrol_order(g, u, gp.x, gp.y, patrol ? kQueueLast : kQueueNew, b.o, b.who, true);
+				patrol = true;
+			}
+		}
+	});
 }
 
 void group_action_gather_point(Game& g, Group& gr, int32_t x, int32_t y, int32_t action, int32_t add_to_end) {
@@ -608,13 +682,31 @@ void group_action_gather_point(Game& g, Group& gr, int32_t x, int32_t y, int32_t
 	for (Build* b : members)
 		if (b && b->alive() && eligible(b) && build_gather_inside(*b)) q_last = false;
 	if (action == 3) {
+		// Airbases: the target goes in their point lists, then they send their planes (action_flight, ATTACK).
+		Group tmp;
+		group_clear(tmp, -1);
 		for (Build* b : members) {
-			if (b && b->alive() && type_is(*b->ptype, ptype::kAirbase))
+			if (b && b->alive() && type_is(*b->ptype, ptype::kAirbase)) {
 				build_add_gather_point(g, *b, x, y, 3, q_last ? kQueueLast : kQueueNew);
+				group_add(g, tmp, b->o, who, 0, 0);
+			}
 		}
-		// TODO(air): action_flight of the airbases' temporary group.
-	} else {
-		// (a group of cities pings a nearby woodcutter / mine: TODO(economy) find_building with FILTER_TYPE)
+		if (tmp.num != 0) group_action_flight(g, tmp, x, y);
+	} else if (gr.buildings && gr.num > 0) {
+		// A group of cities only: a point on a forest / mine tile snaps to an own woodcutter / mine within 0x600 (the
+		// console's green ping is presentation).
+		int32_t cities = 0;
+		for (Build* b : members) cities += b && b->alive() && type_is(*b->ptype, ptype::kVillage) ? 1 : 0;
+		const int32_t ttx = tcoord_of(x), tty = tcoord_of(y);
+		if (cities == gr.num && g.world.in_t(ttx, tty)) {
+			const uint16_t m = g.world.t(ttx, tty);
+			const int32_t want = (m & 0x30) == 0x30 ? ptype::kWoodcutter : (m & 3) == 2 ? ptype::kMine : -1;
+			if (want >= 0) {
+				const int32_t f = objects_find_building(g, x, y, search::kFriendly, who, 0x600, 0, filter::kType, want, 0);
+				if (f >= 0)
+					if (const Object* fb = g.object(g.find_who, f)) x = fb->x, y = fb->y;
+			}
+		}
 	}
 	bool inside = false, set = false;
 	const int32_t tx = tcoord_of(x), ty = tcoord_of(y);
@@ -760,7 +852,23 @@ int32_t unit_come_out(Game& g, Unit& u0, int32_t param) {
 	} else {
 		Object* Xo = g.object(Xwho, X);
 		if (Xo && !Xo->is_unit && type_is(*Xo->ptype, ptype::kOilPlatform) && T.domain == 0) {
-			// TODO(oil platforms): the transport barge that ferries land units off an oil platform.
+			// A land unit leaving an oil platform: a transport barge (the leader's current upgrade of it) is made at the
+			// platform with the unit's damage ratio, put inside the unit and brought out; when it finds water the unit
+			// boards it (0), else the barge dies and the unit stays (1).
+			int32_t bt = current_upgrade(g, who, ptype::kTransportBarge);
+			if (bt < 0) bt = ptype::kTransportBarge;
+			const int32_t bo = init_unit(g, who, bt, Xo->x, Xo->y, -1, -1, -1);
+			if (bo < 0) return 1;
+			Unit* barge = g.unit(who, bo);
+			if (!barge) return 1;
+			unit_same_damage(g, *barge, u.o, who);
+			insert_inside(g, *barge, u.o, who);
+			if (unit_come_out(g, *barge, 0) == 0) {
+				remove_from_inside(g, u);
+				insert_inside(g, u, bo, who);
+				return 0;
+			}
+			object_die(g, *barge, 0, -1, 0.0f);
 			return 1;
 		}
 		if (T.obj_masks & 0x8000000) {
@@ -844,7 +952,12 @@ int32_t unit_come_out(Game& g, Unit& u0, int32_t param) {
 	}
 	// ---- E
 	unit_set_new_location(g, u, sx, sy, true, true);
-	// (THECEO position, aircraft z: TODO(air))
+	if (u.unit_masks2 & umask2::kTheCeo) unit_update_ceo_position(g, u, -1, -1, tcoord_of(sx), tcoord_of(sy));
+	// An aircraft takes its flying height; a unit_flags 0x20 one (helicopters) starts 500 above it.
+	if (T.domain == 2 && !u.guys.empty()) {
+		guy_update_z(g, u, u.guys[0]);
+		if (T.unit_flags & 0x20) guy_set_new_z(u.guys[0], u.guys[0].z + 500, true);
+	}
 	if (u.o_down >= 0) {
 		Unit* f = g.unit(who, u.o_down);
 		if (f && f->alive()) unit_come_out(g, *f, 1);
@@ -1125,7 +1238,9 @@ int32_t build_finished(Game& g, Build& b, int32_t t) {
 	if (trainable) {
 		if (l.pop_cap < g.type(t).control_cost + l.control) return 0;
 		if ((g.type(t).unit_flags2 & 8) && get_units(g, who, t, 0) >= get_caravan_limit(g, who, 0)) return -1;
-		// TODO(air): airbase aircraft limit.
+		// An airbase trains no plane (but unit_flags 0x20 helicopters) past its aircraft limit.
+		if (type_is(*b.ptype, ptype::kAirbase) && !(g.type(t).unit_flags & 0x20) && num_aircraft_here(g, b) >= num_aircraft_limit(g, b))
+			return -1;
 		build_train(g, b, t);
 		return 1;
 	}

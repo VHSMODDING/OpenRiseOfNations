@@ -1,0 +1,2 @@
+re/decomp/todos/asm_validfilter.txt
+0067dbb0-0067e5e0

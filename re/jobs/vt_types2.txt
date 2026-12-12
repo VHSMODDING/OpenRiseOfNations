@@ -1,0 +1,5 @@
+re/analysis/vt_types2.txt
+TypeData
+TechType
+TechTypeData
+SpellTypeData

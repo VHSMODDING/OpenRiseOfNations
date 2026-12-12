@@ -26,6 +26,11 @@ bool unit_is_unpacking(const Unit& u) {
 	return o && o->type == kCastSpell && spell_is_unpack(o->spell);
 }
 bool unit_is_packing_or_unpacking(const Unit& u) { return unit_is_packing(u) || unit_is_unpacking(u); }
+// UnitData::is_entering_or_exiting @60a6f0: the current order is a SPECIAL_ANIM of type 0 (walk in) or 1 (walk out);
+// those are the only special animations the simulation creates (Unit::come_out).
+bool unit_is_entering_or_exiting(const Unit& u) { return u.order_type() == kSpecialAnim; }
+// UnitData::is_busy @60a370: packing, unpacking, entering or leaving.
+bool unit_is_busy(const Unit& u) { return unit_is_packing_or_unpacking(u) || unit_is_entering_or_exiting(u); }
 
 namespace {
 

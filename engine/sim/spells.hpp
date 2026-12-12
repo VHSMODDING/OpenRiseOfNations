@@ -27,6 +27,7 @@ inline bool spell_is_unpack(int32_t t) { return t == 0x28c || t == 0x28e || t ==
 bool unit_is_packing(const Unit& u);
 bool unit_is_unpacking(const Unit& u);
 bool unit_is_packing_or_unpacking(const Unit& u);
+bool unit_is_entering_or_exiting(const Unit& u);  // UnitData::is_entering_or_exiting @60a6f0
 // UnitData::get_packer_stance @610970: the unit's stance when its type has the packer stance (0 AUTO, 1 NEVER),
 // else PACKER_NEVER.
 int32_t unit_packer_stance(const Unit& u);
