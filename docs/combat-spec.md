@@ -1956,7 +1956,13 @@ In execution order:
     - building: `D = sqrtf((float)((ex − sx)² + (ey − sy)²))` (int squares), `total = trunc(D / (float)(ums·90))`
       if `get_shot() == 0`, else `trunc(D / (float)(type.proj_speed·ums))`.
     - unit with OBJMASK_MISSILE: `Spline::calc_nuke_spline(sx, sy, sz, ex, ey, ez, is(314 Cruise Missile, 1))`,
-      `total = count − 1`, `traj = 2`. Nuclear missile: message event (UI).
+      `total = count − 1`, `traj = 2` (spline: no lead). Nuclear missile: message event (UI). ✅ (@913ad0):
+      - not cruise: 12 points `s, s+250, s+750, s+2250, s+6750` (z), `(3s+e)/4 + 20000`, `(s+e)/2 + 20000`,
+        `(3e+s)/4 + 10000`, `e+6000, e+4000, e+2000, e`; order 3, 120 segments (no length pass), factor 0; knot spans
+        (Spline +0x90, `n + 4` entries) 10 except 100, 30, 15 for the first three.
+      - cruise: `N = vector_dist(e − s)/0x300`; `s`, `s + 250`, then for `i = 1..N−1` the point
+        `trunc((i·e + (N−i)·s)/N)` (float) at `ground + 250` (+750 when TData & 0x30 == 0x30, +1250 when bit 14 and
+        TData & 3 == 3), `e + 250`, `e`; spans 30 (`n + 5` entries), `segs = L / 96`, factor 0.
     - bomber: `total = trunc(sqrtf((float)(2·(ez − sz)) / GRAV_Z))` (fall time).
     - `is_siege`: `total = max_range()·192 / (proj_speed·ums)` (int). **Independent of the actual distance.**
     - other units: `total = trunc(sqrtf((float)((ex−sx)² + (ey−sy)²)) / (float)(proj_speed·ums))`.
@@ -2230,8 +2236,7 @@ Bombard, 304 Bomber, 314 Cruise Missile, 315 Nuclear Missile, 351 Aircraft Carri
 6. Crew guy track offsets (movement-spec §9.3) and z from the terrain mesh (start/impact z).
 
 ### 4.18 Open questions
-1. ❓ `Spline::calc_nuke_spline` @913ad0 (cruise / nuclear missile units, OBJMASK_MISSILE shooters): not ported;
-   `calc_from_dir` and the homing are (§4.8 step 12, §4.9 step 3).
+1. ✅ Spline projectiles (`calc_from_dir`, `calc_nuke_spline`, homing): §4.8 step 12, §4.9 step 3.
 2. ❓ `GraphicPieces::init_position` / `get_position`: the exact float pipeline for muzzle offsets (rotation helper
    `Transform<float>::rotate` taking degrees; scale).
 3. ❓ The global start offset for OBJMASK_MISSILE shooters (`graphic_events`+0xc8..+0xd0): its value and writer.
@@ -2855,8 +2860,7 @@ The section lists (§2.20, §3.14, §4.18) hold the details; the ones that block
 1. **Art-derived simulation data** (§4.17): release-event frames, animation frame counts (guy clock, corpse
    lifetime, slot reuse), muzzle offsets (float node positions changing projectile flight time), the AMMO piece order
    (attachments-spec and `effects_graphics.xml` disagree on piece 0). Owner: the animation/asset agent.
-2. **Spline projectiles**: `calc_from_dir` and homing are specified and ported (§4.8, §4.9); `calc_nuke_spline`
-   (cruise / nuclear missile units) is not.
+2. **Spline projectiles**: specified and ported (§4.8, §4.9).
 3. **Flank multiplier**: the code gives level 2 (+100 %) for side hits and level 1 (+50 %) for hits from behind
    (§5.2.1). Confirm the `angle` passed by every caller (melee: the attacker's facing; ammo: shooter → impact
    direction) and the in-game behaviour; a port must copy the code either way.

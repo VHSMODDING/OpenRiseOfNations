@@ -1,0 +1,3 @@
+re/decomp/splines
+Spline::calc_nuke_spline
+Spline::clear$

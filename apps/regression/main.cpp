@@ -1,4 +1,5 @@
 // Integration regressions. Requires the user's original game data; never modifies it.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -235,6 +236,12 @@ int main(int argc, char** argv) {
     const size_t n = pts.size() / 3;  // polyline 4162 / 300 = 13 segments, capped at 4 x 3 points
     check(n == 13 && pts[0] == 0.f && pts[3 * (n - 1)] > 2999.9f && pts[3 * (n - 1) + 1] > -0.01f && pts[3 * 6 + 1] == -500.f,
           "missile splines: segment cap and end point");
+    spline_calc_nuke(pts, SplineV{1000, 1000, 0}, SplineV{31000, 1000, 0}, false, [](int, int) { return 0; });
+    float top = 0; for (size_t i = 2; i < pts.size(); i += 3) top = std::max(top, pts[i]);
+    check(pts.size() / 3 == 121 && top > 19000.f && pts[pts.size() - 3] == 31000.f,
+          "nuclear missile spline: 120 segments over a 20000 arc");
+    spline_calc_nuke(pts, SplineV{1000, 1000, 0}, SplineV{31000, 1000, 0}, true, [](int, int) { return 250; });
+    check(pts.size() / 3 > 300 && std::abs(pts[3 * (pts.size() / 6) + 2] - 250.f) < 0.5f, "cruise missile spline follows the terrain");
     auto m = make();
     const City& c0 = m->cities[0][0]; const Build* cb = m->build(0, c0.o);
     const int tgt = init_unit(*m, 1, infantry, cb->x + 2000, cb->y + 2000);

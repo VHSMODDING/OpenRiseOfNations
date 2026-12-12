@@ -325,7 +325,7 @@ void ammo_init(Game& g, Ammo& a, const AmmoPackage& pkg, int32_t index, int32_t 
 	a.sx = pkg.x;
 	a.sy = pkg.y;
 	a.sz = pkg.z;
-	const bool spline = miss_gfx;  // (Ammo::init local_30: the ammo piece's MISSILE flag)
+	bool spline = miss_gfx;  // (Ammo::init local_30: the ammo piece's MISSILE flag; set for missile units too)
 	int32_t aim_dist = 0;          // the distance to the aim point (the spline's control arm for ground shooters)
 	a.path.clear();
 	if (bomber) {
@@ -417,9 +417,18 @@ void ammo_init(Game& g, Ammo& a, const AmmoPackage& pkg, int32_t index, int32_t 
 		if (get_shot(g, *sh) == 0) total = uint32_t(ftoi(D / float(U * 90)));
 		else total = uint32_t(ftoi(D / float(sh->ptype->proj_speed * U)));
 	} else if (has_objmask(*sh, objmask::kMissile)) {
-		// TODO(combat-spec 4.18.1): Spline::calc_nuke_spline @913ad0 (the flight time is count - 1 there).
-		const float D = std::sqrt(float((a.ex - a.sx) * (a.ex - a.sx) + (a.ey - a.sy) * (a.ey - a.sy)));
-		total = uint32_t(ftoi(D / float(std::max(1, unit_speed(g, *static_cast<Unit*>(sh))))));
+		// Spline::calc_nuke_spline (combat-spec 4.18.1): flight time = point count - 1.
+		auto flight_z = [&](int32_t x, int32_t y) {
+			const int32_t h = find_data_z(g, x, y, 0);
+			const uint16_t t = g.world.t(tcoord_of(x), tcoord_of(y));
+			if (((t >> 14) & 1) && (t & 3) == 3) return h + 0x4e2;
+			if ((t & 0x30) == 0x30) return h + 0x2ee;
+			return h + 0xfa;
+		};
+		spline_calc_nuke(a.path, SplineV{float(a.sx), float(a.sy), float(a.sz)}, SplineV{float(a.ex), float(a.ey), float(a.ez)},
+		                 type_is(*sh->ptype, 314), flight_z);
+		total = uint32_t(a.path.size() / 3) - 1;
+		spline = true;
 	} else if (bomber) {
 		total = uint32_t(ftoi(std::sqrt(float(2 * (a.ez - a.sz)) / kGravZ)));
 	} else if (type_is_siege(*sh->ptype)) {
