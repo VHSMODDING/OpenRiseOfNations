@@ -1752,8 +1752,9 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 ### 2026-12-12 — Barre de mise à jour, installation automatique, ligne de crédits
 
 - Menu principal : une barre bleue (style des boutons du jeu) au-dessus du dossier du jeu affiche l'état de la
-  vérification : « Recherche de mises à jour… », « Jeu à jour — v1.0.0 », « Mise à jour disponible vX — cliquez
-  pour installer », « Mises à jour indisponibles (hors ligne) » (en anglais hors installation française). Un dépôt
+  vérification : « Recherche de mises à jour v1.0.0 », « Jeu à jour v1.0.0 », « Mise à jour disponible vX »,
+  « Mises à jour indisponibles v1.0.0 » (en anglais hors installation française), sans tiret long ni consigne : avec
+  une mise à jour, la barre s'illumine en boucle (bouton allumé et voile chaud pulsé, sin(4 t)). Un dépôt
   sans release compte comme à jour. La version n'est plus écrite à part.
 - Clic sur la barre (ou « Installer » dans la fenêtre du démarrage) : `updater::start_install` télécharge le
   fichier de la release (curl), puis un script attend que l'app se ferme, met la nouvelle version à sa place et la
@@ -1764,7 +1765,7 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
     relance de l'exe ;
   - hors app empaquetée (build de développement), le téléchargement s'ouvre dans le navigateur.
 - Ligne « Open Rise Of Nations by VHSModding & ben-wright-1 » en bas du menu principal.
-- Test : `RON_UPDATE_WAIT=1` (la vérification répond avant l'instantané) : barre « Jeu à jour — v1.0.0 » sur le
+- Test : `RON_UPDATE_WAIT=1` (la vérification répond avant l'instantané) : barre « Jeu à jour v1.0.0 » sur le
   dépôt, « Mise à jour disponible v3.4.22 » avec `RON_UPDATE_API` sur une release de SDL ; installation macOS
   testée de bout en bout avec une fausse app dans un .dmg (bundle remplacé, nouvelle version lancée, image
   démontée). Le chemin Windows n'est pas testé (pas de PC Windows).
