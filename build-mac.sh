@@ -50,6 +50,9 @@ clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/econ-check/main.cpp -lz -o build/ron-
 echo "Building ron-sim..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/sim/main.cpp -lz -o build/ron-sim
 
+echo "Building ron-regression..."
+clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/regression/main.cpp -lz -o build/ron-regression
+
 echo "Building ron-lan-sim..."
 clang++ "${CXXFLAGS[@]}" "${OBJS[@]}" apps/lan-sim/main.cpp apps/shared/savegame.cpp -lz -o build/ron-lan-sim
 

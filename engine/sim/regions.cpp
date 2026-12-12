@@ -22,6 +22,7 @@ Regions::Regions() {
 void Regions::clear_all(World& w) {
 	for (Region& g : r) {
 		g.flags = 0;
+		g.scouted = 0;
 		g.climate = 0;
 		g.fertile = 0;
 		g.common_factor = 8;

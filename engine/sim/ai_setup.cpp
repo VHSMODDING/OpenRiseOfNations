@@ -136,6 +136,8 @@ void leader_init_ai(Game& g, int32_t who) {
 
 int32_t get_diff(const Game& g, int32_t who) {
 	const Leader& L = LD(g, who);
+	if (who >= 0 && who < 8 && g.info.player_difficulty[size_t(who)] >= 0)
+		return g.info.player_difficulty[size_t(who)];
 	if (g.multiplayer) return L.difficulty;
 	// semaphore byte1 & 0x10 (scripted rules: game_rules 10) and not Conquer the World: the leader's own setting.
 	if (g.scripted_rules && !g.ctw && L.difficulty >= 0) return L.difficulty;
@@ -212,11 +214,12 @@ int32_t get_farm_limit(const Game& g, int32_t who) {
 }
 
 int32_t get_target(const Game& g, int32_t who) {
-	// LeaderData::get_target @6da000 over Game.start_list / start_index. TODO(ai-spec 16.2): random maps' start
-	// permutation; scenarios keep the identity permutation.
-	for (int32_t i = 0; i < 8; i++) {
-		const int32_t j = (who + 1 + i) & 7;
-		if ((LD(g, j).flags & 3) == 3) return j;
+	const auto& order = g.info.start_order;
+	const auto pos = std::find(order.begin(), order.end(), who);
+	const int index = pos == order.end() ? who : int(pos - order.begin());
+	for (int32_t i = 1; i <= 8; i++) {
+		const int32_t j = order[size_t((index + i) & 7)];
+		if (j >= 0 && j < 8 && (LD(g, j).flags & 3) == 3) return j;
 	}
 	return who;
 }

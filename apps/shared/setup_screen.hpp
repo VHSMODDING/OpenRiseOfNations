@@ -262,7 +262,7 @@ inline std::vector<SetupRow> build(const ron::Scenario& sc, const std::string& m
 		std::vector<std::string> ctl = {tx.computer, tx.you};
 		for (int i = 1; i < peers; i++) ctl.push_back(tx.human + " " + std::to_string(i + 1));
 		SetupRow r = player_row(ctl, tribes, rules);
-		const int diff = p.difficulty > 0 && p.difficulty <= 5 ? p.difficulty : difficulty;
+		const int diff = p.difficulty >= 0 && p.difficulty <= 5 ? p.difficulty : difficulty;
 		r.sel = {0, std::clamp(p.tribe, 0, std::max(0, int(tribes.size()) - 1)), std::clamp(p.color, 0, 8), std::clamp(diff, 0, 5), 0};
 		for (size_t i = 0; i < autoSeats.size(); i++)
 			if (autoSeats[i] == p.who) r.sel[0] = int(i) + 1;
@@ -296,7 +296,7 @@ inline std::string read(const std::vector<SetupRow>& rows, const std::vector<int
 		pl.tribe = r.sel[1];
 		pl.color = r.sel[2];
 		pl.difficulty = r.sel[3];
-		pl.team = r.sel[4] > 0 ? r.sel[4] : -1;
+		pl.team = r.sel[4] > 0 ? r.sel[4] - 1 : -1;
 		if (pl.peer >= 0 && pl.peer < peers) count[size_t(pl.peer)]++;
 		players.push_back(pl);
 	}
@@ -391,7 +391,7 @@ inline std::string read_random(const std::vector<SetupRow>& rows, int peers, uin
 		pl.tribe = r.sel[1];
 		pl.color = r.sel[2];
 		pl.difficulty = r.sel[3];
-		pl.team = r.sel[4] > 0 ? r.sel[4] : -1;
+		pl.team = r.sel[4] > 0 ? r.sel[4] - 1 : -1;
 		if (pl.peer >= 0 && pl.peer < peers) count[size_t(pl.peer)]++;
 		mp.teams.push_back(pl.team);
 		players.push_back(pl);

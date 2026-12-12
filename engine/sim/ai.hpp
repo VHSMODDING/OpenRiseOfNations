@@ -36,6 +36,9 @@ bool is_ai_seat(const Game& g, int32_t who);  // (leader_flags & 0xc) != 4
 bool is_rusher(const Game& g, int32_t who);   // LeaderData::is_rusher @6d61f0 (player flag 0x1000)
 bool is_boomer(const Game& g, int32_t who);   // LeaderData::is_boomer @6d6190 (player flag 0x2000)
 bool mutual_ally_ai(const Game& g, int32_t a, int32_t b);  // diplos 2 both ways (or a == b)
+int32_t get_team_score(const Game& g, int32_t who);
+int32_t get_economic(const Game& g, int32_t who);
+int32_t get_team_economic(const Game& g, int32_t who);
 int32_t get_team_terr(const Game& g, int32_t who);   // LeaderData::get_team_terr @6d62e0
 int32_t get_mod_resource_cap(const Game& g, int32_t who, int32_t good);  // @6d65b0
 int32_t get_lowest_epoch(const Game& g, int32_t who);   // @6d6ed0

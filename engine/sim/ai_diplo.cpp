@@ -5,6 +5,7 @@
 
 #include "sim/ai_internal.hpp"
 #include "sim/economy.hpp"
+#include "sim/capture.hpp"
 #include "sim/fog.hpp"
 
 namespace ron::sim {
@@ -62,9 +63,7 @@ bool is_victory_timer(const Game& g) {
 	return false;
 }
 
-// LeaderData::get_team_score @6d6520. TODO(teams): the team-game test is semaphore byte0 bit 7, which nothing in
-// the port sets (no writer found); the own score is returned.
-int32_t get_team_score(const Game& g, int32_t who) { return LD(g, who).score; }
+
 
 // Leader::eject_my_shit_from_his_ass(whom) @6d0220: every unit of who inside a container of whom comes out; an
 // aircraft that came out (not type 310) gets a strafe order (TODO(air)); a unit that cannot come out dies.
@@ -88,6 +87,30 @@ void eject_units(Game& g, int32_t who, int32_t whom) {
 }
 
 }  // namespace
+
+int32_t get_team_score(const Game& g, int32_t who) {
+	if (g.info.team_style == 0 || g.info.team_style == 8 || g.info.team_style == 11) return LD(g, who).score;
+	int64_t sum = 0; int32_t n = 0;
+	for (int32_t j = 0; j < 8; j++) if (j == who || ((LD(g, j).flags & leaderflag::kValid) && is_team_p(g, who, j, 0))) {
+		sum += LD(g, j).score; n++;
+	}
+	return int32_t(sum / std::max(1, n));
+}
+
+int32_t get_economic(const Game& g, int32_t who) {
+	int64_t sum = 0;
+	for (int32_t good = 0; good < 6; good++)
+		if (good != 3 && type_avail(g, who, good, 1)) sum += LD(g, who).income[size_t(good)] / 16;
+	return int32_t((sum + 4) / 5);
+}
+
+int32_t get_team_economic(const Game& g, int32_t who) {
+	int64_t sum = 0; int32_t n = 0;
+	for (int32_t j = 0; j < 8; j++) if (j == who || ((LD(g, j).flags & leaderflag::kValid) && is_team_p(g, who, j, 0))) {
+		sum += get_economic(g, j); n++;
+	}
+	return int32_t(sum / std::max(1, n));
+}
 
 // ---------------------------------------------------------------- team helpers
 
@@ -161,8 +184,7 @@ void leader_set_diplo(Game& g, int32_t who, int32_t t, int32_t d) {
 		int32_t outside = 0;
 		for (int32_t k = 0; k < 8; k++)
 			if (k != who && k != t && va(g, k) && !is_ally(g, k, who) && !is_ally(g, k, t)) outside++;
-		// TODO(victory): Leader::victory(who) and semaphore bit 0x16 (game over) when everyone is allied.
-		(void)outside;
+		if (outside == 0) game_check_victory(g);
 	}
 	armies_diplo_change(g, who);
 	// (scene.recalc_borders: presentation)

@@ -33,7 +33,7 @@ std::vector<uint8_t> snapshot_save(const Game& g);
 // Applies a snapshot onto a Game started from the same Setup. False (with `error`) when the bytes do not fit this
 // build or this game; the game is then in an undefined state and must be started again.
 bool snapshot_load(Game& g, const std::vector<uint8_t>& bytes, std::string* error);
-// A fingerprint of this build's struct layouts (sizes of the walked types).
+// A fingerprint combining an explicit schema revision and the walked types' layout sizes.
 uint32_t snapshot_layout();
 
 namespace snap {

@@ -22,6 +22,7 @@ struct Region {
 	int32_t size = 0;    // wcoords
 	int32_t rank = 0;    // position by descending size within land / sea
 	int32_t flags = 0;
+	uint8_t scouted = 0;
 	int32_t borders = 0;  // +0x2c: territory recompute cursor (Region::fix_borders resets it, production-spec 5.10)
 	int32_t climate = 0, fertile = 0;
 	int32_t common_factor = 8, goody_factor = 8;

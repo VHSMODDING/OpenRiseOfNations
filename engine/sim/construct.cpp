@@ -869,7 +869,36 @@ void build_process(Game& g, Build& b) {
 void wall_inc_time(Game& g, Build& b) {
 	// Wall::inc_time @63fb60: hit points grow with construction progress.
 	if (!(b.flags & objflag::kActive)) wall_update_hits(g, b, false);
-	// TODO(combat-spec 4.13.4): air-defence turret events.
+	if (!(b.flags & objflag::kActive) || b.ptype->attack == 0 ||
+	    !(uint32_t(b.ptype->obj_masks) & objmask::kAntiAir) || b.type == 521 || b.type == 522) return;
+	const int32_t piece = gpiece::kFirstBuild + b.type - kBuilds;
+	const int32_t raise = g.anims ? std::max(1, g.anims->frames(piece, 8)) : 3;
+	const int32_t cycle = g.anims ? std::max(1, g.anims->frames(piece, 12)) : std::max(1, int32_t(b.ptype->recharge));
+	int32_t clock = b.recharging;
+	const bool jammed = (b.build_masks & 0x8000) != 0;
+	if (b.near_o < 0 || jammed) {
+		if (clock < 0) clock = raise - 1;
+		if (clock > 0) clock--;
+	} else if (clock >= 0 && clock < raise - 1) clock++;
+	else if (b.attack_ox < 0) clock = raise - 1;
+	else {
+		if (clock >= 0) clock = 0;
+		clock = clock <= -cycle ? -1 : clock - 1;
+	}
+	b.recharging = int16_t(clock);
+	if (clock >= 0 || jammed || b.attack_ox < 0 || b.attack_whom < 0 ||
+	    !valid_target(g, b, b.attack_ox, b.attack_whom, nullptr) ||
+	    !is_in_range(g, b, b.attack_ox, b.attack_whom, 0)) return;
+	const auto* events = g.anims ? g.anims->release_events(piece) : nullptr;
+	if (events) {
+		for (const auto& event : *events) {
+			if (event.anim != 12 || event.frame != -clock) continue;
+			AmmoPackage p;
+			p.x = b.x; p.y = b.y; p.z = b.z; p.who = b.who; p.o = b.o;
+			p.ox = b.attack_ox; p.whom = b.attack_whom; p.gpiece = event.ammo; p.angle = uint32_t(event.node);
+			add_ammo(g, p);
+		}
+	} else if (-clock == 1) fire_ammo(g, b, b.attack_ox, b.attack_whom);
 }
 
 // ---------------------------------------------------------------- DISBAND (4.9)

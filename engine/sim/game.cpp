@@ -38,9 +38,7 @@ bool is_enemy(const Game& g, int32_t a, int32_t b) {
 bool is_team(const Game& g, int32_t a, int32_t b) {
 	if (a == b) return true;
 	if (a < 0 || a >= 8 || b < 0 || b >= 8) return false;  // get_player finds no seat: no team
-	// TODO(frame-spec): team_style 7 excludes team-8 seats; after frame 0 the original answers is_ally instead.
-	const int8_t t = g.info.team[size_t(a)];
-	return t >= 0 && t < 4 && t == g.info.team[size_t(b)];
+	return is_team_p(g, a, b, 0);
 }
 
 namespace {
@@ -179,6 +177,19 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 		info.map_style = uint8_t(s.map_style);
 		scripted_rules = info.game_rules == 10;  // Game::run: semaphore byte1 |= 0x10 for scripted rules
 	}
+	info.num_players = info.num_nations = info.num_sides = 0;
+	std::array<bool, 4> teams{};
+	for (const auto& p : s.players) {
+		if (p.who < 0 || p.who >= 8) continue;
+		info.num_nations++;
+		info.num_players++;
+		const int team = info.team[size_t(p.who)];
+		if (team >= 0 && team < 4) {
+			if (!teams[size_t(team)]) info.num_sides++;
+			teams[size_t(team)] = true;
+		} else info.num_sides++;
+	}
+	info.num_players = std::max(1, info.num_players);
 	// Mountain ranges as MountainsData keeps them (gather tiles of mines, production-spec 3.12).
 	mountains.clear();
 	for (const PlacedMountain& m : wb.mountains) {

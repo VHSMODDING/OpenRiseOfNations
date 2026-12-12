@@ -253,6 +253,7 @@ void remove_from_world(Game& g, Object& ob) {
 // ---------------------------------------------------------------- slots
 
 int32_t find_free(Game& g, int32_t who, int32_t base, int32_t limit, int32_t forced) {
+	if (who < 0 || who >= kNumLeaders || (forced >= 0 && (forced < base || forced >= limit))) return -1;
 	ObjectList& L = g.objects[size_t(who)];
 	const bool units = base == 0;
 	int32_t& mark = units ? L.unit_mark : L.build_mark;

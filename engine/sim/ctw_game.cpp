@@ -51,7 +51,9 @@ std::string parse1(const std::string& fmt, const std::string& arg) {
 		if (fmt[k] == '0') out += arg;
 		i = k;
 	}
-	return out;
+	const size_t first = out.find_first_not_of(" \t\r\n");
+	if (first == std::string::npos) return std::string();
+	return out.substr(first, out.find_last_not_of(" \t\r\n") - first + 1);
 }
 
 // A data file named by the campaign ("./tribes/X.XML", "./conquest/alexander/X.XML"): XML::init resolves it
@@ -567,6 +569,9 @@ void ctw_setup_game(CtwGame& g, const GameFiles& files, const Rules& rules, cons
 			ci.card.tribe = -1;
 			for (const auto& it : country_cards.items)
 				if (ieq(g.card_name(it.first, false), k.card)) ci.card = it.first;
+			// Oil is a valid fixed reward even though the random country deck excludes it.
+			const CtwCard oil{4, -1, 5};
+			if (ci.card.type < 0 && ieq(g.card_name(oil, false), k.card)) ci.card = oil;
 			if (!k.card.empty() && ci.card.type < 0) g.warnings.push_back("ctw: no bonus card named \"" + k.card + "\" (" + k.id + ")");
 		}
 		ci.supply_depot = k.supply_depot;

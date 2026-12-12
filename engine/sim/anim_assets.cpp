@@ -189,6 +189,10 @@ std::string AssetAnimSource::piece_name(int32_t piece) const {
 		const std::string& g = size_t(t) < graph_.size() ? graph_[size_t(t)] : std::string();
 		return g + "-TYPE" + std::to_string((piece - kFirstBird) % 3);
 	}
+	if (piece >= kFirstBuild && piece < kFirstBuild + 129) {
+		const size_t t = size_t(piece - kFirstBuild + 414);
+		return t < graph_.size() ? graph_[t] + "-DEFAULT-AGE0" : std::string();
+	}
 	if (piece < kFirstUnit || piece >= kTotalUnit) return std::string();
 	if (piece >= kTotalUnit - 6) return kMerchantSpecial[piece - (kTotalUnit - 6)];
 	const int32_t t = piece % kPerStyle + 50;                 // GraphicPieces::get_type @902540

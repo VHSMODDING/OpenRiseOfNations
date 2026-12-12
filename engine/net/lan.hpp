@@ -24,7 +24,7 @@
 namespace ron::net {
 
 constexpr uint16_t kPort = 47624;
-constexpr uint32_t kProtocol = 8;  // 6: Setup.resume, 7: Options.cannon_times, 8: verb Drop
+constexpr uint32_t kProtocol = 9;  // 9: expanded state checksum and explicit multiplayer rules
 
 struct Setup {
 	std::string scenario;            // path relative to the install

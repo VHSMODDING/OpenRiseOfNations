@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
 	auto g = std::make_unique<sim::Game>();
 	g->anims = art.get();
 	if (setup.difficulty >= 0) g->info.difficulty = uint8_t(setup.difficulty);
-	net::apply_game_options(*g, setup);
+	net::apply_game_options(*g, setup, true);
 	g->load(files, sc, rules, setup.seed);
 	sim::script_host_load(*g, files, path, sc);
 	const int32_t me = lan.seat();
@@ -132,7 +132,12 @@ int main(int argc, char** argv) {
 			auto run = [&]() {
 				while (k < sv.commands.size() && sv.commands[k].frame <= g->frame) cm.replay(*g, sv.commands[k++]);
 			};
-			while (g->frame < sv.frame) run(), g->do_frame();
+			while (g->frame < sv.frame) {
+				run();
+				const int32_t before = g->frame;
+				g->do_frame();
+				if (g->frame == before) { std::fprintf(stderr, "resume ended before the saved frame\n"); return 1; }
+			}
 			run();
 			std::printf("resumed at frame %d (%zu commands)\n", g->frame, k);
 		}
