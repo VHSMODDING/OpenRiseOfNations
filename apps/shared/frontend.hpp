@@ -3,6 +3,8 @@
 #pragma once
 
 #include <functional>
+
+#include "updater.hpp"
 #include <map>
 #include <memory>
 #include <string>
@@ -60,7 +62,7 @@ struct Anim {
 struct Layout {
 	ron::IfaceRect title, title_text, frame;
 	std::vector<ron::IfaceRect> buttons;
-	ron::IfaceRect info, edit, change;
+	ron::IfaceRect info, edit, change, update;  // update: the update bar over the folder row
 	int folder_y = 0, label_x = 0;
 	ron::IfaceRect list_frame, list, scroll, up, down, track, thumb;
 	ron::IfaceRect drop, back, play;
@@ -238,6 +240,9 @@ private:
 	std::unique_ptr<CtwWin> _ctwWin;    // Conquer the World
 	bool _ctwClose = false;
 	bool _updateOffered = false;  // the update dialog was shown this run
+	bool _updateQuit = false, _updateFailShown = false;  // the self-install's quit / its error, once
+	std::string updateBarText() const;
+	void installUpdate(const updater::Release& r);
 	// The game setup screen (kSetupScreen).
 	struct SetupGeo {
 		const ron::XmlElement *pw = nullptr, *rw = nullptr;  // PLAYERSWINSOLO / MP, RULESWIN

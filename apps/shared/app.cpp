@@ -1,5 +1,6 @@
 // The application shared by every edition; see app.hpp.
 #include "app.hpp"
+#include "updater.hpp"
 #include "assets/strings.hpp"
 
 #include <algorithm>
@@ -9,6 +10,8 @@
 #include <cstring>
 #include <fstream>
 #include <random>
+#include <thread>
+#include <chrono>
 
 #include "assets/mods.hpp"
 #include "launcher.hpp"
@@ -425,6 +428,12 @@ int App::snapshot(const AppOptions& o) {
 			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx",
 			          std::getenv("RON_SETUP_PEERS") ? std::atoi(std::getenv("RON_SETUP_PEERS")) : 2, 2,
 			          [](const auto&, const auto&, const auto&) {});  // look check
+		// RON_UPDATE_WAIT: the update check runs and answers before the snapshot (the main menu's update bar).
+		if (std::getenv("RON_UPDATE_WAIT")) {
+			updater::start_check();
+			for (int i = 0; i < 150 && updater::status() == updater::Status::Checking; ++i)
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		}
 		// RON_MENU_CLICKS="x,y;x,y": left clicks at those 1024 x 768 canvas points before the snapshot (input checks).
 		if (const char* c = std::getenv("RON_MENU_CLICKS")) {
 			for (const char* q = c; q && *q;) {
