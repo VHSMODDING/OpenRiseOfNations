@@ -1,0 +1,3 @@
+re/analysis/types_gdp.txt
+GameDataPackage
+AttachPos

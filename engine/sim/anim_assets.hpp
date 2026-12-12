@@ -8,6 +8,7 @@
 //   depend on the order of use.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -36,6 +37,9 @@ public:
 	bool no_release(int32_t piece) const override;
 	bool has_skeleton(int32_t piece) const override;
 	bool has_scorch(int32_t piece) const override;
+	int32_t pivot_count(int32_t type) const override;
+	bool pivot_limits(int32_t type, int32_t node, int32_t* min_deg, int32_t* max_deg) const override;
+	bool attach_pos(int32_t piece, int32_t node, int32_t anim, int32_t frame, float out[3]) const override;
 	int32_t num_ammo() const override { return int32_t(ammo_.size()); }
 	uint32_t ammo_flags(int32_t ammo) const override;
 	// The AMMO piece name (effects_graphics.xml), "" out of range.
@@ -79,7 +83,18 @@ private:
 	const Entry* entry(int32_t piece, int32_t anim) const;  // force-loaded entry of the action, or null
 	void force_load(const Entry& e) const;
 
+	struct Restriction {
+		int32_t min_deg = 0, max_deg = 0, node = 0;
+	};
+	struct Pose {  // one posed (anim, frame) of a piece: every attach slot's world translation, or absent
+		std::array<bool, 14> has{};
+		std::array<std::array<float, 3>, 14> pos{};
+	};
+	const Pose* posed(int32_t piece, int32_t anim, int32_t frame) const;
+
 	GameFiles files_;
+	std::unordered_map<std::string, std::vector<Restriction>> restrictions_;  // uppercase GRAPH name -> entries
+	mutable std::unordered_map<int64_t, std::unique_ptr<Pose>> poses_;        // (piece, anim, frame) -> pose
 	std::vector<std::string> graph_;    // per type index: GRAPH (graph_name), "" for non-units
 	std::vector<bool> gender_packed_;   // per type index: gender slot means -PACKED (else -FEMALE)
 	std::vector<UnitArt> units_;

@@ -716,7 +716,8 @@ int32_t find_melee_target(Game& g, Unit& u, int32_t r, int32_t* whom_out, bool f
 	}
 	const int32_t t = find_nearby_target(g, u, r, whom, act, facing, filter);
 	if (t < 0 && (u.ptype->unit_flags & utflag::kFireWhileMoving)) {
-		// Guy::reset_pivots for every guy (turret pivots). TODO(combat-spec 2.20.3): turrets are presentation here.
+		// No target: every guy's turret swings back to the middle of its arc (Guy::reset_pivots(0)).
+		for (int32_t i = 0; i < u.guy_mark && size_t(i) < u.guys.size(); i++) guy_reset_pivots(g, u.guys[size_t(i)], 0);
 	}
 	return t;
 }

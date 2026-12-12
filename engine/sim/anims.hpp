@@ -80,6 +80,29 @@ struct AnimSource {
 		(void)piece;
 		return false;
 	}
+	// ---- turrets (combat-spec 4.17). GraphicPieces::pivot_restrictions @8ebfe0: the RESTRICTION entries of
+	// unit_graphics.xml whose name is the type's GRAPH name (case ignored), in file order. pivot_count is the
+	// entry count (has_restrictions @90b640); pivot_limits gives the min/max angle in degrees of the LAST entry for
+	// the node (get_restrictions @90b680; 0/0 and false without one).
+	virtual int32_t pivot_count(int32_t type) const {
+		(void)type;
+		return 0;
+	}
+	virtual bool pivot_limits(int32_t type, int32_t node, int32_t* min_deg, int32_t* max_deg) const {
+		(void)type, (void)node;
+		*min_deg = *max_deg = 0;
+		return false;
+	}
+	// GraphicPieces::init_position @901820 (the AttachPos table): the model-space position of attach slot `node`
+	// with the piece posed at `frame` * 67 ms of action `anim`, facing angle 0. An ammo node of a unit (outside 4..7)
+	// is taken relative to its pivot node (node & 3) + 4 when the model has one. False when the piece did not load or
+	// the model has no node in that slot.
+	virtual bool attach_pos(int32_t piece, int32_t node, int32_t anim, int32_t frame, float out[3]) const {
+		(void)piece, (void)node, (void)anim, (void)frame;
+		out[0] = out[1] = out[2] = 0.0f;
+		return false;
+	}
+
 	// The AMMO pieces: count and flags (ammoflag::).
 	virtual int32_t num_ammo() const { return 0; }
 	virtual uint32_t ammo_flags(int32_t ammo) const {

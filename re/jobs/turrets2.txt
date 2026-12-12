@@ -1,0 +1,5 @@
+re/decomp/turrets
+GraphicEvents::execute_game_events
+GraphicEvents::init_unit_events
+GraphicEvents::verify_load
+Guy::move$
