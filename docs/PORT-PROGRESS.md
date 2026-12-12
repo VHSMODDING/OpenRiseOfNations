@@ -1769,3 +1769,12 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   dépôt, « Mise à jour disponible v3.4.22 » avec `RON_UPDATE_API` sur une release de SDL ; installation macOS
   testée de bout en bout avec une fausse app dans un .dmg (bundle remplacé, nouvelle version lancée, image
   démontée). Le chemin Windows n'est pas testé (pas de PC Windows).
+
+### 2026-12-12 — Population jusqu'à 600 (ajout du port)
+
+- Le combo Population propose, après les six valeurs de rules.xml (50 à 200), 250, 300, 400, 500 et 600
+  (`kExtraPopLimits`, `engine/sim/production.hpp`), en GameInfo.pop_limit 6 à 10. Les tables de règles gardent les
+  six entrées du fichier (comparées à l'image mémoire de l'original) : `pop_limit_value` lit la catégorie puis la
+  liste du port ; `game_pop_limit`, `calc_pop_cap` et l'IA (ai_create) passent tous par elle.
+- Comme dans l'original, le combo n'est réglable qu'en Règles du jeu personnalisées (grisé sous Standard). Les
+  parties existantes (indices 0 à 5) ne changent pas.

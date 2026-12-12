@@ -68,9 +68,7 @@ void create_units(Game& g, int32_t who) {
 	const int32_t d = get_diff(g, who);
 	const int32_t dcap = d < 2 ? 2 * d + 1 : std::min(10, 2 * d + 2);
 	const int32_t civ = L.merchants + L.caras + L.scholars + L.peasants;
-	const CategoryList* pl = g.rules->category_list("pop_limits");
-	const int32_t pop_limit0 =
-	    pl && size_t(g.info.pop_limit) < pl->items.size() ? pl->items[size_t(g.info.pop_limit)].data[0] : 200;
+	const int32_t pop_limit0 = game_pop_limit(g);
 	bool first = true;
 	auto& cities = g.cities[size_t(who)];
 	for (int32_t c = 0; c < L.city_mark && size_t(c) < cities.size(); c++) {

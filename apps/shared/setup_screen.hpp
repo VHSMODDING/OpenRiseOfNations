@@ -16,6 +16,7 @@
 #include "net/setup.hpp"
 #include "mapgen/mapgen.hpp"
 #include "sim/game.hpp"
+#include "sim/production.hpp"
 
 // One row: a player row (cells: player, nation, colour, difficulty, team) or a rules combo (one cell, `rule` >= 0).
 struct SetupRow {
@@ -158,7 +159,9 @@ inline void add_custom_rows(std::vector<SetupRow>& rows, const ron::sim::Rules* 
 	rows.push_back(rule_row(rules, 9, "starting_resources", 8, rv(9)));
 	rows.push_back(rule_row(rules, 11, "tech_costs", 9, rv(11)));
 	rows.push_back(rule_row(rules, 12, "reveal_maps", 4, rv(12)));
-	rows.push_back(rule_row(rules, 13, "pop_limits", 6, rv(13)));
+	rows.push_back(rule_row(rules, 13, "pop_limits", 6 + ron::sim::kNumExtraPopLimits, rv(13)));
+	for (int i = 0; i < ron::sim::kNumExtraPopLimits; i++)  // the port's limits past 200 (production.hpp)
+		rows.back().cells[0][size_t(6 + i)] = std::to_string(ron::sim::kExtraPopLimits[i]);
 	rows.push_back(rule_row(rules, 14, "rush_rules", 10, rv(14)));
 	if (multi) rows.push_back(rule_row(rules, 15, "cannon_times", 5, rv(15)));
 	rows.push_back(rule_row(rules, 16, "starting_technologies", 8, rv(16)));

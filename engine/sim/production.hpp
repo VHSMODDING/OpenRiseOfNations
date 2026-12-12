@@ -276,6 +276,12 @@ void wall_mask_me(Game& g, Build& b, bool add, Regen regen);
 void group_action_queue_up(Game& g, Group& gr, int32_t t, int32_t num);
 int32_t build_queue_up(Game& g, Build& b, int32_t t, int32_t use_escrow);
 int32_t game_pop_limit(const Game& g);  // pop_limits[GameInfo.pop_limit]
+// Port addition: population limits past the game's six (50 .. 200), as GameInfo.pop_limit 6, 7, ... The rules
+// tables keep the file's six (they are compared with the original's memory image).
+constexpr int32_t kExtraPopLimits[] = {250, 300, 400, 500, 600};
+constexpr int kNumExtraPopLimits = int(sizeof(kExtraPopLimits) / sizeof(kExtraPopLimits[0]));
+// The population limit of index `i`: pop_limits[i], then kExtraPopLimits; 200 without the category.
+int32_t pop_limit_value(const Rules& rules, int32_t i);
 int32_t build_can_make(const Game& g, const Build& b, int32_t t, int32_t p);  // BuildData::can_make @62db10
 bool build_could_queue(Game& g, const Build& b, int32_t t);                  // BuildData::could_queue @62da50
 bool queue_here(const Game& g, int32_t bt, int32_t t);                        // BuildTypeData::queue_here @639d10
