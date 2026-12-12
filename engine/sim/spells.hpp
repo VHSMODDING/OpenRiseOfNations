@@ -49,6 +49,7 @@ int32_t spell_job_time(const Game& g, int32_t t, int32_t o, int32_t who);  // Sp
 Order* add_cast_order(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t x, int32_t y, int32_t t, QueuePos q,
                       bool expl);
 int32_t do_cast(Game& g, Unit& u, Order& o);  // Unit::do_cast @5ebfe0
+void unpay_cast_costs(Game& g, int32_t t, int32_t o, int32_t who);  // SpellType::unpay_cast_costs @676ff0
 void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y);  // SpellType::cast @676ce0
 // Group::action_spell @6fe1a0 (self-targeted spells; targeted spells are TODO).
 void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom, int32_t x, int32_t y);

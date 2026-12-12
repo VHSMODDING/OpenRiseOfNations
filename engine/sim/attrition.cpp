@@ -53,7 +53,7 @@ int32_t leader_attrition(const Game& g, int32_t who) {
 	int32_t a = n ? constant_at(g, "attrition_upgrade", n + 3) : 0;  // attrition_improved[n - 1]
 	if (has_wonder(g, who, kColosseum) && (a = (constant_at(g, "colosseum_attrition") + 100) * a / 100) == 0) a = 1;
 	if (has_tribe_bonus(g, who, kTribeRussian) && (a = (constant_at(g, "russian_attrition") + 100) * a / 100) == 0) a = 1;
-	if (g.ctw && L.num_bonus_cards[0] && (a = (constant_at(g, "ctw_attrition") + 100) * a / 100) == 0) a = 1;  // TODO(ctw): +0x6900 card
+	if (g.ctw && L.num_bonus_cards[10] && (a = (constant_at(g, "ctw_attrition") + 100) * a / 100) == 0) a = 1;  // card +0x6900
 	if (has_wonder(g, who, kKremlin) && (a = (constant_at(g, "kremlin_attrition") + 100) * a / 100) == 0) a = 1;
 	return a;
 }
@@ -137,7 +137,11 @@ void unit_process_attrition(Game& g, Unit& u) {
 	// Units that never suffer it.
 	const int32_t ty = u.type;
 	if (combat_detail::is_worker_type(ty)) {
-		if (unit_is_gathering(g, u)) return;  // TODO: the original also requires the gather order's "been there" byte
+		// A worker gathering at a woodcutter / mine / oil (GatherOrder non_flat_gather +0x25) is exempt.
+		if (unit_is_gathering(g, u)) {
+			const Order* a = get_action(u);
+			if (a && a->type == kGather && a->non_flat) return;
+		}
 	} else if (!unit_is_merchant(u) && !(u.ptype->unit_flags2 & 0x20) && !(u.ptype->unit_flags2 & 0x40)) {
 		if (u.ptype->attack == 0) return;             // unarmed
 		if (u.ptype->unit_flags2 & 0x10) return;      // is_special
@@ -147,7 +151,8 @@ void unit_process_attrition(Game& g, Unit& u) {
 	if (u.ptype->domain == 1) return;  // ships
 	if (me.neutral_attrition != 0) return;
 	if (t < 0) return;
-	// TODO(ctw): has_conquest_bonus(9) in conquest games.
+	// Conquer the World (not team_style 2): conquest bonus card 9 spares the leader's units.
+	if (g.ctw && g.info.team_style != 2 && me.num_bonus_cards[9] != 0) return;
 	const bool ctw_war = g.ctw;
 	int16_t period;
 	if (!is_enemy(g, who, t) || (ctw_war && !war_allowed(g))) {

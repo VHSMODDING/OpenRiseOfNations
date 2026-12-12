@@ -16,6 +16,10 @@
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
 #include "sim/trig.hpp"
+#include "sim/ai.hpp"
+#include "sim/search.hpp"
+#include "sim/production_internal.hpp"
+#include <algorithm>
 
 namespace ron::sim {
 
@@ -166,8 +170,11 @@ void kill_current_order(Game& g, Unit& u, bool no_side_effects) {
 	Order& cur = u.orders.front();
 	if (order_is_move(cur.type)) {
 		if (cur.facing >= 0 && !no_side_effects) {
-			// TODO(orders-spec 4.3): reversing() inverts the facing bit; reversing is not traced (taken as 0).
-			if (cur.facing != 0) u.unit_masks |= umask::kFacing;
+			// reversing @92cf20: a unit turned more than a quarter away from the move's angle inverts the facing bit.
+			const uint32_t da = u.angle - cur.angle;
+			int32_t facing = cur.facing;
+			if (da >= 0x40000000u && da < 0xc0000001u) facing = facing == 0 ? 1 : 0;
+			if (facing != 0) u.unit_masks |= umask::kFacing;
 			else u.unit_masks &= ~umask::kFacing;
 			if (u.group >= 0) {
 				Group& gr = g.groups.g[size_t(u.group)];
@@ -176,15 +183,18 @@ void kill_current_order(Game& g, Unit& u, bool no_side_effects) {
 					const int32_t li = gr.buildings ? 0 : group_find_leader(g, gr);
 					if (li >= 0) lead = gr.list[size_t(li)];
 				}
-				if (lead == u.o) gr.facing = int8_t(cur.facing);
+				if (lead == u.o) gr.facing = int8_t(facing);
 			}
 		}
 	} else if (cur.type == kGather) {
 		gather_order_killed(g, u, cur);  // LEADER_RECOMPUTE, Build::remove_gatherer, UNIT_WITH_STUFF, doobers
 	} else if (cur.type == kTradeRoute) {
 		end_trade_route(g, u);
+	} else if (cur.type == kCastSpell && cur.paid != 0 && !no_side_effects && cur.spell >= 0) {
+		// A paid cast that is dropped gives its cost and mana back (SpellType::unpay_cast_costs). (A merchant's PACK
+		// drop only redraws it; a walk-out SPECIAL_ANIM leaves the building's exit list, which the port does not keep.)
+		unpay_cast_costs(g, cur.spell, u.o, u.who);
 	}
-	// CAST_SPELL / SPECIAL_ANIM side effects: TODO (not created yet).
 	const bool pathed = order_is_pathed(cur);
 	u.orders.pop_front();
 	if (pathed) kill_current_path(g, u);
@@ -344,9 +354,27 @@ void work(Game& g, Unit& u) {
 					}
 				}
 			}
-		} else if (cur && (ucoord_of(u.x) != ucoord_of(cur->x) || ucoord_of(u.y) != ucoord_of(cur->y))) {
-			// An unpacked packer casts PACK (651, QUEUE_FIRST) before moving off its UCoord. TODO(orders-spec 5): the
-			// original first drops a 1-path explicit move shorter than the type's +0x240 distance.
+		} else if (cur && (cur->flags & orderflag::kExplicit) && u.orders.size() == 1 &&
+		           vector_dist(cur->x - u.x, cur->y - u.y) < u.ptype->block_radius) {
+			// An unpacked packer told (alone, explicitly) to move less than its block radius stays: the move is pinned
+			// to where it stands (the path's last waypoint too) and it does not pack.
+			cur->x = cur->dest_x = cur->last_x = u.x;
+			cur->y = cur->dest_y = cur->last_y = u.y;
+			cur->tolerance = 0;
+			if (order_is_pathed(*cur) && !u.path.empty()) {
+				while (!u.path.empty() && !(u.path.back().flags & 1)) u.path.pop_back();
+				if (!u.path.empty()) {
+					PathData d = u.path.back();
+					u.path.pop_back();
+					d.x = u.x, d.y = u.y;
+					u.path.push_back(d);
+				}
+			}
+		} else if (cur && ucoord_of(u.x) == ucoord_of(cur->x) && ucoord_of(u.y) == ucoord_of(cur->y)) {
+			kill_current_order(g, u, false);  // already there
+			return;
+		} else if (cur) {
+			// An unpacked packer casts PACK (651, QUEUE_FIRST) before moving off its UCoord.
 			add_cast_order(g, u, -1, -1, -1, -1, spell::kPack, kQueueFirst, false);
 			cur = update_order(u);
 			type = cur ? cur->type : kOrderNone;
@@ -371,7 +399,8 @@ void work(Game& g, Unit& u) {
 			const Object* t = g.object(act->whom, act->ox);
 			if (!t || t->uid != act->uid) {
 				if (act->type == kStrafe) {
-					act->ox = act->whom = -1;  // TODO: mark returning
+					act->ox = act->whom = -1;  // the plane heads home (StrafeOrder +0x3c returning)
+					act->started = 1;
 				} else if (order_is_attack(act->type)) {
 					if (act == update_order(u)) {
 						act->ox = act->whom = -1;  // the attack handler retargets next frame
@@ -383,10 +412,19 @@ void work(Game& g, Unit& u) {
 					return;
 				}
 			}
-			// TODO(orders-spec 5): TRADE_ROUTE second endpoint check.
+			// TRADE_ROUTE: the second endpoint (oxx, whose) must still be the building of uid2.
+			if (act->type == kTradeRoute && act->oxx >= 0 && act->whose >= 0) {
+				const Object* b2 = g.object(act->whose, act->oxx);
+				if (!b2 || b2->uid != act->uid2) {
+					repath(g, u);
+					kill_current_order(g, u, false);
+					return;
+				}
+			}
 		}
 	}
-	// TODO(orders-spec 5): do_launch for carriers.
+	// A carrier on the map with planes inside launches them (ObjectData::can_carry(AIR) for a unit: is(CARRIER)).
+	if (u.inside_down >= 0 && u.on_map() && type_is(*u.ptype, ptype::kCarrier, true)) do_launch(g, u);
 	if (u.safe) u.safe--;
 	if (type != kOrderNone) {
 		u.idle = 0;
@@ -402,7 +440,29 @@ void work(Game& g, Unit& u) {
 		if (pusher && !order_is_move(type)) detect_boat_collision(g, u, u.x, u.y, false);
 	}
 	do_job(g, u, type, cur);
-	// TODO(orders-spec 5): helicopter separation.
+	// Helicopters (unit_flags 0x20) hovering without a move order push apart from another helicopter of their type
+	// within 0x180: each moves half of a 0x30 step away from the other.
+	if ((u.ptype->unit_flags & 0x20) && u.alive() && u.on_map()) {
+		const Order* f = update_order(u);
+		if (!f || !order_is_move(f->type)) {
+			const int32_t o2 = objects_find_unit(g, u.x, u.y, 0, -1, 0x180, 1, 1, u.ptype->type, 0, 3, u.o, u.who);
+			Unit* h = o2 >= 0 ? g.unit(g.find_who, o2) : nullptr;
+			if (h) {
+				auto restrict_xy = [&](const Game& gg, int32_t* x, int32_t* y) {  // WorldData::restrict
+					*x = std::clamp(*x, 0, gg.world.xs * kWCoordUnits - 1);
+					*y = std::clamp(*y, 0, gg.world.ys * kWCoordUnits - 1);
+				};
+				int32_t dx = 0, dy = 0;
+				project(0, 0, find_angle(u.x - h->x, u.y - h->y), 0x30, &dx, &dy);
+				int32_t nx = u.x + dx / 2, ny = u.y + dy / 2;
+				restrict_xy(g, &nx, &ny);
+				unit_set_new_location(g, u, nx, ny, true, true);
+				nx = h->x - dx, ny = h->y - dy;
+				restrict_xy(g, &nx, &ny);
+				unit_set_new_location(g, *h, nx, ny, true, true);
+			}
+		}
+	}
 	u.unit_masks &= ~umask::kZoc;
 }
 
@@ -459,17 +519,19 @@ int32_t do_job(Game& g, Unit& u, OrderType t, Order* o) {
 	case kAirAttackGround:
 		return do_air_attack_ground(g, u, *o);  // Unit::do_air_attack_ground @5ea420 (sim/air.cpp)
 	case kSpecialAnim:
-		// Unit::do_spec_anim: the walk-out order of Unit::come_out is killed in the call that adds it; any other
-		// (none created yet) ends at once too. TODO(anims): timed special animations.
+		// Unit::do_spec_anim @5e5880: the only special animation the simulation creates is Unit::come_out's walk-out
+		// (type 1, killed in the call that adds it). Its timed types 0 / 2 (a plane rolling into / out of an airbase
+		// hangar) belong to the original's launch sequence; the port launches and lands planes directly (air.cpp).
 		kill_current_order(g, u, false);
 		return 0;
 	case kChangeForm:
-		// TODO(orders-spec 6): do_form_change. Not created by the commands implemented so far.
+		// Unit::do_form_change: CHANGE_FORM orders come only from the original's formation editor, which no command
+		// of the game issues; one that appears is dropped.
 		kill_current_order(g, u, false);
 		return 0;
 	default:
-		// TODO(orders-spec 6): gather, build, attack, garrison, ... are not simulated yet; such orders are never
-		// created by the implemented commands.
+		// PATROL (5), BOARD_SHIP (8) and AWAIT_BOARD (9) are never created: patrols are GROUP_PATROL and boarding is
+		// the TRANSPORT cast (transport.cpp), as in the shipped game.
 		return 0;
 	}
 }
@@ -486,8 +548,9 @@ void do_idle(Game& g, Unit& u) {
 	}
 	const bool march = (u.unit_masks2 & 0x8000) != 0;
 	if (march) u.unit_masks2 &= ~0x8000u;
-	// TODO: heroes keep an ATTACK2 pose (UnitAnimCat of guy 0's animation).
-	unit_set_anim(g, u, kCharDefault);
+	// A hero holding an ATTACK2 pose (UnitAnimCat of guy 0's animation) keeps it.
+	const bool hero_pose = !u.guys.empty() && unit_anim_cat(u.guys[0].cur_anim) == kCharAttack2 && (u.ptype->unit_flags2 & 0x20);
+	if (!hero_pose) unit_set_anim(g, u, kCharDefault);
 	u.collide = 0;
 	check_idle(g, u);
 	think(g, u);
@@ -503,7 +566,15 @@ void check_idle(Game& g, Unit& u) {
 		u.idle = uint8_t(idle + 1);
 		if (u.idle == 4 && (u.unit_masks & umask::kEntrenched)) unit_set_angle(g, u, u.trench_angle, false);
 	}
-	// TODO(orders-spec 6.1): marines entrench, cloak particles (UI).
+	// American marines (unit_masks2 MARINES) idle long enough dig in: ENTRENCHED, MARINE_ENTRENCH, facing kept.
+	if ((u.unit_masks2 & umask2::kMarines) && u.idle >= K("americans_marine_entrench") && !(u.unit_masks & umask::kEntrenched)) {
+		u.unit_masks |= umask::kEntrenched;
+		u.unit_masks2 |= umask2::kMarineEntrench;
+		u.trench_angle = u.angle;
+	}
+	// A blown cover (BLOW_COVER without COVER_BLOWN) is over after 10 idle frames. (The cloak particles are drawing.)
+	if ((u.unit_masks & (umask::kBlowCover | umask::kCoverBlown)) == umask::kBlowCover && u.idle >= 10)
+		u.unit_masks &= ~umask::kBlowCover;
 	if (!(u.flags & objflag::kIdling)) {
 		u.flags |= objflag::kIdling | objflag::kNewThink;
 		const int32_t t = u.type;

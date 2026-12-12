@@ -615,9 +615,10 @@ int32_t do_cast(Game& g, Unit& u, Order& o) {
 		}
 	}
 	u.spell_time = 0;
+	o.paid = 0;  // cast: no refund when the order goes (set before the cast, which may drop the order list)
 	if (in_spells(t)) spell_cast(g, t, u.o, u.who, 0, 0);
 	if (t == kSpellTransport) return 0;  // the unit is now inside its barge (its orders went with it)
-	// (Upgrade "spells" outside the spell range: TODO.)
+	if (!u.alive()) return 0;
 	kill_current_order(g, u, false);
 	return 0;
 }
@@ -628,11 +629,15 @@ namespace {
 
 using combat_detail::has_objmask;
 
+}  // namespace
+
 // SpellType::unpay_cast_costs @676ff0: the casting cost back, and the mana (mana_burn -= min(mana_burn, mana)).
 void unpay_cast_costs(Game& g, int32_t t, int32_t o, int32_t who) {
 	refund_cast(g, t, who);
 	if (Unit* u = g.unit(who, o)) u->mana_burn = int16_t(u->mana_burn - std::min<int32_t>(u->mana_burn, T(g, t).mana));
 }
+
+namespace {
 
 // The kill credit of cast_counterintel / cast_sabotage on a lone, real captain: units_killed, score_combat += kv / 5.
 void credit_kill(Game& g, int32_t who, const Object& tg) {

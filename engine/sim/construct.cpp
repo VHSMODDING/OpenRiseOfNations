@@ -18,6 +18,7 @@
 #include "sim/orders.hpp"
 #include "sim/production_internal.hpp"
 #include "sim/search.hpp"
+#include "sim/spells.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
@@ -207,8 +208,16 @@ Order* add_target_order(Game& g, Unit& u, OrderType t, int32_t ox, int32_t whom,
 	const Object* tg = g.object(whom, ox);
 	o.uid = tg ? tg->uid : 0xffff;
 	if (expl) o.flags |= orderflag::kExplicit;
-	// TODO(transports): UNIT_CAN_TRANSPORT when the target's tregion differs and the leader's transport level allows
-	// (REPAIR also needs a land target tile).
+	// Unit::add_build_order @5e5210 / add_repair_order @5e4ff0: a target in another tregion (for REPAIR, on a tile that
+	// is not water: T flags & 0x30 != 0x20) sets UNIT_CAN_TRANSPORT when the leader's transport level covers the unit.
+	if (tg) {
+		const World& w = g.world;
+		const int32_t ttx = tcoord_of(tg->x), tty = tcoord_of(tg->y), utx = tcoord_of(u.x), uty = tcoord_of(u.y);
+		if (w.in_t(ttx, tty) && w.in_t(utx, uty) && w.get_tregion(utx, uty) != w.get_tregion(ttx, tty) &&
+		    (t != kRepair || (w.t(ttx, tty) & 0x30) != 0x20) && unit_transport_type(u) <= leader_can_transport(g, u.who) &&
+		    unit_can_ever_transport(g, u))
+			u.unit_masks |= umask::kCanTransport;
+	}
 	return add_order(g, u, o, q == kQueueNew ? kQueueLast : q);
 }
 
@@ -411,7 +420,7 @@ void group_action_build(Game& g, Group& gr, int32_t x, int32_t y, int32_t type, 
 	snap_center_who(g, type, x, y, &sx, &sy, who);
 	if (blocked_site(g, type, sx, sy, who, -1, nullptr) != 0) return;
 	const int32_t city = (T.build_flags & (0x2000 | 0x10)) ? -1 : find_city_at(g, sx, sy, who, -1, 0);
-	if (!g.editor) {  // (ScenarioData::buildings_free: TODO(scenarios))
+	if (!g.editor && (!(g.scripted_rules || g.ctw) || !g.scen.buildings_free)) {  // ScenarioData::buildings_free
 		if (!can_pay_cost(g, type, who, city, -1, 1)) return;
 		pay_cost(g, type, who, -1, city, 1, nullptr);
 	}
@@ -462,9 +471,10 @@ void group_action_swarm_around(Game& g, Group& gr, int32_t ox, int32_t whom, Que
 			if (dom != pass || dom == 2) continue;
 			if (skip_gatherers != 0 && action_type(*u) == kGather) continue;
 			if (unit_is_busy(*u)) continue;
-			// TODO(spells): SpellTypeData::is_castable(CIVILIANSPELL 659) is taken as 0.
+			// A unit that can cast CIVILIANSPELL (659, militia turning back into citizens) works as a citizen.
+			const bool civ = spell_is_castable(g, ptype::kCivilianSpell, mo, who, false) != 0;
 			if (order == kBuildAt || order == kRepair) {
-				if (!is_peasant_type(u->type) && count_inside_peasants(g, *u) == 0) {
+				if (!is_peasant_type(u->type) && count_inside_peasants(g, *u) == 0 && !civ) {
 					group_add(g, tmp, mo, who, 0, 0);
 					continue;
 				}
@@ -472,7 +482,7 @@ void group_action_swarm_around(Game& g, Group& gr, int32_t ox, int32_t whom, Que
 				const int32_t t = u->type;
 				bool worker = false;
 				if (t == 52 || t == 53) worker = type_is(*T->ptype, ptype::kUniversity);
-				else if (t == 50 || t == 51) worker = !type_is(*T->ptype, ptype::kUniversity);
+				else if (t == 50 || t == 51 || civ) worker = !type_is(*T->ptype, ptype::kUniversity);
 				if (!worker) {
 					group_add(g, tmp, mo, who, 0, 0);
 					continue;
@@ -481,8 +491,8 @@ void group_action_swarm_around(Game& g, Group& gr, int32_t ox, int32_t whom, Que
 			const uint32_t a1 = find_angle(u->x - cx, u->y - cy);
 			int32_t ft = u->type;
 			if (!T->is_unit && T->ptype->domain == 1 && !type_is(*T->ptype, ptype::kDock) && is_peasant_type(u->type) &&
-			    0 >= 3) {
-				ft = current_upgrade(g, who, ptype::kTransportBarge);  // TODO(transports): LeaderData::can_transport
+			    leader_can_transport(g, who) >= 3) {  // TRANSPORT_CIVILIAN: the citizen boards a barge to reach it
+				ft = current_upgrade(g, who, ptype::kTransportBarge);
 			} else if (!T->is_unit && T->ptype->domain == 0 && count_inside_peasants(g, *u) != 0 && u->inside_down >= 0) {
 				const Object* p = g.object(u->inside_down_who, u->inside_down);
 				if (p) ft = p->type;
@@ -503,6 +513,8 @@ void group_action_swarm_around(Game& g, Group& gr, int32_t ox, int32_t whom, Que
 			}
 			if ((order == kBuildAt || order == kRepair) && q == kQueueLast && action_type(*u) == kGather && expl) q2 = kQueueNew;
 			add_move_facing_order(g, *u, sx / 48, sy / 48, a2, kind, false, q2, false, -1, -1, -1, false);
+			if (civ && (order == kBuildAt || order == kRepair))
+				add_cast_order(g, *u, -1, -1, u->x, u->y, ptype::kCivilianSpell, kQueueLast, expl);
 			if (order == kBuildAt) {
 				add_build_order(g, *u, ox, whom, kQueueLast, expl);
 				if (!T->is_unit) static_cast<Build*>(T)->build_masks &= ~bmask::kOrphan;
@@ -843,7 +855,7 @@ void build_process(Game& g, Build& b) {
 	Leader& l = LD(g, who);
 	if (b.healing) b.healing--;
 	if (b.build_masks & bmask::kEjecting) build_process_ejection(g, b);  // @6201e0
-	// (HOLDS_AIR: Object::do_launch, TODO(air))
+	// (HOLDS_AIR: Object::do_launch runs right after, from the object pass in objects.cpp)
 	if (b.ptype->attack != 0) build_process_attack(g, b);
 	if (!b.alive()) return;
 	if (b.build_masks & bmask::kNeutralized) {

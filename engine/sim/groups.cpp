@@ -727,9 +727,9 @@ Unit* move_member(Game& g, const Group& gr, int32_t i) { return action_member(g,
 // LeaderData::can_transport @6e0c60.
 int32_t leader_can_transport(const Game& g, int32_t who) {
 	const uint32_t f = g.leaders[size_t(who)].flags;
-	if (f & leaderflag::kCanTransportCiv) return 1;
-	if (f & leaderflag::kCanTransportMil) return 2;
-	return int32_t((f >> 10) & 3);
+	if (f & leaderflag::kCanTransportCiv) return 3;  // TRANSPORT_CIVILIAN
+	if (f & leaderflag::kCanTransportMil) return 2;  // TRANSPORT_MILITARY
+	return int32_t((f >> 10) & 1);                   // TRANSPORT_SCOUT
 }
 
 int32_t group_get_loc(Game& g, const Group& gr, int32_t* x, int32_t* y) {

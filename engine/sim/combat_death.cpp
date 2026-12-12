@@ -13,6 +13,9 @@
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
 #include "sim/heroes.hpp"
+#include "sim/capture.hpp"
+#include "sim/production_internal.hpp"
+#include "sim/spells.hpp"
 #include "sim/orders.hpp"
 #include "sim/pathfinder.hpp"
 #include "sim/production.hpp"
@@ -139,12 +142,33 @@ void unit_close(Game& g, Unit& u, int32_t death, int32_t gpiece, float deg) {
 				l.gov_hero_frame = (off >= 0 ? g.rules->constants.at(uint32_t(off)) : 0) * 15 + g.frame;
 			}
 		}
-		// TODO(economy): carried production, planes leaving their carrier, gatherer doobers, Lakota / American
-		// recompute flags.
+		// A carrier's queued fighter-bombers leave the leader's queued count.
+		if (u.num_queued != 0 && who < 8) {
+			track_queued(g, who, current_upgrade(g, who, ptype::kFighterBomber), -u.num_queued);
+			u.num_queued = 0;
+		}
+		// A plane (not a helicopter) inside a base leaves its launch list.
+		if (u.ptype->domain == 2 && !(u.ptype->unit_flags & 0x20) && u.inside_up >= 0) {
+			if (Object* c = g.object(u.inside_up_who, u.inside_up)) {
+				auto it = std::find(c->launching.begin(), c->launching.end(), int16_t(u.o));
+				if (it != c->launching.end()) c->launching.erase(it);
+			}
+		}
+		// (A citizen's held doobers are drawing only.) Lakota (bonus 0x13, lakota_food) citizens, cavalry (0x45) and
+		// stable units, and American (0x14, americans_barracks_gather) barracks units but cavalry, make the leader
+		// recompute its gathering.
+		if (who < 8) {
+			const int32_t tt = u.type, where = u.ptype->where;
+			if (has_tribe_bonus(g, who, 0x13) && K("lakota_food") != 0 &&
+			    (tt == 0x32 || tt == 0x33 || unit_is(g, u, 0x45) || where == 0x1ac))
+				g.leaders[size_t(who)].flags |= leaderflag::kRecompute;
+			if (has_tribe_bonus(g, who, 0x14) && K("americans_barracks_gather") != 0 && where == 0x1ab && !unit_is(g, u, 0x45))
+				g.leaders[size_t(who)].flags |= leaderflag::kRecompute;
+		}
 		const int32_t t = u.type;
 		if (t == 0x3d || t == 0x3e || t == 400) {
 			if (who < kNumLeaders) g.leaders[size_t(who)].flags |= leaderflag::kRecompute;
-			if (!(u.unit_masks & umask::kPacked)) {  // TODO: && !is_packing() (packing is not simulated)
+			if (!(u.unit_masks & umask::kPacked) && !unit_is_packing(u)) {
 				// An unpacked merchant's 2x2 market block is released; no death animation.
 				const int32_t tx = tcoord_of(u.x), ty = tcoord_of(u.y);
 				const int32_t cx[4] = {tx, tx - 1, tx, tx - 1}, cy[4] = {ty, ty, ty - 1, ty - 1};
@@ -186,14 +210,18 @@ void unit_close(Game& g, Unit& u, int32_t death, int32_t gpiece, float deg) {
 			}
 		} else {
 			// The last member of the chain: the leader's counters drop (production-spec 6.10: control, active,
-			// track_unit_type for counted units; caravans), then every member's links are released. TODO(victory):
-			// Leader::defeat when nothing is left; Conquer the World seeds.
+			// track_unit_type for counted units; caravans), then every member's links are released. A leader left
+			// with no counted unit and no city is defeated (Leader::defeat(0, -1, 0); not in the editor, not with
+			// LEADER2_NO_CITY_DEFEAT).
 			if (unit_counted_type(g, u)) {
 				if (!(u.unit_masks & umask::kDecoy)) {
 					g.leaders[size_t(who)].control -= u.ptype->control_cost;
 					g.leaders[size_t(who)].active--;
 					track_unit_type(g, who, u.type, -1, u.o);
 				}
+				if (who < 8 && g.leaders[size_t(who)].active == 0 && g.leaders[size_t(who)].city_num == 0 && !g.editor &&
+				    !(g.leaders[size_t(who)].flags2 & leaderflag2::kNoCityDefeat))
+					leader_defeat(g, who, 0, -1, 0);
 			}
 			if (u.ptype->unit_flags2 & 8) g.leaders[size_t(who)].caras--;
 			// CtW: the campaign's hero leaves the battle; its owner (the console leader) gets the popup 0x11e68 with

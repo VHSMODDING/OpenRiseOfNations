@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "sim/combat.hpp"
+#include "sim/garrison.hpp"
 #include "sim/heroes.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
@@ -219,7 +220,7 @@ int32_t wall_update_hits(Game& g, Build& b, bool full) {
 		int32_t add = g.rules->constants.at(uint32_t(constant_offset("temple_upgrade_hp")) + uint32_t(lvl - 1) * 4);
 		if (has_wonder_prod(g, who, ptype::kTikal)) add = ((K("tikal_temple_hp") + 100) * add + 99) / 100;
 		h = ((add + 100) * h) / 100;
-		// TODO(ctw): missionaries bonus.
+		if (g.ctw && LD(g, who).num_bonus_cards[0x20] != 0) h = ((K("ctw_missionaries_bonus") + 100) * h) / 100;
 	}
 	b.myhits = h;
 	int32_t ch = h;
@@ -241,7 +242,8 @@ int32_t wall_update_hits(Game& g, Build& b, bool full) {
 		}
 	}
 	b.construct_hits = ch;
-	// TODO(garrison): construct_hits <= damage with occupants (and no air) -> Object::eject_contents.
+	// Hit points at or under the damage with occupants: they are thrown out (unless it holds aircraft).
+	if (ch <= b.damage && b.inside_down >= 0 && !carries_air(g, b)) object_eject_contents(g, b, 1, -1, 1);
 	return full ? b.myhits : b.construct_hits;
 }
 
@@ -562,7 +564,7 @@ int32_t init_build_site(Game& g, int32_t who, int32_t type, int32_t x, int32_t y
 			b.gather_max = int8_t(max_gatherers(g, type, o, who, f.x0, f.y0));
 		}
 	}
-	// ObjectData::can_carry(AIR): buildings holding aircraft. TODO(air): the carry tests of airbases.
+	// ObjectData::can_carry(AIR): buildings holding aircraft.
 	if (type_is(*b.ptype, ptype::kAirbase)) b.build_masks |= bmask::kHoldsAir | bmask::kRepeatAir;
 	if (type_is(*b.ptype, ptype::kMissileSilo)) b.build_masks |= bmask::kHoldsAir;
 	return o;

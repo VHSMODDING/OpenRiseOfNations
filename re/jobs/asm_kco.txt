@@ -1,0 +1,2 @@
+re/decomp/todos/asm_kco.txt
+005e3005-005e3080

@@ -2310,3 +2310,23 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   GroupData::count COUNT_PEASANTS @711720 (citoyen transporté), Objects::find_builds @65a120 (cercles ou liste),
   Unit::find_repair_spot @604320 (les citoyens réparent seuls les bâtiments endommagés : avant, jamais).
 - `ron-regression` 56/56, europe 3000 images déterministe, ctw-check des quatre cartes OK.
+
+### 2026-12-12 — Passe sur les TODO (2) : ordres, attrition, morts, garnisons
+
+- `orders.cpp` (Unit::work @60d180 et kill_current_order @5e2cb0) : retour à la base d'un avion dont la cible meurt,
+  deuxième extrémité d'une route commerciale vérifiée, lancement des avions du porte-avions avant do_job, séparation
+  des hélicoptères, `reversing` @92cf20 pour l'orientation, remboursement d'un sort payé abandonné
+  (SpellType::unpay_cast_costs ; un sort lancé n'est plus remboursé), petit déplacement d'une unité déballée épinglé
+  sur place, arrêt sur la même case ; Unit::do_idle @60dcd0 (pose ATTACK2 des héros), Unit::check_idle @6032c0
+  (retranchement des marines américains, fin de couverture levée).
+- `construct.cpp` : sort « civil » (miliciens qui bâtissent / réparent comme des citoyens), barge pour les citoyens
+  vers un chantier en mer (LeaderData::can_transport, niveaux corrigés : civil 3, militaire 2, éclaireur 1),
+  UNIT_CAN_TRANSPORT des ordres BUILD_AT / REPAIR, ScenarioData::buildings_free.
+- `attrition.cpp` : l'exemption des ouvriers lit `non_flat_gather` (+0x25, vérifié dans le PDB), carte de conquête 9,
+  carte d'attrition à l'index 10 (+0x6900) et non 0.
+- `build.cpp` : bonus des missionnaires (CtW), un bâtiment dont les PV tombent sous les dégâts éjecte ses occupants.
+- `combat_death.cpp` (Unit::close @60ee50) : file du porte-avions, liste de lancement, recalcul Lakota / Américains,
+  défaite d'un chef sans unité ni ville, test d'emballage du marchand.
+- `capture.cpp` : Leader::blow_up_units fait sortir les unités en garnison ; scripts `num_garrisoned_in` /
+  `building_full` pour les bases aériennes.
+- 56/56, europe déterministe.

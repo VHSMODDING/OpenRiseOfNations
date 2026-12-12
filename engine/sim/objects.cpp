@@ -94,8 +94,6 @@ int32_t leader_transport_level(const Leader& l) {
 }
 
 // Unit::init's transport part: the unit may board the moment it reaches water when its leader allows its kind.
-// Off until the water leg of a transport path is walked (movement keeps the flag-4 path state across the crossing):
-// with the ability on, land units planned across water stop at the shore. TODO(transports).
 constexpr bool kTransportsEnabled = true;
 
 void unit_init_transport(const Game& g, Unit& u) {
@@ -598,7 +596,6 @@ void unit_process(Game& g, Unit& u) {
 		}
 		work(g, u);
 		if (!u.alive()) return;
-		if (u.inside_down >= 0 && u.type == ptype::kCarrier) do_launch(g, u);  // Unit::work -> Object::do_launch
 		const int32_t squad = u.ptype->squad_size;
 		for (int32_t i = 0; i < u.guy_mark && size_t(i) < u.guys.size(); i++) guy_process(g, u, u.guys[size_t(i)]);
 		for (int32_t i = squad; size_t(i) < u.guys.size(); i++) guy_process(g, u, u.guys[size_t(i)]);

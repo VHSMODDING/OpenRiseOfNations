@@ -68,6 +68,7 @@ void guy_set_new_location(Game& g, Unit& u, Guy& gy, int32_t x, int32_t y, bool 
 void guy_set_new_z(Guy& gy, int32_t z, bool now);                                        // Guy::set_new_z @5d86c0
 void guy_update_z(Game& g, Unit& u, Guy& gy);                                            // Guy::update_z @5d9950
 void guy_move(Game& g, Unit& u, Guy& gy);
+int32_t unit_get_inside(const Game& g, const Unit& u, int32_t* who);  // ObjectData::get_inside @651a80: outermost container
 void unit_update_ceo_position(Game& g, const Unit& u, int32_t otx, int32_t oty, int32_t ntx, int32_t nty);  // @5f96b0                                   // Guy::move @5d9240
 
 // ---- turrets (combat-spec 4.17)

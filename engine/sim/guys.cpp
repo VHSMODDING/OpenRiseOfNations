@@ -1260,4 +1260,7 @@ void guy_inc_time(Game& g, Unit& u, Guy& gy) {
 	// GuyOut::graph_inc_frame (render, players < 8).
 }
 
+// ObjectData::get_inside @651a80 for other files.
+int32_t unit_get_inside(const Game& g, const Unit& u, int32_t* who) { return get_inside(g, u, who); }
+
 }  // namespace ron::sim

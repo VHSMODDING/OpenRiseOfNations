@@ -693,12 +693,24 @@ void blow_up_towers(Game& g, int32_t who, int32_t attacker) {
 		if (die) object_die(g, *b, 3, -1, 0.0f);
 	}
 }
-// Leader::blow_up_units @6d2170 (multiplayer): every unit dies (dt 3: death animations draw game_random); garrisoned
-// units come out first (TODO(garrison): never inside here).
+// Leader::blow_up_units @6d2170 (multiplayer): every unit dies (dt 3: death animations draw game_random); a unit
+// inside a building comes out first and the building throws out the rest (eject_contents(1, -1, 0, 1)). (For a unit
+// inside a unit the original overwrites the loop's leader with the carrier's, a slip the port does not copy: the
+// unit dies with its carrier's turn.)
 void blow_up_units(Game& g, int32_t who) {
 	for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {
 		Unit* u = g.unit(who, o);
-		if (u && u->alive()) object_die(g, *u, 3, -1, 0.0f);
+		if (!u || !u->alive()) continue;
+		if (!u->on_map()) {
+			int32_t cw = -1;
+			const int32_t co = unit_get_inside(g, *u, &cw);
+			Object* c = co >= 0 ? g.object(cw, co) : nullptr;
+			if (c && !c->is_unit) {
+				unit_come_out(g, *u, 0);
+				object_eject_contents(g, *c, 1, -1, 1);
+			}
+		}
+		if (u->alive()) object_die(g, *u, 3, -1, 0.0f);
 	}
 }
 void blow_up_buildings(Game& g, int32_t who) {  // @6d22b0
