@@ -1,0 +1,5 @@
+re/decomp/splines
+fast_half_degree_to_cosine
+fast_half_degree_to_sine
+Point<float>::rotate
+UnitData::speed$

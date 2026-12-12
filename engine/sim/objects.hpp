@@ -403,6 +403,7 @@ struct Ammo {
 	int32_t traj = 0;
 	float v1z = 0.0f, dx = 0.0f, bank_dx = 0.0f, bank_dy = 0.0f;
 	int32_t start_roll_angle = 0;
+	std::vector<float> path;  // +0x68 Spline: generated points (x, y, z) of rockets, torpedoes and missiles
 	bool in_use() const { return (flags & 3) != 0; }
 };
 

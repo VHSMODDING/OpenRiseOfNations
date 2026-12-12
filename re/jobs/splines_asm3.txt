@@ -1,0 +1,4 @@
+re/decomp/splines
+Spline::calc_from_dir
+Spline::set_min_seg_length
+Vector<float>::length

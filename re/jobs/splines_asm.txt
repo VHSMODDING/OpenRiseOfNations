@@ -1,0 +1,5 @@
+re/decomp/splines
+Ammo::init$
+Spline::Spline
+Spline::clear$
+Recycler<Spline>::pop

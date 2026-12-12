@@ -238,7 +238,8 @@ Les défauts de raccordement des réglages, scripts, garnisons, défenses, victo
 le 2026-12-12 sont corrigés et couverts par `ron-regression`. Le choix des destinations de traversée et la
 reprise des barges sont opérationnels ; la reproduction exacte de toutes les variantes de transport du jeu
 d’origine demande encore des comparaisons dédiées. Le LAN sur un vrai PC Windows reste à vérifier.
-L'audit du 2026-12-12 (journal) liste les écarts confirmés : splines des missiles, tourelles, menus absents
+L'audit du 2026-12-12 (journal) liste les écarts confirmés : spline des missiles nucléaires et de croisière
+(calc_nuke_spline), tourelles, menus absents
 (rush rules, brouillage, pousseurs, régénération des escouades, provocations, déclarations de guerre des styles
 d'équipes et IA think_scout / think_civilian_transport faits le 2026-12-12). Les 813 fonctions de script ont toutes une implémentation depuis
 le 2026-12-12 (journal « Fonctions de script restantes »).
@@ -2078,3 +2079,20 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   région au plus petit distance / danger (moitié si attaquée), en ATTACK_TO.
 - do_trade : une caravane IA sans partenaire repart vers la cité suivante du leader de départ (MOVE_TO).
 - `ron-regression` 43/43 ; europe 3000 images : auto-contrôle OK ; ctw-check des quatre cartes : code 0.
+
+### 2026-12-12 — Splines des roquettes, torpilles et missiles
+
+- `Spline::calc_from_dir` (@913960) et la chaîne derrière portés dans `engine/sim/spline.{hpp,cpp}` :
+  - set_min_seg_length : carrés en float, sqrt en double ;
+  - calc_spline : facteur 4.0, segments plafonnés à 4 × points ;
+  - clamp_knots, generate_bspline, calc_bspline_basis (Cox–de Boor en float, ordre des opérations SSE du binaire) ;
+  - tables fast_half_degree_to_cosine / sine et Point<float>::rotate (quaternion).
+- Ammo::init : point de contrôle à 45° et attack_dist / 2 pour les tireurs au sol, ou au tangage et au cap de la
+  première silhouette (guy 0) sinon ; vitesse UnitData::speed, proj_speed × ums ou ums × 150. Durée de vol = nombre de
+  points ; traj 2 ; plus d'anticipation (lead) pour ces munitions.
+- Ammo::inc_time : impact anticipé quand un point passe à moins de target_size (192 pour un bâtiment) et à moins de
+  192 en z ; nouvelle trajectoire vers la cible toutes les 4 images (vitesse ums × 200).
+- `Ammo::path` sérialisé (instantané : révision de schéma 6). La spline des missiles nucléaires et de croisière
+  (`calc_nuke_spline`) reste à faire.
+- combat-spec 4.8 / 4.9 / 4.18 mis à jour. `ron-regression` 46/46 (segments plafonnés et point final, impact anticipé
+  d'un missile autoguidé) ; europe 3000 images : auto-contrôle OK ; ctw-check des quatre cartes : code 0.

@@ -22,6 +22,7 @@ void io(Ar& a, std::unique_ptr<SavedSearch, SavedSearchDel>& s) { snapshot_searc
 void io(Ar& a, Unit& u) { blob(a, u, u.ptype, u.launching, u.path, u.orders, u.guys, u.openlist); }
 void io(Ar& a, BuildQueue& q) { blob(a, q, q.queue); }
 void io(Ar& a, Build& b) { blob(a, b, b.ptype, b.launching, b.build_queue, b.gather_from, b.gather); }
+void io(Ar& a, Ammo& m) { blob(a, m, m.path); }
 void io(Ar& a, Order& o) { blob(a, o, o.wp_x, o.wp_y); }
 void io(Ar& a, ObjectList& l) { blob(a, l, l.units, l.builds); }
 void io(Ar& a, Leader& l) {
@@ -243,7 +244,7 @@ uint32_t snapshot_layout() {
 	                        sizeof(City), sizeof(Army), sizeof(Type), sizeof(ScenarioData), sizeof(GoodObj), sizeof(HerdRec),
 	                        sizeof(Ammo), sizeof(Group), sizeof(FormData), sizeof(Region)};
 	// Explicit schema revision: bump whenever the walk or a field meaning changes.
-	uint32_t h = 2166136261u ^ 0x00000005u;
+	uint32_t h = 2166136261u ^ 0x00000006u;
 	for (size_t s : sizes) h = (h ^ uint32_t(s)) * 16777619u;
 	return h;
 }
