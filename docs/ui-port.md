@@ -245,7 +245,7 @@ coordinates), unit acknowledgements.
 ./build/ronmap ... --menu main --snapshot m.png --size 2880x1800 --ui-scale 2       # a Retina 1440 x 900 window
 RON_MENU_DROP=1 ./build/ronmap ... --menu skirmish ...                             # the open AI difficulty drop-down
 RON_MENU_ANIM=2,10 ./build/ronmap ... --menu main ...                              # backdrop animation 2 at 10 s
-RON_PROJECT_LOGO=1 ./build/ronmap ... --menu main ...                             # the project's own logo instead of the EE one
+RON_EE_LOGO=1 ./build/ronmap ... --menu main ...                                  # the install's EE logo instead of the project's
 RON_GAME_MENU=1 ./build/ronmap ... scenario/Tutorial1/tut1.scx --snapshot g.png    # the game menu (2: game over)
 RON_FLOW_TEST=1 ./build/ronmap                                                     # menu -> game -> menu -> game -> quit, one window
 ```
@@ -267,7 +267,7 @@ TopMenuSelection, MainMenuBase, TopMenuAnimation):
 | Button frame | TOPMENUSELECTION IFACEBORDER `border` (`wrapper_pieces_01.tga`, 42 px corners and extras) around the window below the ribbon: client top + title height (74) down to the last button + 41, buttons with 41 px side margins (`TopMenuSelection::exec` sizes the window around its buttons) |
 | Menu buttons | `button_left` / `button_mid` (tiled) / `button_right` (`wrapper_pieces_02.tga`, 37 px) at MAINMENU's POSITIONING (454×35, 36 px apart); the atlas row one piece-height up when hovered / focused / pressed, one down when disabled (`on_button_redraw` @0059eac0); caption font 18 (Georgia 18 B), white with a (64,64,64) shadow, moved (+2, +2) when enabled |
 | Help box | the hovered (or keyboard-focused) button's help text in font 16 (= Georgia 18 B at 1024; `TopMenu::on_window_redraw`), in the MOTD box style: black at alpha 100 with `motd_border` |
-| Logo | as the original: topmenu.xml `LOGO`, `ron_logo_texture_map.tga` lit through `ron_logo_normal_map.tga` by a light leaning toward the mouse (`TopMenu::draw_logo` @0059cff0: `dir = normalize(k · unit(centre − mouse), −1)`, k = logo size / screen width); last resort `Wrapper_Main_Logo_01.tga`. The project's own `apps/map-mac/resources/menu-logo.png` only with `RON_PROJECT_LOGO=1`. |
+| Logo | as the original: topmenu.xml `LOGO`, `ron_logo_texture_map.tga` lit through `ron_logo_normal_map.tga` by a light leaning toward the mouse (`TopMenu::draw_logo` @0059cff0: `dir = normalize(k · unit(centre − mouse), −1)`, k = logo size / screen width); last resort `Wrapper_Main_Logo_01.tga`. The project's own `apps/map-mac/resources/menu-logo.png` is shown by default; `RON_EE_LOGO=1` shows the EE logo. |
 | Combo box (AI Difficulty) | interface.xml GAMESPYREJOIN `combo_left` / `combo_mid` / `combo_right` / `combo_arrow` (white field, black Arial 12 B text); the open list in the same white with `motd_border` |
 | List | the bronze `border` on a dark wash; the selected row on GAMESPYREJOIN `large_button` (bright), the hovered one on the row below; SCROLLCLASS `back_vert` / `slider_vert` / `button_up` / `button_down` |
 | Back / Play / popups | POPUPSTYLE default (`butnormal` / `buthighlight` / `butdown`, TEX_DIPLO, 173×32), `bg_color` (39,40,43,224) inside `motd_border` |

@@ -267,10 +267,10 @@ void FrontEnd::loadLogo(const ron::XmlElement* logo) {
 	}
 }
 
-// The project's own logo (menu-logo.png), only with RON_PROJECT_LOGO=1: the menu shows the install's EE logo like the
+// The project's own logo (menu-logo.png), shown by default; RON_EE_LOGO=1 shows the install's EE logo like the
 // original. Looked for next to the executable (resources/), or in the source tree.
 void FrontEnd::loadMenuLogo() {
-	if (!getenv("RON_PROJECT_LOGO")) return;
+	if (getenv("RON_EE_LOGO")) return;
 	const std::string exe = exe_dir();
 	const std::vector<std::string> paths = {exe + "resources/menu-logo.png", exe + "menu-logo.png",
 	                                        exe + "../Resources/menu-logo.png", exe + "../apps/map-mac/resources/menu-logo.png",

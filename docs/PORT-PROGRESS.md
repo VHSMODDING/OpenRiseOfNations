@@ -51,7 +51,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 
 ### Menus
 - Pages du menu principal identiques à topmenu.xml (bloc EE) depuis le 2026-12-10 : mêmes boutons, mêmes titres, rien
-  de grisé, logo EE du jeu (le logo du projet seulement avec `RON_PROJECT_LOGO=1`). Les fonctions absentes (éditeurs, test de niveau, parties enregistrées, QuickMatch, classements) répondent par un message ; « Navigateur de
+  de grisé, logo du projet « Open Rise of Nations » par défaut depuis le 2026-12-12 (le logo EE du jeu avec
+  `RON_EE_LOGO=1`), barre de mise à jour et ligne de crédit en bas. Les fonctions absentes (éditeurs, test de niveau, parties enregistrées, QuickMatch, classements) répondent par un message ; « Navigateur de
   parties » ouvre le salon LAN. « Bataille rapide » ouvre directement la configuration (carte aléatoire), comme
   SetupWin ; les cartes Custom sont dans « Charger un scénario ». La barre « Dossier du jeu » reste.
 - « Charger un scénario » et « Charger une partie » ouvrent la fenêtre LoadWin de l'original depuis le 2026-12-12
@@ -2131,3 +2132,12 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
     éléments de l'écran de configuration) ;
   - marqueurs TODO restants dans le code (aviation, sorts ciblés, routes de caravanes, falaises…), chacun avec sa
     référence de spec.
+
+### 2026-12-12 — Logo du projet remis, vieux paquets supprimés
+
+- Le `.app` lancé pour vérifier le jeu était un vieux paquet (v0.1.1 du 3 décembre), d'où l'absence de la barre de
+  mise à jour et de la ligne de crédit. Le `.app` est régénéré depuis `build/ronmap` (`SKIP_BUILD=1 package-mac.sh`)
+  et les vieux fichiers sont supprimés de `build/` (dmg 0.1.1, zip Windows du 30 novembre, `ron-ctw-check-dbg`).
+- Le logo du projet (`menu-logo.png`) redevient le logo par défaut du menu principal ; `RON_EE_LOGO=1` affiche le logo
+  EE du jeu (`frontend.cpp` loadMenuLogo, docs/ui-port.md). Capture vérifiée : logo « Open », barre « v1.0.0 »,
+  crédit « Open Rise Of Nations by VHSModding & ben-wright-1 ».
