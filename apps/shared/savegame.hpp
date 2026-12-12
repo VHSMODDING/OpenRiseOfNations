@@ -63,6 +63,9 @@ bool apply_input(std::vector<uint8_t>& state, const std::vector<uint8_t>& change
 // The folder that holds the saves (created on demand): Application Support/OpenRiseOfNations/Saves on the Mac,
 // %APPDATA%\OpenRiseOfNations\Saves on Windows, ~/.local/share/OpenRiseOfNations/Saves elsewhere.
 std::string folder();
+// PlayerProfile::get_record_game_directory: the recorded games ("Recorded Games" beside "Saves"; multiplayer games
+// in its "Multi" sub-folder, loc 0xf118), created on demand.
+std::string records_folder(bool multi);
 bool write(const std::string& path, const Save& s, std::string* error);
 bool read(const std::string& path, Save& s, std::string* error);
 // The same from the file's bytes (a LAN host sends them in Setup.resume).

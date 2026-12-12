@@ -1940,7 +1940,7 @@ Vérifié en lançant les outils, pas seulement en relisant ce fichier.
   déclarations de guerre automatiques des styles d'équipes après les rush rules et provocations (taunts) absentes ;
   IA : think_scout et think_civilian_transport absents.
 - **Menus encore absents** (réponse « pas encore disponible ») : éditeur de scénarios,
-  éditeur de scripts, parties enregistrées (solo et multi), QuickMatch, classements, GameSpy. Écran de configuration :
+  éditeur de scripts, QuickMatch, classements, GameSpy. Écran de configuration :
   manquent la description du scénario, la version, Options / Inviter, le chat MP, les mods, les styles d'équipes autres
   que Diplomatie / Équipes perso et les préréglages 6/7/8/10/11. La ligne « l'interface est terminée » de « Reste à
   faire » ne vaut que pour l'interface en jeu.
@@ -2172,3 +2172,23 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   `get_player_profile_name` renvoie le nom du joueur des préférences. `utf8_to_u16` (bhs_common) pour les accents.
 - `ron-regression` : test d'écriture / relecture du fichier de profil, 54/54 ; europe 3000 images déterministe ;
   ctw-check sur les quatre cartes : code 0 ; `build-mac.sh` et build Windows : code 0. Snapshot vérifié (accents OK).
+
+### 2026-12-12 — Parties enregistrées (enregistrement et rediffusion)
+
+- RecordGame décompilé (`init_record` @9537a0, `init_playback` @9531e0, `select_file` @952920,
+  `PlayerProfile::get_record_game_directory`, `EndGameWin::on_button_clicked / update_visibility`).
+- Enregistrement : avec l'option « record_games », la partie quittée (retour au menu ou fermeture) est écrite dans
+  `Recorded Games/` (sous-dossier `Multi` pour le LAN) sous le nom « Playback - AAAA.MM.JJ HH'MM'SS.rcx » (loc 0xf12c),
+  au format de nos sauvegardes sans instantané (départ + toutes les commandes de tous les sièges + réponses aux popups
+  + entrées des scripts). Pas d'enregistrement pour les batailles de campagne, les rediffusions et les parties de
+  moins de 5 s. Les .rcx du jeu d'origine ne sont pas lisibles (il faudrait la simulation bit à bit d'origine).
+- Rediffusion (`MapRenderer::startPlayback`) : les commandes enregistrées s'exécutent à leur image, les ordres du
+  joueur sont jetés (sink vide), popups et entrées des scripts rejoués ; pause et message « Fin de la partie
+  enregistrée » à la dernière image. Menus « solo_recorded » / « mp_recorded » : LoadWin « Rediffusion d'une partie
+  enregistrée » (loc 0xf154, extension rcx, plus récentes d'abord) ; la fin d'une rediffusion revient à cette liste.
+  Fenêtre de fin de partie : « Voir la rediffusion » activé (issue_quit(play, 1) : enregistre puis rejoue).
+  `--playback FICHIER` pour les tests ; `--load` / `--playback` ne demandent plus de scénario.
+- Test : europe avec 3 déplacements, enregistrée à f600 (`f086a426`) ; rediffusion de 650 images : arrêt à f600,
+  même somme `f086a426` (sans les ordres : `c3d1f51e`). Capture de la liste vérifiée.
+- Contrôles : `ron-regression` 54/54, europe 3000 images déterministe, ctw-check sur les quatre cartes : code 0,
+  `build-mac.sh` et build Windows : code 0 ; capture de la fenêtre de fin de partie (bouton actif) vérifiée.

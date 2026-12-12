@@ -205,6 +205,19 @@ public:
 	// Saved games (savegame.hpp): write the game's start, commands and popup answers; and, right after init with the
 	// save's Setup, execute them again up to the saved frame. false (and `error`) on failure or during a LAN game.
 	bool saveGame(const std::string& path, std::string* error);
+	// RecordGame (docs/replay-spec.md): with the record_games option, the finished game's start and commands are
+	// written to the Recorded Games folder ("Playback - <time>.rcx", in our save format without a snapshot) when it
+	// is left. Returns the file written, empty when nothing was recorded (option off, a playback, a campaign battle,
+	// under 5 seconds).
+	std::string writeRecording(std::string* error);
+	// Game::run_playback: the recorded commands (every seat's) execute at their frames instead of the local input,
+	// with the recorded popup answers and script inputs; the game pauses at the recording's last frame.
+	void startPlayback(std::unique_ptr<savegame::Save> s);
+	bool playingBack() const { return _playback != nullptr; }
+	// EndGameWin::update_visibility: View Playback needs a recording (record_games, not a campaign battle or a
+	// playback); wantsPlayback: it was clicked, the app plays the recording once the game is closed.
+	bool playbackAvailable() const;
+	bool wantsPlayback() const { return _playbackAfterQuit; }
 	int simFrame() const { return _game ? _game->frame : 0; }
 	uint32_t stateChecksum() { return _game ? netChecksum() : 0; }
 	uint32_t scriptChecksum();  // the scripts' objectives and presentation sequence (save / load checks)
@@ -667,6 +680,10 @@ private:
 	size_t _replayInputNext = 0, _replayLookNext = 0;
 	void replayScriptInput();
 	bool _replaying = false;
+	std::unique_ptr<savegame::Save> _playback;  // the recorded game being played back (startPlayback)
+	size_t _playbackNext = 0;
+	bool _playbackEnded = false, _playbackAfterQuit = false;
+	savegame::Save makeSave(bool snapshot);
 	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
 	const ron::StringTables& locStrings();
 	void fillStatLines(std::vector<hud::StatLine>& out);  // StatWin::setup_normal_entries

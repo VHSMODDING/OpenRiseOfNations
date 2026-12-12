@@ -1,0 +1,5 @@
+re/decomp/replay
+RecordGame::init_playback
+RecordGame::finalize
+RecordGame::init_record
+LoadGame::load_game_screen

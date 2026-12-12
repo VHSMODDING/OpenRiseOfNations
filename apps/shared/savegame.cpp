@@ -83,7 +83,7 @@ struct R {
 
 }  // namespace
 
-std::string folder() {
+static fs::path base_folder() {
 	fs::path base;
 #if defined(_WIN32)
 	if (const char* a = std::getenv("APPDATA")) base = fs::path(a) / "OpenRiseOfNations";
@@ -94,7 +94,19 @@ std::string folder() {
 	else if (const char* h = std::getenv("HOME")) base = fs::path(h) / ".local" / "share" / "OpenRiseOfNations";
 #endif
 	if (base.empty()) base = fs::current_path();
-	const fs::path dir = base / "Saves";
+	return base;
+}
+
+std::string folder() {
+	const fs::path dir = base_folder() / "Saves";
+	std::error_code ec;
+	fs::create_directories(dir, ec);
+	return dir.string();
+}
+
+std::string records_folder(bool multi) {
+	fs::path dir = base_folder() / "Recorded Games";
+	if (multi) dir /= "Multi";
 	std::error_code ec;
 	fs::create_directories(dir, ec);
 	return dir.string();
