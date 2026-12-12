@@ -7,6 +7,10 @@
 
 namespace ron::sim {
 
+// ObjectData::num_inside(p) @646d50 (script_funcs_query.cpp): p != 0 counts each carried captain once, p == 0 counts
+// heroes as 1 and other units by their control cost (decoys 0).
+int32_t num_inside(Game& g, const Object& ob, int32_t p);
+
 struct Group;
 
 bool type_can_garrison(const Game& g, const Type& unit_type, int32_t build_type);  // UnitTypeData::can_garrison

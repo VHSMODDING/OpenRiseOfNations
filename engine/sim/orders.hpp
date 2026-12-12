@@ -42,6 +42,6 @@ void work(Game& g, Unit& u);                           // Unit::work @60d180
 int32_t do_job(Game& g, Unit& u, OrderType t, Order* o);  // Unit::do_job @617a10
 void do_idle(Game& g, Unit& u);                        // Unit::do_idle @60dcd0
 void check_idle(Game& g, Unit& u);                     // Unit::check_idle @6032c0
-void think(Game& g, Unit& u);                          // Unit::think @5f6e40 (TODO: AI; see orders.cpp)
+void think(Game& g, Unit& u);                          // Unit::think @5f6e40: think_combat -> think_economy -> think_ai
 
 }  // namespace ron::sim

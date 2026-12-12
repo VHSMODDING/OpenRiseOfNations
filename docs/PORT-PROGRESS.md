@@ -2104,3 +2104,17 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
     / 96, intervalles 30.
 - Ammo::init : durée de vol = points − 1, traj 2, plus d'anticipation (lead).
 - `ron-regression` 48/48 ; europe 3000 images : auto-contrôle OK ; ctw-check des quatre cartes : code 0.
+
+### 2026-12-12 — Nettoyage des TODO périmés, transport
+
+- Vrais écarts corrigés :
+  - `num_inside` (@646d50) sorti de l'espace anonyme des scripts et déclaré dans garrison.hpp. Il remplace le
+    talon de groups.cpp (toujours 0 : un navire chargé ne prenait jamais le type de sa cargaison pour son point
+    d'arrivée) et `has_passengers` (débarquement : les leurres comptent 0, les héros gouverneurs 1) ;
+  - add_gather_order : un citoyen ne devient transportable qu'au niveau de transport civil
+    (transport_type ≤ niveau, can_ever_transport) ; le port acceptait tout niveau ≥ 1 ;
+  - Leader::check_transport (techs.cpp) : can_ever_transport au lieu de « toute unité terrestre ».
+- Commentaires périmés mis à jour : rush_rules, Unit::think (combat → économie → IA), think_economy.
+- docs/sim-implementation.md : note d'état en tête (les listes « Stubbed » sont historiques) ; nombre de
+  fonctions de script, IA, splines et transports corrigés.
+- `ron-regression` 48/48 ; europe 3000 images : auto-contrôle OK ; ctw-check des quatre cartes : code 0.

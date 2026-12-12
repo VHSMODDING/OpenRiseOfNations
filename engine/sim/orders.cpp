@@ -512,8 +512,8 @@ void check_idle(Game& g, Unit& u) {
 }
 
 void think(Game& g, Unit& u) {
-	// Unit::think @5f6e40: the combat parts (combat_target.cpp, combat-spec 2.2). TODO(orders-spec 6.1): auto-gather,
-	// scouts, AI-controlled economy behaviour (several branches draw game_random).
+	// Unit::think @5f6e40: the combat parts (combat_target.cpp, combat-spec 2.2), which go on with think_economy
+	// (econ_gather.cpp) and think_ai (ai_unit.cpp).
 	think_combat(g, u);
 }
 

@@ -331,7 +331,7 @@ struct GameInfo {
 	uint8_t team_style = 0;  // Game::teams_locked: locked unless 0, 8 or 11
 	// rules.xml revealmaps: 0 No Ally LOS, 1 Normal, 2 Explored, 3 All Visible (3 also starts every treaty set).
 	uint8_t reveal_map = 1;
-	uint8_t rush_rules = 0;  // TODO(frame-spec): peace until this age (Leader::init); not applied yet
+	uint8_t rush_rules = 0;  // peace until this age (war_allowed, ai.hpp; the end-of-rush war declarations: game.cpp)
 	uint8_t starting_town = 1;       // 0: nomad start (citizens' LOS bonus, has_tribe_bonus)
 	uint8_t starting_resources = 0;  // the frame-0 ally share of explored areas needs this or reveal_map != 0
 	uint8_t game_rules = 0;          // 8: team-0 starting cities share their explored area with everyone
