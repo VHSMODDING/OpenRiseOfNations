@@ -10,6 +10,7 @@
 #include "sim/game.hpp"
 #include "sim/movement.hpp"
 #include "sim/placement.hpp"
+#include "sim/production.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
@@ -247,11 +248,11 @@ int32_t find_nearby_spot(Game& g, const Type& t, int32_t x, int32_t y, int32_t* 
 	}
 	// Naval units with an attack (or is(0x15f, strict)) avoid TData 0x2400.
 	const bool naval_care = t.domain == 1 && (t.attack != 0 || type_is(t, 0x15f, true));
-	int32_t bldg_flag = 0;
-	if (bo >= 0 && (t.type == 0x32 || t.type == 0x33)) {
-		// TODO(objects): ObjectData::is(0x1a1) of the building (lets citizens spawn inside it).
-		bldg_flag = 0;
-	}
+	// An unstarted site can still be walkable. Builders must stand outside its footprint
+	// to begin construction, except for citizens working on farms (production-spec 4.1).
+	const Build* site = bo >= 0 ? g.build(bwho, bo) : nullptr;
+	const bool citizen = t.type == ptype::kPeasants || t.type == ptype::kPeasantsKorean;
+	const bool avoid_site = site && site->alive() && site->ptype && !(citizen && type_is(*site->ptype, ptype::kFarm));
 	int32_t c = 0;
 	for (;;) {
 		int32_t px = x, py = y;
@@ -270,12 +271,7 @@ int32_t find_nearby_spot(Game& g, const Type& t, int32_t x, int32_t y, int32_t* 
 			if (region >= 0 && int16_t(w.get_tregion(tx, ty)) != region) break;
 			const uint16_t m = w.t(tx, ty);
 			if (t.domain != 2 && (m & tmask::kBlocked)) break;
-			if (bo >= 0) {
-				// TODO(objects): the probe tcoord inside building (bo, bwho)'s footprint is refused unless bldg_flag.
-				// No movement caller passes a building.
-				(void)bwho;
-				(void)bldg_flag;
-			}
+			if (avoid_site && build_covers_tile(*site, tx, ty)) break;
 			if (t.domain == 1) {
 				if ((m & tmask::kMedium) != tmask::kWater) break;
 				if (naval_care && (m & 0x2400)) break;

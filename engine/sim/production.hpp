@@ -230,6 +230,8 @@ int32_t find_building_placed_at(const Game& g, int32_t tx, int32_t ty, int32_t o
 
 // ---------------------------------------------------------------- construct.cpp (production-spec 4, 8)
 
+// WallData::covers_tile @6439b0.
+bool build_covers_tile(const Build& b, int32_t tx, int32_t ty);
 // Group::action_build @707510 (the BUILD command), Group::action_swarm_around @70fbe0.
 void group_action_build(Game& g, Group& gr, int32_t x, int32_t y, int32_t type, QueuePos q);
 void group_action_swarm_around(Game& g, Group& gr, int32_t ox, int32_t whom, QueuePos q, int32_t order, bool expl);

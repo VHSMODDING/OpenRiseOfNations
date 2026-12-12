@@ -11,12 +11,14 @@
 #include <cstdlib>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "sim/game.hpp"
 #include "sim/production.hpp"
 #include "sim/rules.hpp"
+#include "sim/search.hpp"
 
 using namespace ron::sim;
 
@@ -96,6 +98,32 @@ std::string fmt_cost(const int32_t* c) {
 		s += std::to_string(c[k]) + " " + kRes[k];
 	}
 	return s.empty() ? "0" : s;
+}
+
+// Production-spec 3.4 and 4.1. A diagonal approach can land inside an unstarted site.
+void check_builder_spot(const Rules& rules) {
+	auto g = make_game(rules, Case{});
+	g->world.init(8, 8);
+	Build& b = *g->build(0, find_free(*g, 0, kBuildBase, kBuildLimit, kBuildBase));
+	b.flags = objflag::kValid;
+	b.x = b.y = 3072;
+	b.type = ptype::kBarracks;
+	b.ptype = &g->type(b.type);
+	auto probe = [&](int32_t unit, int32_t radius, int32_t site) {
+		int32_t x, y;
+		if (find_nearby_spot(*g, g->type(unit), b.x, b.y, &x, &y, radius, 0, -1, 0x60000000u,
+		                     kFilterNotMe, -1, 0, 1, 0, site, b.who, -1) != 0)
+			return -1;
+		return build_covers_tile(b, tcoord_of(x), tcoord_of(y)) ? 1 : 0;
+	};
+	const int32_t radius = std::min(b.ptype->x_size, b.ptype->y_size) * 96 + 48;
+	if (probe(ptype::kPeasants, radius, b.o) != 0 || probe(ptype::kPeasants, 0, b.o) != -1 ||
+	    probe(ptype::kPeasants, 0, -1) != 1)
+		throw std::runtime_error("builder spot: expected an approach outside the target site");
+	b.type = ptype::kFarm;
+	b.ptype = &g->type(b.type);
+	for (int32_t t : {ptype::kPeasants, ptype::kPeasantsKorean})
+		if (probe(t, 0, b.o) != 1) throw std::runtime_error("builder spot: citizens can stand on a farm");
 }
 
 void row(const Rules& rules, const std::string& label, const std::string& type_name, const Case& c) {
@@ -289,6 +317,7 @@ int main(int argc, char** argv) {
 			c.wonders_all = 4;
 			row(rules, "Colossus, 4 wonders, Egyptians", "Colossus", c);
 		}
+		check_builder_spot(rules);
 		for (int32_t b : {1, 2, 4, 8}) {
 			Case c;
 			c.builders = b;

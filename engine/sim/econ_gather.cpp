@@ -20,7 +20,6 @@ using prod::tb;
 
 // construct.cpp (exported wrappers of its file-local helpers)
 bool unit_adjacent_to(const Game& g, const Unit& u, int32_t ox, int32_t whom);
-bool build_covers_tile(const Build& b, int32_t tx, int32_t ty);
 int32_t unit_worker_stance(const Unit& u);
 int32_t unit_find_build_spot(Game& g, Unit& u);
 int32_t unit_find_repair_spot(Game& g, Unit& u);

@@ -31,7 +31,7 @@ exists), so "ported" means "from the spec and the decompiles", not "verified". S
 | `anims.hpp`, `anim_assets.{hpp,cpp}` | `AnimSource` (piece loaded / packet / has / frames / time_ms / loops / track per graphics piece) and `AssetAnimSource` from `unit_graphics.xml`, `anim_graphics.xml` and the `.bha` first-node key times ([anim-spec.md](anim-spec.md)) | ported |
 | `groups.{hpp,cpp}` | Group/Groups slot logic, `push_group`, `get_open_slot`, `copy_group`, `groups_process`; actions `move_near`/`move_to`, `halt`, `form`, `stance`; `get_loc`/`get_loc_to`, `set_up_insert`/`finish_insert`; unit side `add_group_move_order`, `do_group_move`, `ungroup_move_order`, `kill_group_move` | ported (army / city / combat branches TODO) |
 | `forms.cpp` | `FormData` (the global `forms`, `Game::forms`), `FormData::type_cat`, `Form::categorize` / `compute_rows_and_columns` / `compute_dests` / `compute`, `Group::compute_form` | ported from the asm |
-| `search.{hpp,cpp}` | `project`, `ObjectsData::find_unit_with_radius` / `find_unit_ordered_with_radius`, `Objects::find_collision` / `find_ordered_collision`, `UnitType::find_nearby_spot` | ported (filters other than ALL / NOT_ME, building-footprint test TODO) |
+| `search.{hpp,cpp}` | `project`, `ObjectsData::find_unit_with_radius` / `find_unit_ordered_with_radius`, `Objects::find_collision` / `find_ordered_collision`, `UnitType::find_nearby_spot` | ported (filters other than ALL / NOT_ME TODO) |
 | `commands.{hpp,cpp}` | `CommandManager` (issuer: `issue_group`/`issue_move_to`/`issue_halt`/`issue_form`/`issue_stance`/`issue_attack`, production `issue_build`/`issue_swarm_around`/`issue_queue`/`issue_gather_point`/`issue_disband`/`issue_buildmask`/`issue_unqueue`, `process_turn`), `CommandPackage::process` (GROUP semantics of orders-spec §1.2; ATTACK op 4; SWARM_AROUND 6, DISBAND 21, GATHER_POINT 22, QUEUE_UP 24, BUILD 25, BUILDMASK 33, UNQUEUE 48) | done for these verbs |
 | `view.{hpp,cpp}` | `make_view(game)` → `GameView {frame, tick, rng_seed, units[], builds[]}`; `UnitView` has who, o, uid, type, color, x/y/z, angle (guy 0), `AnimState`, alive, on_map, packed, group, order, dest, guys[], fog `seen_by` / `detected_by` / `cloaked`, combat `hit_points` / `max_hit_points` / `target_who` / `target_o` / `attacking` / `recharging`; `BuildView` adds `started`, `seen_by`, `now_seen_by`, `ever_seen(_completed)`, hit points (construction hit points while unfinished), target, attacking, production (`job_counter` / `construct_time`, `city_index`, `queue[]` {type, job_counter, time}, `repeat`, `rally[]`, `rally_inside`); `leader_view(game, who)` → `LeaderView` (stockpile[6], pop / pop_cap / control, age, cities / city limit, units / buildings built); `GameView.corpses` (`CorpseView`: dead figure position / angle / death anim / piece / frame / anim length) and `GameView.projectiles` (`ProjectileView`: ammo piece, ballistic position, launch / aim points, flight time, stuck arrows); `make_fog_view(game, who)` → `FogView` (level 0..3 per fog cell) | done |
 | `economy.hpp`, `econ_income.cpp`, `econ_gather.cpp`, `econ_market.cpp`, `econ_trade.cpp` | economy ([economy-spec.md](economy-spec.md)): starting stockpiles, income pipeline, gather rates, gatherer lists, GATHER order and handlers, auto-gather, farms, oil wells, markets, tribute, fishermen / merchants, caravans | ported (see "Economy") |
@@ -166,7 +166,7 @@ slot clamping and region relocation through `find_nearby_spot`, GROUP_MOVE / GRO
 region snap, path inversion), `do_group_move` (leader / member, slot following, catch-up and reduced speeds,
 `group.speed` lowering, the flock draw), `action_form` (next / previous / keep, insert pattern, rotation),
 `action_stance` (stance types, option cycling, COMBAT side effects), `get_loc` / `get_loc_to` / `get_final_loc`,
-`set_up_insert` / `finish_insert`, `find_nearby_spot` (ring and 32-direction probe order, terrain tests,
+`set_up_insert` / `finish_insert`, `find_nearby_spot` (ring and 32-direction probe order, terrain and target footprint tests,
 `find_collision` / `find_ordered_collision` / `find_unit_with_radius` / `find_unit_ordered_with_radius` with the
 circle tables and `Game::total_units`), followers placed by `init_unit`, `find_path`'s escape from an invalid
 tile.
@@ -178,7 +178,7 @@ Stubbed / missing (TODO comments in code, with spec references):
   RNG draws and the gaia units), `LeaderData::current_upgrade` (techs; returns the type), `is_caravan`,
   `is_packing`, `num_inside` (transport), `ObjectData::has_general` (heroes; −1), building stance types,
   `ScenarioData::ignore_orders`, `finish_insert` for non-move orders (build, gather, attack, patrol, ...),
-  `Search::valid_filter` for filters other than ALL / NOT_ME, the building-footprint test of `find_nearby_spot`.
+  `Search::valid_filter` for filters other than ALL / NOT_ME.
   Uninitialised reads of the original are replaced by zeros: the WEDGE row seed, the COLUMN `cols` static
   (members take slot 0's offset for intermediate waypoints), `rows`/`cols` of SQUARE, an empty member path in
   `do_group_move` (reads a stale entry).
