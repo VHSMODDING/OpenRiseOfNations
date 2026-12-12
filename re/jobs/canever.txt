@@ -1,0 +1,3 @@
+re/decomp/thinkai2
+UnitData::can_ever_transport
+Unit::add_gather_order

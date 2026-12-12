@@ -813,7 +813,7 @@ int32_t think_attack(Game& g, Unit& u) {
 }
 
 void think_combat(Game& g, Unit& u) {
-	// Unit::think @5f6e40, the combat parts (combat-spec 2.2). The economy / AI branches are TODO (orders.cpp).
+	// Unit::think @5f6e40, the combat parts (combat-spec 2.2), then think_economy (econ_gather.cpp).
 	if (u.o_up >= 0) {
 		Unit* cap = g.unit(u.who, obj_captain(g, u));
 		const Order* a = cap ? get_action(*cap) : nullptr;

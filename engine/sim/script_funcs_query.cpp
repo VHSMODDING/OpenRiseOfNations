@@ -12,10 +12,38 @@
 #include "sim/orders.hpp"
 #include "sim/placement.hpp"
 #include "sim/production.hpp"
+#include "sim/garrison.hpp"
 #include "sim/script_funcs_internal.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
+
+// ObjectData::num_inside(p) @646d50: the carried objects (inside_down chain); p != 0 counts each captain once, p == 0
+// counts heroes as 1 and other units by their control cost (decoys 0).
+int32_t num_inside(Game& g, const Object& ob, int32_t p) {
+	if (ob.is_unit && !static_cast<const Unit&>(ob).on_map()) return 0;  // vfunc +0xbc is_on_map
+	int32_t n = 0;
+	int32_t co = ob.inside_down, cw = ob.inside_down_who;
+	for (int guard = 0; co >= 0 && guard < 4 * kUnitLimit; guard++) {
+		Object* c = sf::object_at(g, cw, co);
+		if (!c) break;
+		const bool cap = !c->is_unit || static_cast<Unit*>(c)->o_up < 0;
+		if (cap) {
+			if (p != 0) {
+				n++;
+			} else if (c->is_unit) {
+				const Unit& u = *static_cast<Unit*>(c);
+				if (u.ptype->unit_flags2 & 0x4000000u) n++;  // is_gov_hero test of the decompile (+0x2b4 & 0x4000000)
+				else n += (u.unit_masks & umask::kDecoy) ? 0 : u.ptype->control_cost;
+			}
+		}
+		const int32_t nco = c->inside_down, ncw = c->inside_down_who;
+		co = nco;
+		cw = ncw;
+	}
+	return n;
+}
+
 namespace sf {
 
 namespace {
@@ -47,31 +75,6 @@ int32_t total_damage(Game& g, Unit& start, int32_t from_member, int32_t* frac_ou
 	return d;
 }
 
-// ObjectData::num_inside(p) @646d50: the carried objects (inside_down chain); p != 0 counts each captain once, p == 0
-// counts heroes as 1 and other units by their control cost (decoys 0).
-int32_t num_inside(Game& g, const Object& ob, int32_t p) {
-	if (ob.is_unit && !static_cast<const Unit&>(ob).on_map()) return 0;  // vfunc +0xbc is_on_map
-	int32_t n = 0;
-	int32_t co = ob.inside_down, cw = ob.inside_down_who;
-	for (int guard = 0; co >= 0 && guard < 4 * kUnitLimit; guard++) {
-		Object* c = object_at(g, cw, co);
-		if (!c) break;
-		const bool cap = !c->is_unit || static_cast<Unit*>(c)->o_up < 0;
-		if (cap) {
-			if (p != 0) {
-				n++;
-			} else if (c->is_unit) {
-				const Unit& u = *static_cast<Unit*>(c);
-				if (u.ptype->unit_flags2 & 0x4000000u) n++;  // is_gov_hero test of the decompile (+0x2b4 & 0x4000000)
-				else n += (u.unit_masks & umask::kDecoy) ? 0 : u.ptype->control_cost;
-			}
-		}
-		const int32_t nco = c->inside_down, ncw = c->inside_down_who;
-		co = nco;
-		cw = ncw;
-	}
-	return n;
-}
 
 }  // namespace
 

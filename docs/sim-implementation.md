@@ -5,6 +5,13 @@ Status of the C++ simulation in `engine/sim/` against the specs ([frame-spec.md]
 identity with the original under lockstep. Nothing has been compared with a real replay (none with unit commands
 exists), so "ported" means "from the spec and the decompiles", not "verified". See "Resume here" for what is next.
 
+> **Status 2026-12-12.** The sections below are a dated log: their "Stubbed / approximated" lists describe the state
+> when each section was written and are partly superseded. Since then: all 813 builtin names have a body; healing
+> and squad regeneration, territory, garrisons, transports (transport_type / can_ever_transport), packers, jamming,
+> pushers, taunts, rush rules, AI think_scout / think_civilian_transport / go_to_city, and the spline projectiles
+> (calc_from_dir, calc_nuke_spline, homing; `spline.cpp`) are ported. The current list of known gaps is
+> "Simplifications connues" in [PORT-PROGRESS.md](PORT-PROGRESS.md) and the TODO markers in the code.
+
 ## Layout and API
 
 | File | Contents | State |
@@ -312,7 +319,7 @@ Stubbed / approximated (TODO in code, with spec references):
   ejection; city capture is ported, see "Capture and victory"), packers (no PACK / UNPACK casts; packed units fire as they are), ATTACK_GROUND, AI armies
   (`add_to_army`, army targets, emergency), plunder (draws), flocks (`add_flock` draws after the 5 % roll), AI war
   declaration and peasant alarm, jamming, the carrier launch sequence, aircraft (crash ammo draw @67baf7 not made),
-  splines (rockets, torpedoes, missiles fly with the plain flight time), muzzle offsets and pivot restrictions (shots
+  muzzle offsets and pivot restrictions (shots
   start at the guy), nukes, broadside (unused by the data), air-defence turrets, strafing / bomber impact rules,
   spells (bribe / sabotage reactions), the global of `Object::die`'s ammo hold (taken as 0).
 - `ObjectsData::find_unit` (Ammo::check_hit) scans leaders 0..8 in slot order for the strict nearest unit
@@ -462,11 +469,9 @@ Stubbed / approximated (TODO in code, with spec references):
 - Caravan roads (Caravan::build_road, PathFinder::find_road, verify_road, Caravans::new_danger): without a road the
   original's do_trade heads to the building it is not testing, so routes never complete; `Unit::work`'s road resume.
 - Packers (merchants' UNPACK casts, unpack_merchant, is_unpacking): merchants stay packed and produce nothing.
-- AI: random_personality / the coin flip in Leader::init, think_civilian_transport, think_scout, think_carry,
-  armies, use_market / market_speculation, consider_tribute, City.gatherers / free (AI sites; 0 for humans).
+- AI: random_personality / the coin flip in Leader::init, think_carry, armies, use_market / market_speculation, consider_tribute, City.gatherers / free (AI sites; 0 for humans).
 - Diplomacy branches of action_respond (treaties, alliances, declare war), set_diplo; the leaders[whom] +0xb4 flag.
-- Transports: UnitData::transport_type / can_ever_transport (land citizens count as transportable civilians),
-  can_carry for oil platforms, citizens carried by transports in GroupData::count; the civilian spell 659.
+- Transports: can_carry for oil platforms, citizens carried by transports in GroupData::count; the civilian spell 659.
 - ObjectsData::find_any_building (Farms' nearest farm type) and find_unit / find_unit_ordered filters (think_merchant)
   are plain scans; CityData::is_seen taken as true in FILTER_CAN_TRADE; the danger map is zero (calc_danger TODO).
 - Build::do_bonus resource bonuses outside scenarios; garrisoned unit counters of the Lakota / American terms;
@@ -501,8 +506,8 @@ BigHugeScript is ported in `engine/script/` (no game data in the repo; see the f
   the script (`economic` / `defensive`) without random_personality and without the boom_vs_rush == 0 coin flip
   (TODO(AI), see the header). Without `Game::scripts` (the check tools) state 1 counts as a failed run and nothing
   else changes.
-- **Builtins on the simulation** (`sim/script_funcs*.cpp`, 2026-10-13): 472 of the 813 builtin names (873
-  registrations with overloads) have a body, about 99 of them from the AI-script work. By the table's categories:
+- **Builtins on the simulation** (`sim/script_funcs*.cpp`): all 813 builtin names (873 registrations with
+  overloads) have a body since 2026-12-12 (472 on 2026-10-13, about 99 of them from the AI-script work). By the table's categories:
   162 queries, 144 mutations, 125 presentation, 40 script environment, 1 command. The files:
 
   | File | What |

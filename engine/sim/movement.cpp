@@ -16,6 +16,7 @@
 #include "sim/groups.hpp"
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
+#include "sim/garrison.hpp"
 #include "sim/heroes.hpp"
 #include "sim/orders.hpp"
 #include "sim/pathfinder.hpp"
@@ -71,9 +72,8 @@ bool invalid(const Game& g, const Unit& u, int32_t tx, int32_t ty, bool wlevel =
 	return unit_invalid_loc(g, u, tx, ty, wlevel, fog, false, false, p7) != 0;
 }
 
-// ObjectData::num_inside(0) != 0: TODO(transport): the original counts captains in the inside chain (decoys and
-// governor heroes weighted); here any passenger counts.
-bool has_passengers(const Unit& u) { return u.on_map() && u.inside_down >= 0; }
+// ObjectData::num_inside(0) != 0 (decoys count 0, governor heroes 1, other captains their control cost).
+static bool has_passengers(Game& g, const Unit& u) { return num_inside(g, u, 0) != 0; }
 
 // GameAccess::ai_speed (a game-speed multiplier for AI testing). TODO(game options): always 1 here.
 constexpr int32_t kAiSpeed = 1;
@@ -566,7 +566,7 @@ int32_t move_step(Game& g, Unit& u, Order& m, int32_t speed) {
 		}
 		if (u.orders.size() == 1) unit_set_angle(g, u, m.angle, false);
 		m.flags &= uint8_t(~orderflag::kPathed);
-		if ((m.flags & orderflag::kDisembark) && (u.ptype->unit_flags & 0x20) && has_passengers(u)) {
+		if ((m.flags & orderflag::kDisembark) && (u.ptype->unit_flags & 0x20) && has_passengers(g, u)) {
 			kill_current_order(g, u);
 			// TODO(transport): Group::action_eject_all on a temporary one-unit group.
 			return 1;
@@ -598,7 +598,7 @@ int32_t move_step(Game& g, Unit& u, Order& m, int32_t speed) {
 		}
 		const uint32_t ang = m.angle;
 		m.flags &= uint8_t(~orderflag::kPathed);
-		if ((m.flags & orderflag::kDisembark) && (u.ptype->unit_flags & 0x20) && has_passengers(u)) {
+		if ((m.flags & orderflag::kDisembark) && (u.ptype->unit_flags & 0x20) && has_passengers(g, u)) {
 			kill_current_order(g, u);
 			// TODO(transport): Group::action_eject_all on a temporary one-unit group.
 			return 1;

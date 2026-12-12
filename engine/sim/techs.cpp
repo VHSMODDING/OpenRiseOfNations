@@ -706,8 +706,8 @@ void check_transport(Game& g, int32_t who) {
 			for (int32_t o = 0; o < OL.unit_mark; o++) {
 				Unit* u = g.unit(who, o);
 				if (!u || !u->alive()) continue;
-				// UnitData::can_ever_transport / transport_type: TODO(transport) — every land unit qualifies here.
-				if (u->ptype->domain != 0) continue;
+				// UnitData::can_ever_transport; transport_type <= 3 always holds at the full level.
+				if (!unit_can_ever_transport(g, *u)) continue;
 				if (!(l.options_flags & 2) && unit_is(g, *u, 0x45)) continue;
 				u->unit_masks |= umask::kCanTransport;
 			}

@@ -164,7 +164,7 @@ int32_t find_gather_spot(Game& g, Unit& u, int32_t range);
 // Unit::do_think_order @5e5bf0.
 void do_think_order(Game& g, Unit& u);
 // The rest of Unit::think @5f6e40 after the combat part (LAB_005f7179): think_peasant, think_caravan, the human rare
-// collectors' re-check, AI fishermen (G8) and merchants. TODO(AI): spellcasters, scouts, carriers, armies.
+// collectors' re-check, AI fishermen (G8) and merchants, then think_ai (carriers, supplies, heroes, scouts, spies).
 void think_economy(Game& g, Unit& u);
 // Group::action_gather(ox, q) @700b90 (GATHER) and Group::action_city_gather(t, q) @701780 (CITY_GATHER).
 void group_action_gather(Game& g, Group& gr, int32_t ox, QueuePos q);
