@@ -746,7 +746,8 @@ int32_t think_peasant(Game& g, Unit& u, bool force) {
 		if (idle < T) return 0;
 		if (idle != T && (idle - 2) % 5 != 0) return 0;
 	}
-	// TODO(AI): think_civilian_transport(1) for AI-controlled citizens.
+	if ((u.unit_masks & umask::kAiControl) && (u.type == 50 || u.type == 51) && think_civilian_transport(g, u, 1))
+		return 1;
 	if (!is_scholar_t(u.type) &&
 	    ((u.unit_masks & umask::kBuilder) || unit_worker_stance(u) == 2 || unit_worker_stance(u) == 1) &&
 	    unit_find_build_spot(g, u))
@@ -767,7 +768,14 @@ int32_t think_peasant(Game& g, Unit& u, bool force) {
 		return 1;
 	u.unit_masks &= ~umask::kBuilder;
 	if (u.unit_masks & umask::kAiControl) {
-		// TODO(AI): think_scout when the region has no own city and no site; then find_repair_spot.
+		// A region without an own city: scout unless one of the AI's site picks lies in it (and the unit is fresh).
+		const int32_t R = g.world.get_tregion(tcoord_of(u.x), tcoord_of(u.y));
+		const Leader& L = g.leaders[size_t(u.who)];
+		if (R >= 0 && R < 64 && L.reg_cities[size_t(R)] == 0) {
+			int32_t k = 0;
+			while (k < 10 && (L.sites[size_t(k)].val == 0 || L.sites[size_t(k)].reg != R)) k++;
+			if (k >= 10 || u.idle > 6) return think_scout(g, u, 0);
+		}
 		if (unit_find_repair_spot(g, u)) return 1;
 	}
 	return 0;

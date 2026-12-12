@@ -217,41 +217,127 @@ void explore_goody(Game& g, Unit& u) {  // Unit::explore_goody @5f9780
 	g.events.push_back(e);
 }
 
-// Choose a safe coastal destination on another landmass connected by the same sea.
-static int32_t think_civilian_transport(Game& g, Unit& u) {
-	if (!u.on_map() || !unit_can_transport(u) || u.ptype->domain != 0) return 0;
-	const int32_t region = tregion_at(g, u.x, u.y);
-	if (region < 0 || region >= 64) return 0;
-	const Leader& L = LD(g, u.who);
-	int32_t best = -1, bx = -1, by = -1;
-	for (int32_t r = 1; r < 64; r++) {
-		const Region& target = g.regions.r[size_t(r)];
-		if (r == region || target.size < 6 || (target.scouted & (1u << u.who))) continue;
-		if (!(g.regions.r[size_t(region)].coast & target.coast)) continue;
-		const bool worker = u.type == 50 || u.type == 51;
-		if (worker && L.reg_peasants[size_t(r)] > L.reg_xport_peasants[size_t(r)]) continue;
-		for (const WCoord& c : target.coords) {
-			const WData& d = g.world.w(c.x, c.y);
-			if (d.who >= 0 && !is_ally(g, u.who, d.who)) continue;
-			bool coast = false;
-			for (int k = 1; k < 9; k++) {
-				const int x = c.x + move_x[k], y = c.y + move_y[k];
-				if (!g.world.in_w(x, y)) continue;
-				const int sea = g.world.w(x, y).region;
-				if (sea >= 64 && sea < 128 && g.regions.is_coast(region, sea) && g.regions.is_coast(r, sea)) coast = true;
-			}
-			if (!coast || unit_invalid_loc(g, u, c.x * 4 + 2, c.y * 4 + 2, false, false, false, false, false)) continue;
-			const int value = vector_dist(c.x * 768 + 384 - u.x, c.y * 768 + 384 - u.y) *
-			                  std::max(1, danger_at_w(g, u.who, c.x, c.y));
-			if (best < 0 || value < best) best = value, bx = c.x, by = c.y;
+// Region::go_here @6810f0: 1 an unclaimed resource region (no own city or citizen, no rival city that fills it),
+// 2 a region with an enemy city where I have no city (or the strategy marks it 4), 4 an enemy city next to mine.
+static int32_t region_go_here(const Game& g, const Region& r, int32_t me) {
+	int32_t v = 0;
+	const Leader& M = g.leaders[size_t(me)];
+	const int32_t ri = r.region & 63;
+	if ((r.flags & region_flag::kResource) && M.reg_cities[size_t(ri)] == 0 && M.reg_peasants[size_t(ri)] == 0) {
+		v = 1;
+		for (int32_t i = 0; i < 8; i++) {
+			const Leader& L = g.leaders[size_t(i)];
+			if (i != me && (L.flags & leaderflag::kActive) && L.reg_cities[size_t(ri)] != 0 &&
+			    r.size < int32_t(uint16_t(L.reg_cities[size_t(ri)])) * 200) { v = 0; break; }
 		}
 	}
-	if (bx < 0) return 0;
-	Group group; group_clear(group, -1); group_add(g, group, u.o, u.who, 0, 0);
-	const int id = groups_push_group(g, u.who, group, 1);
-	if (id < 0) return 0;
-	group_action_move_near(g, g.groups.g[size_t(id)], bx * 768 + 384, by * 768 + 384, 0, kQueueNew, false, 0,
-	                       (u.unit_masks & umask::kAutoExplore) ? kExploreTo : kMoveTo, 0, -1, -1, 0);
+	for (int32_t i = 0; i < 8; i++) {
+		const Leader& L = g.leaders[size_t(i)];
+		if (!(L.flags & leaderflag::kActive) || i == me) continue;
+		if (M.diplos(i) != 0 && L.diplos(me) != 0) continue;
+		if (L.reg_cities[size_t(ri)] == 0) continue;
+		if (M.reg_cities[size_t(ri)] == 0 || (M.strategy[size_t(ri)] & 4)) v |= 2;
+		else v |= 4;
+	}
+	return v;
+}
+
+// Region::coast_here @681020: the direction (1..8) from wcoord (x, y) of region r (or of the sea) to the other one.
+static int32_t region_coast_here(const Game& g, const Region& r, int32_t sea, int32_t x, int32_t y) {
+	if (!g.regions.is_coast(r.region, sea)) return 0;
+	const int32_t here = g.world.w(x, y).region;
+	if (here != r.region) {
+		if (here != sea) return 0;
+		sea = r.region;
+	}
+	for (int32_t k = 1; k < 9; k++) {
+		const int32_t nx = x + move_x[k], ny = y + move_y[k];
+		if (!g.world.in_w(nx, ny)) continue;
+		if (g.world.get_tregion(nx * 4 + 2, ny * 4 + 2) == sea) return k;
+	}
+	return 0;
+}
+
+// WorldData::num_waterhalf @6b4db0: the water tcoords of a half-water wcoord (flag 0x100), else 0.
+static int32_t num_waterhalf(const World& w, int32_t x, int32_t y) {
+	if (!(w.w(x, y).flags & 0x100)) return 0;
+	int32_t n = 0;
+	for (int32_t i = 0; i < 16; i++)
+		if ((w.t(x * 4 + (i & 3), y * 4 + (i >> 2)) & 0x30) == 0x20) n++;
+	return n;
+}
+
+// Unit::think_civilian_transport @5f40d0: ship the unit to a coastal wcoord of another landmass that shares a sea with
+// its own. mode 1 (think_peasant): AI citizens on own territory, one transported citizen per city at most.
+int32_t think_civilian_transport(Game& g, Unit& u, int32_t mode) {
+	const int32_t who = u.who;
+	Leader& L = LD(g, who);
+	const int32_t dom = u.ptype->domain;
+	if (dom == 1 && !(u.ptype->unit_flags & 0x10)) return 0;
+	if (dom != 2) {
+		const uint32_t f = L.flags;
+		const int32_t lvl = (f & 0x100) ? 3 : (f & 0x200) ? 2 : int32_t((f >> 10) & 1);
+		// ObjectData::is_cargo @653600: a land unit type.
+		const bool cargo = u.type >= 50 && u.type < 0x19e && dom == 0;
+		if (lvl < unit_transport_type(u) || !unit_can_transport(u) || !cargo) {
+			if (!(u.unit_masks & umask::kAutoExplore)) return 0;
+			return think_scout(g, u, 1);
+		}
+	}
+	const int32_t uwx = wcoord_of(u.x), uwy = wcoord_of(u.y);
+	const int32_t R = g.world.get_tregion(tcoord_of(u.x), tcoord_of(u.y));
+	if (mode != 0) {
+		if (L.city_num <= L.xport_peasants) return 0;
+		if (g.world.w(uwx, uwy).who != who) return 0;
+		if (L.reg_cities[size_t(R & 63)] == 0) return 0;
+	}
+	int32_t found_r = -1, best = 99999999, bx = 0, by = 0;
+	for (int32_t ri = 1; ri < 64; ri++) {
+		const Region& T = g.regions.r[size_t(ri)];
+		if (T.size == 0) continue;
+		const int32_t gh = region_go_here(g, T, who);
+		bool want;
+		if (gh & 1) want = mode == 0 ? !(T.scouted & (1u << who)) : L.reg_xport_peasants[size_t(ri)] == 0;
+		else if (mode == 0 && (gh & 2)) want = !(T.scouted & (1u << who));
+		else continue;
+		if (!want) continue;
+		int32_t sea = 0x41;
+		for (; sea < 0x7f; sea++)
+			if (g.regions.r[size_t(sea)].size != 0 && g.regions.is_coast(sea, R) && g.regions.is_coast(sea, ri)) break;
+		if (sea == 0x7f) continue;
+		const int32_t step = std::max(16, T.size / 50);
+		const int32_t n = int32_t(T.coords.size());
+		int32_t start = u.o + g.frame;
+		for (int32_t a = 0; a < step; a++, start++) {
+			int32_t i = start % step;
+			if (i >= n) continue;
+			bool hit = false;
+			for (; i < n; i += step) {
+				const int32_t x = T.coords[size_t(i)].x, y = T.coords[size_t(i)].y;
+				if (!region_coast_here(g, T, sea, x, y) || num_waterhalf(g.world, x, y) != 0) continue;
+				hit = true;
+				const int32_t v = vector_dist(x - uwx, y - uwy) * std::max(1, danger_at_w(g, who, x, y));
+				if (v >= 0 && v < best) best = v, found_r = ri, bx = x, by = y;
+			}
+			if (hit) break;
+		}
+	}
+	if (found_r < 0) {
+		if (!(u.unit_masks & umask::kAutoExplore)) return 0;
+		return think_scout(g, u, 1);
+	}
+	Group group;
+	group_clear(group, -1);
+	group_add(g, group, u.o, who, 0, 0);
+	const int32_t id = groups_push_group(g, who, group, 1);
+	if (id >= 0)
+		group_action_move_near(g, g.groups.g[size_t(id)], bx * 0x300 + 0x180, by * 0x300 + 0x180, 0, kQueueNew, false, 0,
+		                       (u.unit_masks & umask::kAutoExplore) ? kExploreTo : kMoveTo, 0, -1, -1, 0);
+	if (mode != 0) {
+		L.xport_peasants++;
+		const int32_t r2 = g.world.w(bx, by).region;
+		if (r2 >= 0 && r2 < 64) L.reg_xport_peasants[size_t(r2)]++;
+	}
 	return 1;
 }
 
@@ -439,7 +525,7 @@ int32_t think_scout(Game& g, Unit& u, int32_t region_mode) {  // Unit::think_sco
 		g.regions.r[size_t(R & 127)].scouted |= uint8_t(1u << who);
 		if (dom == 1) return unit_add_to_army(g, u) >= 0 ? 1 : 0;
 		if ((u.type == 50 || u.type == 51) && !auto_explore && L.reg_cities[size_t(R & 63)] == 0) return 0;
-		return think_civilian_transport(g, u);
+		return think_civilian_transport(g, u, 0);
 	}
 	return issue(tx, ty);
 }

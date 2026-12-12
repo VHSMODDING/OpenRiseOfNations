@@ -1,0 +1,4 @@
+re/decomp/thinkai
+Unit::think_civilian_transport
+Unit::think_scout
+Unit::think_peasant

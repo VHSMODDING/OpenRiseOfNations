@@ -238,9 +238,9 @@ Les défauts de raccordement des réglages, scripts, garnisons, défenses, victo
 le 2026-12-12 sont corrigés et couverts par `ron-regression`. Le choix des destinations de traversée et la
 reprise des barges sont opérationnels ; la reproduction exacte de toutes les variantes de transport du jeu
 d’origine demande encore des comparaisons dédiées. Le LAN sur un vrai PC Windows reste à vérifier.
-L'audit du 2026-12-12 (journal) liste les écarts confirmés : splines des missiles, tourelles, IA think_scout /
-think_civilian_transport, menus absents (rush rules, brouillage, pousseurs, régénération des escouades, provocations et
-déclarations de guerre des styles d'équipes faits le 2026-12-12). Les 813 fonctions de script ont toutes une implémentation depuis
+L'audit du 2026-12-12 (journal) liste les écarts confirmés : splines des missiles, tourelles, menus absents
+(rush rules, brouillage, pousseurs, régénération des escouades, provocations, déclarations de guerre des styles
+d'équipes et IA think_scout / think_civilian_transport faits le 2026-12-12). Les 813 fonctions de script ont toutes une implémentation depuis
 le 2026-12-12 (journal « Fonctions de script restantes »).
 
 ## Reste à faire (par priorité)
@@ -2053,3 +2053,19 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - `insert_inside` et `find_any_building_at` exposés (production.hpp).
 - `ron-regression` 43/43 (nouveau contrôle : un membre tué revient après un soin) ; europe 3000 images :
   auto-contrôle OK.
+
+### 2026-12-12 — IA : transport des citoyens et exploration
+
+- `Unit::think_civilian_transport` (@5f40d0) porté fidèlement ; il remplace l'approximation d'ai_unit.cpp :
+  - garde de transport : niveau du leader 0x100/0x200/0x400 → 3/2/1, transport_type, can_transport, is_cargo ;
+  - mode 1 (think_peasant) : citoyens IA sur leur territoire, au plus `city_num` citoyens transportés ;
+  - choix de région par `Region::go_here` (@6810f0) : bit 1 région de ressources libre, bit 2/4 cités ennemies ;
+  - mer commune 0x41..0x7e, pas de taille/50 (min 16), `Region::coast_here` (@681020),
+    `WorldData::num_waterhalf` (@6b4db0) ;
+  - score distance × danger ; ordre MOVE_TO ou EXPLORE_TO ; xport_peasants et reg_xport_peasants incrémentés.
+- `think_peasant` raccordé : transport des citoyens IA (mode 1) en tête, puis, sans cité dans la région et hors
+  des sites retenus par l'IA (ou après 6 images d'inactivité), `think_scout`. think_scout était déjà porté.
+- Champs vérifiés dans le PDB (types_leaderdata) : +0x9c0 xport_peasants, +0x10de reg_xport_peasants,
+  +0xfde reg_peasants, +0xa68 strategy.
+- `ron-regression` 43/43 ; europe 3000 images : auto-contrôle OK ; ctw-check Alexander / Cold_War / Napoleon /
+  New_World : code 0.
