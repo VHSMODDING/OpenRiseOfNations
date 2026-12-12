@@ -1748,3 +1748,23 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   après avoir noté l'appui.
 - Test : `RON_MENU_CLICKS="x,y;x,y"` (clics gauches aux points du canevas 1024 × 768 avant l'instantané du menu) ;
   `--menu setup` avec `RON_MENU_CLICKS="300,69;300,173"` ouvre la liste des nations puis choisit les Grecs.
+
+### 2026-12-12 — Barre de mise à jour, installation automatique, ligne de crédits
+
+- Menu principal : une barre bleue (style des boutons du jeu) au-dessus du dossier du jeu affiche l'état de la
+  vérification : « Recherche de mises à jour… », « Jeu à jour — v1.0.0 », « Mise à jour disponible vX — cliquez
+  pour installer », « Mises à jour indisponibles (hors ligne) » (en anglais hors installation française). Un dépôt
+  sans release compte comme à jour. La version n'est plus écrite à part.
+- Clic sur la barre (ou « Installer » dans la fenêtre du démarrage) : `updater::start_install` télécharge le
+  fichier de la release (curl), puis un script attend que l'app se ferme, met la nouvelle version à sa place et la
+  relance :
+  - macOS : monte le `.dmg`, copie l'app (ditto) sur le bundle en cours, retire la quarantaine, démonte, `open` ;
+    en cas d'échec, ouvre la page de la release ;
+  - Windows : script PowerShell (sans fenêtre) : Wait-Process, Expand-Archive du zip sur le dossier de l'exe,
+    relance de l'exe ;
+  - hors app empaquetée (build de développement), le téléchargement s'ouvre dans le navigateur.
+- Ligne « Open Rise Of Nations by VHSModding & ben-wright-1 » en bas du menu principal.
+- Test : `RON_UPDATE_WAIT=1` (la vérification répond avant l'instantané) : barre « Jeu à jour — v1.0.0 » sur le
+  dépôt, « Mise à jour disponible v3.4.22 » avec `RON_UPDATE_API` sur une release de SDL ; installation macOS
+  testée de bout en bout avec une fausse app dans un .dmg (bundle remplacé, nouvelle version lancée, image
+  démontée). Le chemin Windows n'est pas testé (pas de PC Windows).

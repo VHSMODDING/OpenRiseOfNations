@@ -64,6 +64,7 @@ enum : int {
 	kBack = 11,
 	kPlay = 12,
 	kDrop = 13,
+	kUpdate = 14,  // the main menu's update bar
 	kDropItem = 20,  // + difficulty
 	kScrollUp = 30,
 	kScrollDown = 31,
@@ -587,6 +588,7 @@ Layout FrontEnd::layout() {
 		L.folder_y = 640;
 		L.label_x = 44;
 		L.change = {980 - 110, 980, 638, 666};
+		L.update = {44, 980, 598, 626};
 		L.edit = {0, L.change.l - 14, 640, 664};  // left edge set once the label is measured
 	} else {
 		const int tw = _titleRect.w(), th = _titleRect.h();
@@ -795,9 +797,39 @@ void FrontEnd::drawMain(const Layout& L) {
 	textAt_text_x_y_color(f14, path, float(edit.l + 8), float(edit.t + (edit.h() - fh) / 2), kWhite);
 	popupButton_label_state_font(L.change, "Change…", (_pressed == kChange ? 2 : _hover == kChange ? 1 : 0), f14);
 	textAt_text_x_y_color(f14, "Your game files are ready.", float(L.label_x), float(L.edit.b + 10), kSecondary);
-	// This build's version, under the folder row on the right (the update check compares it with GitHub's).
-	const std::string ver = std::string("Version ") + updater::current_version();
-	textAt_text_x_y_color(f14, ver, float(L.change.r - _ui.text_width(f14, ver)), float(L.edit.b + 10), kSecondary);
+	// The update bar over the folder row (updater.hpp): this build's version and what GitHub's releases say.
+	popupButton_label_state_font(L.update, updateBarText(), (_pressed == kUpdate ? 2 : _hover == kUpdate ? 1 : 0), f14);
+	// The project's credit line, at the foot of the screen.
+	const std::string credit = "Open Rise Of Nations by VHSModding & ben-wright-1";
+	textAt_text_x_y_color(f14, credit, float((kW - _ui.text_width(f14, credit)) / 2), float(kH - 30), kSecondary);
+}
+
+// The update bar's words, in French for a French install, else in English.
+std::string FrontEnd::updateBarText() const {
+	const bool fr = ron::current_language() == ron::Language::French;
+	const std::string cur = std::string("v") + updater::current_version();
+	updater::Release r;
+	const updater::Status st = updater::status(&r);
+	if (updater::install_state() == updater::Install::Downloading)
+		return (fr ? "Téléchargement de la mise à jour v" : "Downloading update v") + r.version + "…";
+	switch (st) {
+		case updater::Status::Checking: return (fr ? "Recherche de mises à jour… — " : "Checking for updates… — ") + cur;
+		case updater::Status::UpToDate: return (fr ? "Jeu à jour — " : "Up to date — ") + cur;
+		case updater::Status::Newer:
+			return (fr ? "Mise à jour disponible v" : "Update available v") + r.version + (fr ? " — cliquez pour installer" : " — click to install");
+		case updater::Status::Failed: return (fr ? "Mises à jour indisponibles (hors ligne) — " : "Updates unavailable (offline) — ") + cur;
+		default: return cur;
+	}
+}
+
+// The update bar or the startup dialog's Install: replace this copy in place when it can, else open the download.
+void FrontEnd::installUpdate(const updater::Release& r) {
+	if (updater::can_install(r)) {
+		updater::start_install(r);
+		setBusy(ron::current_language() == ron::Language::French ? "Téléchargement de la mise à jour…" : "Downloading the update…");
+	} else if (!open_url(r.file_url)) {
+		open_url(r.page_url);
+	}
 }
 
 void FrontEnd::drawList(const Layout& L) {
@@ -1139,16 +1171,34 @@ void FrontEnd::showCtw() {
 void FrontEnd::tick() {
 	// Update check (updater.hpp): started with the first menu frame, offered on the main menu once it answers.
 	updater::start_check();
+	std::string installError;
+	const updater::Install ist = updater::install_state(&installError);
+	if (ist == updater::Install::Ready && !_updateQuit) {  // the script waits for the app to quit, then installs
+		_updateQuit = true;
+		if (host) host->frontEndQuit();
+		return;
+	}
+	if (ist == updater::Install::Failed && !_updateFailShown) {
+		_updateFailShown = true;
+		setBusy(nullptr);
+		showError(installError);
+	}
 	if (_screen == kMain && !_popup.open && !_updateOffered) {
 		updater::Release r;
 		if (updater::take_newer(r)) {
 			_updateOffered = true;
-			const std::string text = "A new version of OpenRiseOfNations is available: " + r.version + " (you have " +
-			                         updater::current_version() + ").\n\nDownload it now?";
-			openDialog(text, {"Download", "Later", "Skip this version"}, [r](int b, const std::string&) {
-				if (b == 0 && !open_url(r.file_url)) open_url(r.page_url);
-				else if (b == 2) updater::skip(r.version);
-			});
+			const std::string text =
+			    ron::current_language() == ron::Language::French
+			        ? "Une nouvelle version d'OpenRiseOfNations est disponible : " + r.version + " (vous avez " +
+			              updater::current_version() + ").\n\nL'installer maintenant ?"
+			        : "A new version of OpenRiseOfNations is available: " + r.version + " (you have " + updater::current_version() +
+			              ").\n\nInstall it now?";
+			const bool fr = ron::current_language() == ron::Language::French;
+			openDialog(text, {fr ? "Installer" : "Install", fr ? "Plus tard" : "Later", fr ? "Ignorer cette version" : "Skip this version"},
+			           [this, r](int b, const std::string&) {
+				           if (b == 0) installUpdate(r);
+				           else if (b == 2) updater::skip(r.version);
+			           });
 		}
 	}
 	if (_ctwClose) {
@@ -1608,6 +1658,7 @@ int FrontEnd::hit(Pt c) {
 			if (L.buttons[size_t(i)].contains(x, y) && _menu[size_t(i)].enabled) return kMainBtn + i;
 		}
 		if (L.change.contains(x, y)) return kChange;
+		if (L.update.contains(x, y)) return kUpdate;
 		return kNone;
 	}
 	if (L.back.contains(x, y)) return kBack;
@@ -1862,7 +1913,13 @@ void FrontEnd::activate(int h) {
 		menuAction(_menu[size_t(h - kMainBtn)].name);
 		return;
 	}
-	if (h == kChange) {
+	if (h == kUpdate) {
+		updater::Release r;
+		if (updater::status(&r) == updater::Status::Newer && updater::install_state() == updater::Install::Idle) {
+			click();
+			installUpdate(r);
+		}
+	} else if (h == kChange) {
 		click();
 		if (host) host->frontEndChangeFolder();
 	} else if (h == kBack) {

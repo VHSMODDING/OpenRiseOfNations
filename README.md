@@ -56,9 +56,10 @@ every step.
    keyboard (arrows, Return, Esc).
 
 **Updates.** The Main Menu shows the app's version and checks the project's
-[GitHub releases](https://github.com/VHSMODDING/OpenRiseOfNations/releases) when it opens. When a newer release is
-out, it offers to download it (the `.dmg` on a Mac, the Windows zip on a PC); **Skip this version** stops it asking
-about that one. To turn the check off, add `CheckUpdates=0` to `settings.txt`
+[GitHub releases](https://github.com/VHSMODDING/OpenRiseOfNations/releases) when it opens. A blue bar above the game
+folder says whether the game is up to date; when a newer release is out, click it (or **Install** in the window that
+pops up) and the game downloads the new version, closes, puts it in place of the old one and starts again (the `.dmg`
+on a Mac, the Windows zip on a PC). **Skip this version** stops the window from asking about that one. To turn the check off, add `CheckUpdates=0` to `settings.txt`
 (`~/Library/Application Support/OpenRiseOfNations/` on a Mac, `%APPDATA%\OpenRiseOfNations\OpenRiseOfNations\` on Windows).
 
 Requirements: macOS 12 Monterey or newer, any Mac with Metal (all Apple Silicon Macs and most Intel Macs from 2012 on).
