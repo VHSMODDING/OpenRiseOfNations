@@ -1239,7 +1239,7 @@ void install_mutation_funcs(ScriptHost& h) {
 		if (!live_leader(g, w)) return make_int(-1);
 		g.scen.ignore_orders = 1;
 		g.scen.objects_ignoring_orders[size_t(w)].push_back(c.arg_int(1));
-		return make_int(1);  // TODO(groups): Group code does not consult the list yet (ScenarioData::ignore_orders)
+		return make_int(1);
 	});
 	def("is_in_group", [&g](NativeCall& c) {  // @4ce4f0 (who, o): "_Unnamed<who>"
 		const int32_t gi = g.scen.find_group(unnamed(c.arg_int(0)));

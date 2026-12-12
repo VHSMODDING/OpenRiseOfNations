@@ -511,6 +511,10 @@ public:
 
 	// ---- simulation state
 	World world;
+	// World +0x84 / +0x90 / +0xac: the map makers' starting locations (wcoords, World::add_starting_location), read by
+	// get_starting_loc_x / _y. Set at load (random maps) or by the CtW battle (custom maps); never changed after.
+	std::vector<std::array<int32_t, 2>> start_locs;
+	std::string tileset_name;  // tilesets.cur_tileset->name (get_tileset)
 	Regions regions;
 	Heights heights;
 	// Bumped when the heights change (terraforming): a change counter for renderers, not simulation state.

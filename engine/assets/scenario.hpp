@@ -155,6 +155,9 @@ struct Scenario {
 	std::vector<ScenarioUnit> units;
 	std::vector<ScenarioBuilding> buildings;  // including cities
 	std::vector<ScenarioGood> goods, items;
+	// Not in the file: World::add_starting_location @6b2de0 of the map makers (wcoords, in player order); the random
+	// map generator fills it, stock scenarios have none.
+	std::vector<std::array<int32_t, 2>> start_locs;
 
 	const ScenarioPlayer* player(int who) const {
 		for (const ScenarioPlayer& p : players) {

@@ -133,6 +133,8 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 	WorldBuild wb;
 	build_world(wb, files, no_units, &r, seed);
 	world = std::move(wb.world);
+	start_locs = s.start_locs;
+	tileset_name = s.terrain.tileset;
 	regions = wb.regions;
 	heights.vxs = s.terrain.vxs();
 	heights.vys = s.terrain.vys();

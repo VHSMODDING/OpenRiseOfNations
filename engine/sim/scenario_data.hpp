@@ -51,7 +51,9 @@ struct ScenarioData {
 	std::array<std::array<int32_t, 3>, 8> camera_init{};  // camera_init_x / y / zoom (-1, -1, 5)
 	bool objective_dlg_viewed = false;
 	int32_t ignore_orders = 0;                                       // unit_ignore_orders
-	std::array<std::vector<int32_t>, 8> objects_ignoring_orders{};  // (consulted by the group code: TODO)
+	std::array<std::vector<int32_t>, 8> objects_ignoring_orders{};
+	// set_attrition_free_point: per leader, tile circles {x, y, radius} where its units take no attrition.
+	std::array<std::vector<std::array<int32_t, 3>>, 8> attrition_free_points{};
 	int32_t custom_time_limit = 0;  // set_time_limit (time_limit setting 8 = custom; 0 reads as 300)
 	bool buildings_free = false, units_free = false, techs_free = false, plunder = true;
 	uint32_t msg_color = 0x000000ffu, objective_color = 0xffffffffu, game_msg_color = 0xffffffffu;

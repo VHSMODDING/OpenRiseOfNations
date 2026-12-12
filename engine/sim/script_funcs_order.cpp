@@ -6,6 +6,7 @@
 // the action, is restored after the call.
 #include "script/bhs_stdlib.hpp"
 #include "sim/combat.hpp"
+#include "sim/ctw_game.hpp"
 #include "sim/guard.hpp"
 #include "sim/heroes.hpp"
 #include "sim/spells.hpp"
@@ -345,10 +346,15 @@ void install_order_funcs(ScriptHost& h) {
 		add_strafe_order(g, *u, c.arg_int(5), tw, kQueueNew, -1, -1, true, false);
 		return make_int(o);
 	});
-	def("get_conquest_invasion_dir", [&g, &h](NativeCall&) {  // @9e5ef0: CTW only
-		if (!g.ctw) return make_int(-1);
-		h.todo_calls["get_conquest_invasion_dir: ConquestGame"]++;  // TODO(ctw): the strategic map
-		return make_int(-1);
+	def("get_conquest_invasion_dir", [&g](NativeCall&) {  // @9e5ef0: the campaign map direction from -> to, degrees
+		const CtwGame* cg = g.ctw_campaign;
+		if (!g.ctw || !cg || cg->link < 0 || cg->link >= int32_t(cg->available_links.size())) return make_int(-1);
+		const CtwNodeLink& lk = cg->alink(cg->link);
+		const auto& c = cg->coords_ws;
+		if (uint32_t(lk.to) >= c.size() || uint32_t(lk.from) >= c.size()) return make_int(-1);
+		const int32_t dy = int32_t((c[size_t(lk.from)][1] - c[size_t(lk.to)][1]) * 100.0f);
+		const int32_t dx = int32_t((c[size_t(lk.from)][0] - c[size_t(lk.to)][0]) * 100.0f);
+		return make_int(fast_angle_degrees(find_angle(dx, dy)));
 	});
 
 	auto garrison = [&g, one](int32_t w, int32_t o, int32_t bw, int32_t bo) {  // unit_garrison_order @9f8380
@@ -375,12 +381,18 @@ void install_order_funcs(ScriptHost& h) {
 		unit_action_come_out(g, *unit_at(g, w, o));
 		return make_int(1);
 	});
-	auto ctw_link = [&g](NativeCall&) {  // get_attack_to @9e6100 / get_attack_from: CTW only ("" otherwise)
-		if (!g.ctw) return make_string(U16());
-		return make_string(U16());  // TODO(ctw): ConquestGame links
+	auto ctw_link = [&g](bool from) {  // get_attack_to @9e6100 / get_attack_from @9e6060: the link's node id (CTW)
+		return [&g, from](NativeCall&) {
+			const CtwGame* cg = g.ctw_campaign;
+			if (!g.ctw || !cg || cg->link < 0 || cg->link >= int32_t(cg->available_links.size())) return make_string(U16());
+			const CtwNodeLink& lk = cg->alink(cg->link);
+			const int32_t n = from ? lk.from : lk.to;
+			if (uint32_t(n) >= cg->nodes.size()) return make_string(U16());
+			return make_string(bhs::to_u16(cg->nodes[size_t(n)].id));
+		};
 	};
-	def("get_attack_to", ctw_link);
-	def("get_attack_from", ctw_link);
+	def("get_attack_to", ctw_link(false));
+	def("get_attack_from", ctw_link(true));
 
 	def("general_is_forced_marching", [&g](NativeCall& c) {  // @9f8d50: unit_masks & MARCH_RUNNING (raw)
 		const Unit* u = valid_unit(g, c.arg_int(0) - 1, c.arg_int(1));

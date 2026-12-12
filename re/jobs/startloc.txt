@@ -1,0 +1,5 @@
+re/decomp/startloc
+World::.*[Ss]tart.*
+.*::.*start_loc.*
+.*::.*starting_loc.*
+World::read_.*

@@ -1,0 +1,2 @@
+re/decomp/script_funcs/asm
+ScenarioFuncSet::get_conquest_invasion_dir$

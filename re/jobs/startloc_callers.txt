@@ -1,0 +1,3 @@
+re/decomp/startloc/callers.txt
+2
+World::add_starting_location

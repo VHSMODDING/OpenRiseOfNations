@@ -42,7 +42,7 @@ void io(Ar& a, World& w) {
 void io(Ar& a, ScenarioData::Goal& g) { blob(a, g, g.id, g.message); }
 void io(Ar& a, ScenarioData::Group& g) { blob(a, g, g.name, g.ids); }
 void io(Ar& a, ScenarioData& d) {
-	blob(a, d, d.goals, d.groups, d.involved_objects, d.objects_ignoring_orders, d.victory_message, d.defeat_message);
+	blob(a, d, d.goals, d.groups, d.involved_objects, d.objects_ignoring_orders, d.attrition_free_points, d.victory_message, d.defeat_message);
 }
 void io(Ar& a, PathFinder& p) {
 	BlockSnapshot* keep = p.blocklist;
@@ -151,6 +151,7 @@ void walk(Ar& a, Game& g) {
 	M(g.multiplayer);
 	M(g.field_battle);
 	M(g.ai_speed);
+	M(g.start_locs);
 	M(g.goods);
 	M(g.items);
 	M(g.good_mark);
@@ -239,7 +240,7 @@ uint32_t snapshot_layout() {
 	                        sizeof(City), sizeof(Army), sizeof(Type), sizeof(ScenarioData), sizeof(GoodObj), sizeof(HerdRec),
 	                        sizeof(Ammo), sizeof(Group), sizeof(FormData), sizeof(Region)};
 	// Explicit schema revision: bump whenever the walk or a field meaning changes.
-	uint32_t h = 2166136261u ^ 0x00000002u;
+	uint32_t h = 2166136261u ^ 0x00000003u;
 	for (size_t s : sizes) h = (h ^ uint32_t(s)) * 16777619u;
 	return h;
 }
