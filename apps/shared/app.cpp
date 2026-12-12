@@ -213,7 +213,7 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 		} else if (a == "--menu") {
 			o.menu = true;
 			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load",
-			                                      "options", "credits", "solo", "multi", "tools", "ctw"};
+			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about"};
 			for (const char* s : screens) {
 				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
 			}
@@ -287,15 +287,17 @@ std::unique_ptr<MapRenderer> App::makeGame(const AppOptions& o_in, bool headless
 	if (!r->init(dir_, o.scenario, o.simulate, o.seed, err)) return nullptr;
 	if (resume) {
 		std::string w;
-		if (!r->resumeFrom(save, &w) && !save.snapshot.empty()) {
+		bool resumed = r->resumeFrom(save, &w);
+		if (!resumed && !save.snapshot.empty()) {
 			// A snapshot that does not load leaves a half-loaded game: start it again and replay the commands.
 			std::fprintf(stderr, "load: %s; replaying the commands\n", w.c_str());
 			save.snapshot.clear(), w.clear();
 			r = std::make_unique<MapRenderer>();
 			r->host = headless ? nullptr : shell_;
 			if (!r->init(dir_, o.scenario, o.simulate, o.seed, err)) return nullptr;
-			r->resumeFrom(save, &w);
+			resumed = r->resumeFrom(save, &w);
 		}
+		if (!resumed) { if (err) *err = w.empty() ? "saved game could not be resumed" : w; return nullptr; }
 		if (!w.empty()) std::fprintf(stderr, "load: %s\n", w.c_str());
 		std::printf("load: resumed %s at frame %d\n", save.title.c_str(), save.frame);
 	}
@@ -433,6 +435,11 @@ int App::snapshot(const AppOptions& o) {
 			updater::start_check();
 			for (int i = 0; i < 150 && updater::status() == updater::Status::Checking; ++i)
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		}
+		// RON_MENU_MOVE="x,y": the mouse moved there (no click) before the snapshot (hover checks).
+		if (const char* m = std::getenv("RON_MENU_MOVE")) {
+			double x = 0, y = 0;
+			if (std::sscanf(m, "%lf,%lf", &x, &y) == 2) menu_->mouseMoved(Pt(x, y));
 		}
 		// RON_MENU_CLICKS="x,y;x,y": left clicks at those 1024 x 768 canvas points before the snapshot (input checks).
 		if (const char* c = std::getenv("RON_MENU_CLICKS")) {
@@ -585,18 +592,11 @@ void App::startGame(const std::string& scenario, int difficulty, uint32_t seed, 
 	game_->startInteractive();
 }
 
+// The enabled mods (Steam Workshop window: prefs ModsOrder / ModsEnabled) as the file overlay.
 void App::apply_mods() {
-	std::string mdir = prefs::get("ModsDir");
-	if (mdir.empty()) mdir = ron::mods::default_workshop_dir(dir_);
 	std::vector<std::string> ids;
-	const std::string on = prefs::get("ModsEnabled");
-	for (size_t a = 0; a < on.size();) {
-		const size_t b = on.find('|', a);
-		ids.push_back(on.substr(a, b == std::string::npos ? std::string::npos : b - a));
-		if (b == std::string::npos) break;
-		a = b + 1;
-	}
-	ron::mods::set_active(ids.empty() ? std::vector<std::string>{} : ron::mods::roots_for(ron::mods::scan(mdir), ids));
+	const std::vector<ron::mods::Mod> all = WorkshopWin::installed(dir_, &ids);
+	ron::mods::set_active(ids.empty() ? std::vector<std::string>{} : ron::mods::roots_for(all, ids));
 }
 
 // ---------------------------------------------------------------- FrontEndHost
@@ -628,12 +628,11 @@ void App::frontEndChangeFolder() {
 	showMenu("main");
 }
 
+// WorkshopWin closed with changed mods (or Reload Assets): the original restarts itself; here the overlay is applied
+// and the menu rebuilt over the new files.
 void App::frontEndModsChanged() {
 	apply_mods();
 	showMenu("main");
-	menu_->openDialog(ron::mods::active().empty() ? "No mod is active."
-	                                               : "Mods active: " + ron::mods::fingerprint().substr(0, ron::mods::fingerprint().find('#')) + ".",
-	                  {"OK"}, nullptr);
 }
 
 // Options > Player > Display Language: the new language at once (the menu is rebuilt with its strings and fonts).
@@ -645,20 +644,6 @@ void App::frontEndLanguageChanged() {
 // Options > Graphics: full screen now; the resolution is read every frame (uiScale).
 void App::frontEndDisplayChanged() {
 	shell_->set_fullscreen(prefs::get_int("Fullscreen", 0) != 0);
-}
-
-void App::frontEndChooseModsFolder() {
-	const std::string d = pick_folder(shell_->native_window(), "Choose the folder that holds your mods", prefs::get("ModsDir"));
-	if (!d.empty()) {
-		menu_->setModsDir(d);
-		return;
-	}
-	menu_->openDialog("Folder that holds your mods (one sub-folder per mod):", {"OK", "Cancel"},
-	                  [this](int b, const std::string& value) {
-		                  shell_->text_input(false);
-		                  if (b == 0 && !value.empty()) menu_->setModsDir(value);
-	                  },
-	                  true, prefs::get("ModsDir", ron::mods::default_workshop_dir(dir_)));
 }
 
 void App::frontEndMultiplayer() {

@@ -1,0 +1,8 @@
+re/decomp/frontwins
+Slider::get_caret_pos
+Slider::get_value_from_pos
+Slider::on_left_down
+IFaceRenderManager::draw_vert_expander
+IFaceRenderManager::tile_random
+IFaceRenderManager::draw_2d_expander
+IFaceRenderManager::tile_vert

@@ -5,8 +5,11 @@
 > journal en bas. Les specs techniques restent dans `docs/*-spec.md` ; ici on note l'état, pas le détail.
 > (`docs/STATUS.md` a été fusionné ici le 2026-12-01.)
 
-Dernière mise à jour : 2026-12-03. Branche du fork : `VHSMODDING/OpenRiseOfNations` → `lan-multiplayer-skirmish-setup`.
-Dernier commit poussé : `b5c476d` (PR #1, VHSMODDING/OpenRiseOfNations). Depuis : carte de commandes, alarmes, infobulles, territoire sur la minicarte, marché (non commités).
+Dernière mise à jour : 2026-12-12. Branche locale : `main`. Dépôt : `VHSMODDING/OpenRiseOfNations`.
+État git au 2026-12-12 (audit) : `main` a 7 commits non poussés (c7ca185..5a30102) et 1 commit distant à récupérer
+(56b5802, README) ; 33 fichiers modifiés et des fichiers neufs non commités (`apps/regression/`, `engine/sim/checksum.*`,
+`apps/shared/tutorialwin.*`, `workshopwin.*`), dont `build-mac.sh` dépend déjà. Dernière release publiée : v0.1.1 ;
+`VERSION` = 1.0.0 (release en attente).
 
 ## Objectif
 
@@ -39,7 +42,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Workflow GitHub Actions.
 
 ### Réseau LAN (`engine/net/`)
-- Lockstep déterministe, l'hôte relaie, checksum à chaque frame, protocole v8 (setup joueurs + couleurs, options,
+- Lockstep déterministe, l'hôte relaie, checksum à chaque frame, protocole v9 (empreinte étendue, règles multijoueurs, setup joueurs + couleurs, options,
   empreinte des mods, reprise, Cannon Time, verbe Drop). Un client perdu en partie est abandonné (Player::drop),
   la partie continue ; la perte de l'hôte termine encore la partie.
 - `-ffp-contract=off` partout ; maths déterministes dans le générateur de cartes.
@@ -59,7 +62,11 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   options grisées sous Standard, masquées sous Scénario), solo et LAN, Mac Metal et SDL (`apps/shared/setup_screen.hpp`,
   `iface_layout_resized`). Manquent : description du scénario, chaîne de version, boutons Options / Inviter, chat MP,
   mods, styles d'équipes autres que Diplomatie / Équipes perso, préréglages 6/7/8/10/11.
-- Gestionnaire de mods (cases à cocher du jeu, contrôle de compatibilité, choix du dossier Workshop).
+- Fenêtre Steam Workshop du jeu (WorkshopWin + PaneModManager, workshopwin.xml) depuis le 2026-12-12 : liste
+  des mods installés (priorité, couleurs du jeu), Activer / Désactiver, priorité, fichiers et tags Steam calculés
+  comme le jeu, « Recharger les actifs » ; Désinscrire / Publier grisés (Steam). `apps/shared/workshopwin.*`.
+- Écrans d'origine depuis le 2026-12-12 : « Apprendre à jouer » (TutorialWin), À propos (AboutBox), popups au
+  gabarit BasePop (fond parchemin, marges et boutons du jeu).
 - Les joueurs non humains passent à l'IA du jeu (port de l'IA originale).
 
 ### Générateur de cartes aléatoires (`engine/mapgen/`)
@@ -227,7 +234,13 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   résolues le 2026-12-10 (bâtiment actif à garnison > 0).
 
 ## Simplifications connues (TODO)
-Liste soldée le 2026-12-10 (voir le journal) ; la dernière (alerte 2683 du héros CtW) le 2026-12-11.
+Les défauts de raccordement des réglages, scripts, garnisons, défenses, victoires et sauvegardes relevés
+le 2026-12-12 sont corrigés et couverts par `ron-regression`. Le choix des destinations de traversée et la
+reprise des barges sont opérationnels ; la reproduction exacte de toutes les variantes de transport du jeu
+d’origine demande encore des comparaisons dédiées. Le LAN sur un vrai PC Windows reste à vérifier.
+L'audit du 2026-12-12 (journal) liste les écarts confirmés : 244 fonctions de script sans implémentation (63 utilisées,
+surtout en CtW), pousseurs, brouillage, splines des missiles, régénération des escouades, rush rules partielles, menus
+absents.
 
 ## Reste à faire (par priorité)
 
@@ -1808,3 +1821,129 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - Test (instantanés, `RON_MENU_CLICKS`) : liste de Custom, entrée dans « europe », sélection de europe.scx,
   Charger → configuration avec Scénario : Europe ; fenêtre « Charger partie enregistrée » vide. Compilation
   MinGW de frontend.cpp sans erreur.
+
+### 2026-12-12 : Réglages, scripts, combat, victoires et sauvegardes
+
+L’examen du code et les reproductions ciblées ont confirmé des réglages de salon partiellement transmis,
+des ordres de scénario sans effet, des contributions de garnison absentes, des tirs de défense incomplets,
+des fins de partie non déclenchées et un état temporaire omis des sauvegardes. Ces défauts sont corrigés.
+
+Les difficultés individuelles prennent désormais le pas sur le réglage global, y compris pour les bonus
+économiques. La valeur zéro est conservée à l’ouverture de la configuration. Les équipes sont stockées
+avec les indices attendus par le moteur, le nombre de participants et de camps est calculé au chargement,
+et le mode multijoueur est positionné avant celui-ci. Le choix de la cible suit l’ordre réel des départs
+sur les cartes générées. Les relations d’équipe après le début de la partie suivent la diplomatie.
+
+Les fonctions de scénario pour les patrouilles, attaques au sol et aériennes, transferts d’avions, missiles,
+pouvoirs des généraux, garnisons et sorties appellent les actions du moteur. Les unités réservées au
+scénario acceptent ces ordres pendant l’appel et retrouvent ensuite leur protection contre les commandes
+ordinaires. Les fonctions concernées ne se contentent plus de retourner une réussite sans action.
+
+Le ciblage aérien utilise le modèle de vol pour distinguer l’approche basse. Les bâtiments de défense
+émettent leurs projectiles aux événements de leurs animations, après déploiement et avec vérification
+de la cible et de la portée. Les occupants éligibles augmentent les tirs des garnisons ; ils contribuent
+à la résistance à la capture, et les villes occupées sont reconnues lors de l’évaluation des cibles.
+
+L’alliance générale déclenche la vérification de fin de partie. Les modes au score utilisent le score
+collectif. La victoire économique utilise le revenu moyen des cinq ressources hors connaissance,
+avec les arrondis et la moyenne collective du jeu d’origine. Les chaises musicales éliminent les
+scores les plus faibles à l’intervalle prévu en préservant les égalités, selon les équipes présentes.
+
+Les régions explorées sont mémorisées. Un explorateur autorisé à traverser peut choisir une côte sûre
+d’une autre région accessible par la même mer. Une barge sans ordre retrouve une destination liée à
+son armée ou à une ville amie. Cette reprise ne remplace pas les ordres et chemins déjà présents.
+La cadence stratégique est bornée pour éviter une division par zéro avec un réglage invalide.
+
+Le checksum LAN utilise une empreinte portable commune avec `ron-sim` : ressources, technologies,
+dégâts, production, diplomatie, variables des scripts, objectifs des armées et réglages participent
+au contrôle. Aucun pointeur ni octet de remplissage des structures n’entre dans cette empreinte.
+Le protocole passe à 9 ; tous les participants doivent utiliser la même version.
+
+Les instantanés conservent le Cannon Time actif et les horodatages d’alertes. Leur empreinte inclut une
+révision explicite du schéma, en plus des tailles de structures. Le rejeu de secours s’arrête avec une
+erreur si la partie se termine avant la frame demandée ; l’application transmet cet échec au lieu de
+rester bloquée ou d’annoncer un chargement réussi. Les emplacements forcés hors limites sont rejetés.
+
+Les récompenses fixes « Eureka » et « Oil Economic Boom » sont résolues dans les campagnes. Les espaces
+restants après substitution sont retirés ; le pétrole est reconnu comme récompense fixe sans ajouter
+une carte ni un tirage au paquet aléatoire.
+
+Validation : reconstruction du moteur et de l’application Metal ; 31 vérifications d’intégration dans
+`apps/regression/main.cpp`, compilées en `build/ron-regression` par `build-mac.sh` ; 156 scénarios sur
+300 frames avec deux exécutions identiques ; tutoriel 5 Trial sur 20000 frames, difficulté 4, sans échec
+de script et avec empreintes identiques ; 169312 lignes de dégâts identiques à la référence JavaScript ;
+exemples de production et d’économie identiques aux références. Les cinq campagnes parcourues jusqu’à
+30 tours conservent un journal rejouable et n’affichent plus les deux avertissements de récompenses.
+Les résultats tactiques de cet outil de campagne restent simulés.
+
+Deux processus LAN sur la boucle locale restent synchronisés sur 600 frames. La même sauvegarde est
+ensuite reprise par instantané et par rejeu jusqu’à la frame 900 : même checksum `b8fcf8c5`, même état
+aléatoire et 120 commandes des deux côtés. Vérification syntaxique MinGW des modules ciblés sans erreur.
+Le test sur un véritable PC Windows et la comparaison avec des parties enregistrées du jeu d’origine
+restent nécessaires. Aucun paquet de distribution n’est produit pendant cette correction.
+
+### 2026-12-12 — Menus : écrans d'origine à la place des panneaux du port
+
+Objectif : n'afficher que les fenêtres du jeu. Seules exceptions conservées, obligatoires pour le port : la
+barre de mise à jour et la barre du dossier du jeu du menu principal.
+
+- « Apprendre à jouer » : port de TutorialWin (interface.xml TUTORIALWIN, scenario/tutorial.xml localisé). Ruban
+  du titre, ruban « #n titre (année) », boutons avec médailles d'âge et coches, encadré des points abordés,
+  crochets et libellés de difficulté, frise des années (curseur, plaque), Retour. Le survol choisit le scénario,
+  le clic le lance. Une victoire est retenue (préférence `ScenarioWon.<campagne>.<id>`) et coche le bouton.
+  `apps/shared/tutorialwin.*`, crochet de victoire dans `game.cpp`.
+- Popups : mise en page de BasePop::calculate_dimensions / exec (largeur 350, marge 15, espacement 6, texte
+  aligné à gauche, boutons de hauteur 7/4 de la police, fond draw_scroll teinté noir, pas de voile plein écran).
+  La confirmation de sortie utilise les chaînes du jeu (loc 0x1183c, 0x11828, 0x11850).
+- À propos : port d'AboutBox (aboutbox.xml localisé) : fond parchemin, cadre misc, titre (loc 0x1336c),
+  « Version : » + version, texte légal, logo Skybox, Crédits / Fermer.
+- Steam Workshop : port de WorkshopWin + PaneModManager (workshopwin.xml) à la place de l'ancienne liste de mods :
+  cadre, onglet « Mod Manager » (loc 0x139c0), fond noir alpha 0xd2, titres (loc 0x13ab0 / 0x13ac4 / 0x13ad8),
+  listes ListBox2 (lignes de 20 px, barre de défilement de 24 px), séparateurs, boutons du volet (rangée 3 si
+  appuyé ou grisé), grand bouton « Retour au Menu Principal » / « Recharger les actifs » (loc 0x13b00 / 0x13aec).
+  Couleurs des mods comme on_listbox_entry_redraw (blanc / gris, jaune pour un mod à info.xml, rouge si
+  inutilisable), suffixe « <LOCAL> » (loc 0x14078) pour le dossier local. Fichiers et tags Steam calculés comme
+  ModPackage::buildCategory / calculateSteamTags, d'après les tables de l'exe (s_ModCategoryInfo @00c07ad0,
+  s_SteamWorkshopTagNames @00c0667c, s_SteamWorkshopTagLinks @00c068d0). Préférences `ModsOrder` (priorité 1 en
+  tête) et `ModsEnabled`. Désinscrire et Publier passent par Steam : grisés. Le choix du dossier de mods et la
+  boîte « Mods actifs » inventés sont retirés.
+- Outils : `re/tools/annotate-asm-intstr.mjs` (chaînes internes et loc dans un désassemblage), jobs
+  `re/jobs/frontwins*.txt`, `re/jobs/listbox2.txt` ; crochets de capture `--menu about` et `RON_MENU_MOVE=x,y`.
+
+Vérifié par captures 1024x768 (tutoriel, survol d'un scénario, popup de sortie, À propos, Workshop avant et
+après un clic sur Activer). Supposition : la priorité 1 l'emporte sur les autres mods ; à confirmer dans
+ModManager::calcFilePath.
+
+### 2026-12-12 — Audit de l'état réel du portage
+
+Vérifié en lançant les outils, pas seulement en relisant ce fichier.
+
+- **Builds et tests : tout passe.** `build-mac.sh` OK (3 min 34, 103 avertissements, surtout des fonctions inutilisées
+  de stb) ; `build-sdl.sh windows` OK (le .exe livré datait du 2026-12-04, reconstruit) ; `ron-regression` 31/31 ;
+  `ron-check` 0 échec (seule l'erreur connue de sealbrown dans les données) ; `ron-script --parse-all` 365/365 ;
+  `ron-ui-check` 0 échec ; europe 3000 images deux fois : empreintes identiques (5099b3a6c7181014).
+- **Fonctions de script : 244 des 813 n'ont aucune implémentation** (569 faites, contre « 472 » annoncé dans
+  `sim-implementation.md`, qui est périmé). 63 d'entre elles sont appelées par 150 des 365 scripts livrés,
+  presque tous des batailles de la Conquête du monde (Alexandre 31, Guerre froide 45, Napoléon 30, Nouveau Monde 22).
+  Les plus appelées : group_guard_order (143), special_forces_infiltrate (57), get_starting_loc_x / _y (41),
+  get_attack_terr_str (39), general_ambush (31), ctw_change_objective_text (24), set_unit_craft (23),
+  ctw_remove_objective (20), special_forces_sniper (15), num_decoys (10). Hors CtW : 4 appels (resource_selected dans
+  tut5, num_civilian_units et get_starting_loc_* dans les bibliothèques). Le VM journalise l'appel et renvoie la valeur
+  d'erreur : la bataille continue, mais l'ordre ou l'objectif scripté n'a pas lieu.
+- **Écarts de simulation confirmés dans le code** (marqués TODO) : collisions des « pousseurs » non portées
+  (`detect_boat_collision` ne pousse rien ; `resolve_block` ne cherche pas le bâtiment qui bloque) ; brouillage radar
+  (`is_jammed`) jamais actif ; roquettes, torpilles et missiles sans trajectoire spline (durée de vol approchée) ;
+  régénération des membres morts d'une escouade non portée ; attrition de territoire sous les rush rules (période 16)
+  jamais appliquée (`construct.cpp`, `peace = ... && false`) et test des quais `check_enemy_adjacent` absent ;
+  déclarations de guerre automatiques des styles d'équipes après les rush rules et provocations (taunts) absentes ;
+  tourelles (pivots) traitées comme décor ; IA : think_scout et think_civilian_transport absents.
+- **Menus encore absents** (réponse « pas encore disponible ») : éditeur de scénarios, tests d'aptitude (skilltest),
+  éditeur de scripts, parties enregistrées (solo et multi), QuickMatch, classements, GameSpy. Écran de configuration :
+  manquent la description du scénario, la version, Options / Inviter, le chat MP, les mods, les styles d'équipes autres
+  que Diplomatie / Équipes perso et les préréglages 6/7/8/10/11. La ligne « l'interface est terminée » de « Reste à
+  faire » ne vaut que pour l'interface en jeu.
+- **Jamais vérifié** : aucune comparaison avec des parties ou replays du jeu d'origine (la fidélité bit à bit n'est
+  mesurée que contre nos propres références JS) ; aucun test sur un vrai PC Windows ni en LAN Mac ↔ Windows réel.
+- **Documentation** : environ 260 TODO dans le code, dont une partie périmée (ex. `groups.cpp` « units are never carried
+  yet », `spells.hpp` « targeted spells are TODO », `combat_death.cpp` « aircraft are not simulated »,
+  `econ_market.cpp` « no nukes are simulated ») ; `sim-implementation.md` n'a pas été mis à jour depuis le 2026-10-13.

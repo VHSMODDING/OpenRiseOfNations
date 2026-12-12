@@ -67,6 +67,8 @@ enum : int {
 	kDrop = 13,
 	kUpdate = 14,  // the main menu's update bar
 	kDelete = 15,  // LoadWin's Delete
+	kAboutClose = 16,
+	kAboutCredits = 17,
 	kDropItem = 20,  // + difficulty
 	kScrollUp = 30,
 	kScrollDown = 31,
@@ -318,6 +320,12 @@ void FrontEnd::showScreen(const std::string& name) {
 		showCredits();
 		return;
 	}
+	if (name == "about") {  // Tools & Extras > About
+		showScreen("main");
+		loadPage("OPTIONS", "about");
+		showAbout();
+		return;
+	}
 	if (name == "ctw") {
 		showCtw();
 		return;
@@ -342,6 +350,8 @@ void FrontEnd::showScreen(const std::string& name) {
 		_lwRoot = s == fe::kLoad ? savegame::folder() : _dir;
 		_lwDir = s == fe::kLoad ? _lwRoot : (std::filesystem::path(_dir) / "scenario" / "Custom").string();
 		fillLoadWin();
+	} else if (s == kTutorials) {
+		openTutorialWin();
 	} else if (s != kMain) {
 		_entries = launcher::entries_for(s == kTutorials ? launcher::Mode::Tutorials : launcher::Mode::Skirmish, _dir);
 		const long saved = prefs::get_int(std::string("MenuSelection.") + kScreenNames[s]);
@@ -481,26 +491,88 @@ void FrontEnd::backToPage() {
 	loadPage(page, button);
 }
 
+// AboutBox::exec @7b0290: aboutbox.xml's ABOUTBOX (480 x 480) centred, its LEGAL lines in the "legal" string box.
 void FrontEnd::showAbout() {
-	std::string text = tr("About Rise of Nations");
 	try {
-		const ron::XmlElement doc = ron::parse_xml(ron::read_localised(*_files, "aboutbox.xml", ron::current_language()));
-		std::string legal;
-		ron::for_each_element(doc, "LINE", [&](const ron::XmlElement& e) {
-			if (!legal.empty()) legal += "\n\n";
-			legal += e.get("#text");
-		});
-		text = "OpenRiseOfNations\n\n" + legal;
-	} catch (const std::exception&) {
+		auto doc = std::make_unique<ron::XmlElement>(ron::parse_xml(ron::read_localised(*_files, "aboutbox.xml", ron::current_language())));
+		const ron::XmlElement* root = doc->name == "ROOT" ? doc.get() : doc->child("ROOT");
+		if (!root || !root->child("ABOUTBOX")) throw std::runtime_error("no ABOUTBOX");
+		_aboutLegal.clear();
+		if (const ron::XmlElement* legal = root->child("LEGAL"))
+			for (const ron::XmlElement& l : legal->children) _aboutLegal.push_back(l.name == "LINE" ? l.get("#text") : std::string());
+		for (const ron::XmlElement& c : root->child("ABOUTBOX")->children)
+			if (ron::iface_tag_is(c, "IFACETEXLOAD")) _ui.add_texload(ron::iface_attr(c, "id"), ron::iface_attr(c, "file"));
+		_aboutXml = std::move(doc);
+		_aboutOpen = true;
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "aboutbox.xml: %s\n", e.what());
 	}
-	openDialog(text, {tr("OK")}, [](int, const std::string&) {});
+}
+
+// AboutBox::on_redraw @7afd10: draw_scroll behind the window, draw_basics (the misc border), the title (loc 0x1336c,
+// font 22), the logo, "Version : " (loc 0x50) and the version (font 14); the legal text (font 12); Credits / Close
+// (butnormal / buthighlight / butdown, font 12, the label 2 pixels down-right while pressed).
+void FrontEnd::drawAbout() {
+	if (!_aboutOpen || !_aboutXml) return;
+	const ron::XmlElement* root = _aboutXml->name == "ROOT" ? _aboutXml.get() : _aboutXml->child("ROOT");
+	const ron::XmlElement& w = *root->child("ABOUTBOX");
+	const int ww = 480, wh = 480, wx = (kW - ww) / 2, wy = (kH - wh) / 2;
+	const auto kids = ron::iface_layout_resized(w, ww, wh);
+	auto R = [&](const char* tag, const char* name) {
+		for (const ron::IfaceLaidOut& l : kids)
+			if (ron::iface_tag_is(*l.el, tag) && ron::iface_attr(*l.el, "name") == name) return l.rect.offset(wx + _ox, wy + _oy);
+		return IfaceRect{};
+	};
+	auto P = [&](const std::string& n) { return ron::iface_find_piece(w, n); };
+	_ui.next_window();
+	if (const ron::XmlElement* rm = _iface->find("IFACERENDERMANAGER"))
+		_ui.scroll(*rm, IfaceRect{wx - 8, wx + ww + 8, wy - 4, wy + wh + 4}.offset(_ox, _oy), kBlack);
+	_ui.next_layer();
+	_ui.border(ron::iface_find_border(w, "misc"), R("IFACERECT", "misc_border"));
+	_ui.next_layer();
+	_ui.text_centered(_ui.font(22, -1), locString(0x1336c, "Rise of Nations: Extended Edition"), R("IFACERECT", "title"), kWhite);
+	const IfaceRect lg = R("IFACERECT", "skyboxlogo");
+	_ui.add(P("skyboxlogo"), float(lg.l), float(lg.t), float(lg.w()), float(lg.h()));
+	_ui.text_centered(_ui.font(14, -1), locString(0x50, "Version: ") + updater::current_version(), R("IFACERECT", "version"), kWhite);
+	_ui.next_layer();
+	const IfaceRect L = R("STRINGBOX", "legal");
+	const int f12 = _ui.font(12, -1);
+	const ron::FontMetrics* m = _ui.font_metrics(f12);
+	const int lh = m ? m->line_height : 14;
+	int y = L.t;
+	for (const std::string& para : _aboutLegal) {
+		for (const std::string& line : wrap_text(_ui, f12, para, L.w())) {
+			if (y + lh > L.b) break;
+			_ui.text(f12, line, float(L.l), float(y), kWhite);
+			y += lh;
+		}
+		if (para.empty()) y += lh;
+	}
+	_ui.next_layer();
+	auto button = [&](const char* name, int id, const IfaceRect& r) {
+		const bool down = _pressed == id && _hover == id;
+		const char* kind = down ? "butdown" : _hover == id ? "buthighlight" : "butnormal";
+		const std::string k = kind;
+		_ui.expander(P(k + "0"), P(k + "1"), P(k + "2"), r);
+		_ui.next_layer();
+		std::string title = name;
+		for (const ron::IfaceLaidOut& l : kids)
+			if (ron::iface_tag_is(*l.el, "BUTTON") && ron::iface_attr(*l.el, "name") == name) title = tr(ron::iface_attr(*l.el, "title"));
+		_ui.text_centered(_ui.font(12, -1), title, down ? r.offset(2, 2) : r, kWhite);
+		_ui.next_layer();
+	};
+	_aboutClose = R("BUTTON", "close").offset(-_ox, -_oy);
+	_aboutCredits = R("BUTTON", "credits").offset(-_ox, -_oy);
+	button("credits", kAboutCredits, R("BUTTON", "credits"));
+	button("close", kAboutClose, R("BUTTON", "close"));
 }
 
 void FrontEnd::openQuitPopup() {
 	_popup = Popup{};
 	_popup.open = true, _popup.kind = 0;
-	_popup.text = "Are you sure you want to quit Rise of Nations?";
-	_popup.buttons = {tr("Yes"), tr("No")};
+	// TopMenuSelection::ValidateQuit: the system quit popup (OK + Cancel), loc 0x1183c, OK 0x11828, Cancel 0x11850.
+	_popup.text = locString(0x1183c, "Are you sure you want to quit?");
+	_popup.buttons = {locString(0x11828, "Quit to Windows"), locString(0x11850, "Cancel")};
 }
 
 void FrontEnd::setBusy(const char* text) {
@@ -684,7 +756,7 @@ void FrontEnd::popupButton_label_state_font(const IfaceRect& r, const std::strin
 	if (p[0].valid() && p[1].valid() && p[2].valid()) _ui.expander(p[0], p[1], p[2], R);
 	else _ui.fill(float(R.l), float(R.t), float(R.w()), float(R.h()), argb(255, 70, 70, 70));
 	_ui.next_layer();
-	_ui.text_centered(f, label, R, kWhite, kBlack);
+	_ui.text_centered(f, label, state == 2 ? R.offset(2, 2) : R, kWhite);
 }
 
 void FrontEnd::thinBox_fill(const IfaceRect& r, uint32_t fill) {
@@ -888,16 +960,13 @@ void FrontEnd::installUpdate(const updater::Release& r) {
 }
 
 void FrontEnd::drawList(const Layout& L) {
-	banner_text(L, tr(int(_screen) == kModsScreen ? "Steam Workshop" : kListTitles[_screen]).c_str());
+	banner_text(L, tr(kListTitles[_screen]).c_str());
 	_ui.next_window();
 	const int f14 = _ui.font(14, -1), f12 = _ui.font(12, -1);
 	const ron::FontMetrics* m14 = _ui.font_metrics(f14);
 	const int lh = m14 ? m14->line_height : 16;
 	int y = L.note_y;
-	const std::string note = int(_screen) == kModsScreen
-	                             ? (_modsDir.empty() ? std::string("No mod folder yet: press Folder… to choose where your mods are.")
-	                                                 : "Mods in " + _modsDir + ". Click a mod to turn it on or off.")
-	                             : std::string(kListNotes[_screen]);
+	const std::string note = kListNotes[_screen];
 	for (const std::string& line : wrap_text(_ui, f14, note, 800)) {
 		textAt_text_x_y_color(f14, line, float((kW - _ui.text_width(f14, line)) / 2), float(y), kSecondary);
 		y += lh;
@@ -927,17 +996,7 @@ void FrontEnd::drawList(const Layout& L) {
 		}
 		_ui.next_layer();
 		const launcher::Entry& e = _entries[size_t(i)];
-		int tx = R.l + 14;
-		if (int(_screen) == kModsScreen && size_t(i) < _mods.size()) {
-			// The game's own check box (interface.xml TEX_DIPLO check_on / check_off, 25 x 22).
-			const ron::mods::Mod& m = _mods[size_t(i)];
-			const bool on = std::find(_modsOn.begin(), _modsOn.end(), m.id) != _modsOn.end();
-			IfacePiece box;
-			box.texture = "TEX_DIPLO", box.left = 98, box.top = on ? 102 : 125, box.width = 25, box.height = 22;
-			const uint32_t tint = m.level == ron::mods::Level::Incompatible ? argb(255, 110, 110, 110) : kWhite;
-			_ui.add(box, float(R.l + 10), float(R.t + (kRowH - 22) / 2), 0, 0, tint);
-			tx = R.l + 46;
-		}
+		const int tx = R.l + 14;
 		_ui.text(f14, e.title, float(tx), float(R.t + 5), kWhite, kBlack);
 		_ui.text(f12, e.detail, float(tx), float(R.t + 23), i == _sel ? rgb(225, 225, 235) : kSecondary, kBlack);
 		_ui.next_layer();
@@ -953,7 +1012,7 @@ void FrontEnd::drawList(const Layout& L) {
 	}
 	// Bottom row: AI difficulty, Back, Play.
 	_ui.next_window();
-	if (_screen != kTutorials && _screen != fe::kLoad && int(_screen) != kModsScreen) {
+	if (_screen != kTutorials && _screen != fe::kLoad) {
 		const ron::FontMetrics* fm = _ui.font_metrics(f14);
 		const int fh = fm ? fm->font_height : 16;
 		const int lw = textAt_text_x_y_color(f14, tr("AI Difficulty") + ":", 112, float(L.drop.t + (L.drop.h() - fh) / 2), kLabel);
@@ -992,47 +1051,56 @@ void FrontEnd::drawList(const Layout& L) {
 	_ui.next_window();
 	const int fb = _ui.font(14, -1);
 	popupButton_label_state_font(L.back, tr("Back"), (_pressed == kBack ? 2 : _hover == kBack ? 1 : 0), fb);
-	popupButton_label_state_font(L.play, int(_screen) == kModsScreen ? std::string("Folder…") : tr("Play"), (_pressed == kPlay ? 2 : _hover == kPlay ? 1 : 0), fb);
+	popupButton_label_state_font(L.play, tr("Play"), (_pressed == kPlay ? 2 : _hover == kPlay ? 1 : 0), fb);
 }
 
+// Popup (BasePop::calculate_dimensions @52ec50, BasePop::exec @52d970, Popup::on_draw_background / on_button_redraw):
+// dialog_width 320 plus the margins (margin_padding 10, object_padding 4, both x 1.5 on a 1024-wide screen), the text
+// wrapped to calc_width - 25 - 2 margins at (margin, margin), the buttons one row at the bottom sharing the width
+// (button height = 7/4 of the font height), centred on the screen; the background is draw_scroll over the window plus
+// the scroll pads, tinted black. Buttons: POPUPSTYLE "default" butnormal / buthighlight / butdown, white font 14, the
+// label 2 pixels down-right while pressed.
 void FrontEnd::drawPopup() {
 	if (!_popup.open) return;
 	_ui.next_window();
-	_ui.fill(0, 0, float(_uiW), float(_uiH), argb(115, 0, 0, 0), UiType::ColorBlend);
-	_ui.next_layer();
 	const int f = _ui.font(14, -1);
 	const ron::FontMetrics* m = _ui.font_metrics(f);
-	const int lh = m ? m->line_height : 16;
-	const std::vector<std::string> lines = wrap_text(_ui, f, _popup.text, 360);
-	int tw = 0;
-	for (const auto& l : lines) tw = std::max(tw, _ui.text_width(f, l));
-	const int bw = 173, bh = 32, gap = 12, nb = int(_popup.buttons.size());
-	const int w = std::max({tw, nb * bw + std::max(0, nb - 1) * gap, 240}) + 48;
-	const int fieldH = _popup.input ? 32 : 0;
-	const int h = int(lines.size()) * lh + (nb ? bh + 24 : 0) + 48 + fieldH;
+	const int fh = m ? m->font_height : 16, lh = m ? m->line_height : 16;
+	const int margin = 15, pad = 6, nb = int(_popup.buttons.size());
+	const int w = 320 + 2 * margin;
+	const std::vector<std::string> lines = wrap_text(_ui, f, _popup.text, w - 25 - 2 * margin);
+	const int strH = int(lines.size()) * lh;
+	const int boxH = _popup.input ? fh + 8 : 0;
+	const int bh = nb ? fh * 7 / 4 : 0;
+	int h = strH + boxH + 2 * margin + bh;
+	if (boxH) h += pad;
+	if (bh) h += pad;
 	const int x = (kW - w) / 2, y = (kH - h) / 2;
-	thinBox_fill({x, x + w, y, y + h}, _popBg);
+	if (const ron::XmlElement* rm = _iface->find("IFACERENDERMANAGER"))
+		_ui.scroll(*rm, IfaceRect{x - 8, x + w + 8, y - 4, y + h + 4}.offset(_ox, _oy), kBlack);  // scroll_pad 8 / 4
+	else thinBox_fill({x, x + w, y, y + h}, _popBg);
 	_ui.next_layer();
-	int ty = y + 24;
+	int ty = y + margin;
 	for (const auto& l : lines) {
-		textAt_text_x_y_color(f, l, float(x + (w - _ui.text_width(f, l)) / 2), float(ty), kWhite);
+		textAt_text_x_y_color(f, l, float(x + margin), float(ty), kWhite);
 		ty += lh;
 	}
 	if (_popup.input) {
-		const IfaceRect field{x + 24, x + w - 24, ty + 4, ty + 28};
+		const IfaceRect field{x + margin, x + w - margin, y + margin + strH + (strH ? pad : 0), y + margin + strH + (strH ? pad : 0) + boxH};
 		thinBox_fill(field, argb(200, 0, 0, 0));
 		_ui.next_layer();
 		const bool caret = (int(_timeMs / 500) & 1) == 0;
-		textAt_text_x_y_color(f, _popup.value + (caret ? "|" : ""), float(field.l + 8), float(field.t + 4), kWhite);
+		textAt_text_x_y_color(f, _popup.value + (caret ? "|" : ""), float(field.l + 4), float(field.t + 4), kWhite);
 		_ui.next_layer();
 	}
 	_popup.rects.clear();
-	int bx = x + (w - (nb * bw + std::max(0, nb - 1) * gap)) / 2;
+	if (!nb) return;
+	const int bw = (w - 2 * margin - (nb - 1) * pad) / nb, by = y + h - margin - bh;
 	for (int i = 0; i < nb; i++) {
-		const IfaceRect r{bx, bx + bw, y + h - 24 - bh, y + h - 24};
+		const int bx = x + margin + i * (bw + pad);
+		const IfaceRect r{bx, bx + bw, by, by + bh};
 		_popup.rects.push_back(r);
 		popupButton_label_state_font(r, _popup.buttons[size_t(i)], (_pressed == kPopupBtn + i ? 2 : _hover == kPopupBtn + i ? 1 : 0), f);
-		bx += bw + gap;
 	}
 }
 
@@ -1069,79 +1137,49 @@ void FrontEnd::renderInto(int dw, int dh, const rg::Output& out, Sz points) {
 	else if (int(_screen) == kCtwScreen) {
 		if (_ctwWin) _ctwWin->draw(_uiW, _uiH);
 	} else if (loadWin()) drawLoadWin(L);
+	else if (tutorialWin()) _tutWin->draw(_ox, _oy);
+	else if (workshopWin()) _workshop->draw(_ox, _oy);
 	else drawList(L);
+	drawAbout();
 	drawPopup();
 	_ui.encode(dw, dh);
 }
 
 // ---------------------------------------------------------------- mods
 
+// Main Menu > Tools > Steam Workshop: WorkshopWin over the menu background (see workshopwin.hpp).
 void FrontEnd::showMods() {
 	showScreen("main");
 	_screen = Screen(kModsScreen);
-	_modsDir = prefs::get("ModsDir");
-	if (_modsDir.empty()) _modsDir = ron::mods::default_workshop_dir(_dir);
-	_modsOn.clear();
-	const std::string on = prefs::get("ModsEnabled");
-	for (size_t a = 0; a < on.size();) {
-		const size_t b = on.find('|', a);
-		_modsOn.push_back(on.substr(a, b == std::string::npos ? std::string::npos : b - a));
-		if (b == std::string::npos) break;
-		a = b + 1;
-	}
-	_mods = ron::mods::scan(_modsDir);
-	_modsDirty = false;
-	_sel = 0, _top0 = 0;
-	modsToEntries();
-}
-
-void FrontEnd::setModsDir(const std::string& dir) {
-	_modsDir = dir;
-	_mods = ron::mods::scan(dir);
-	_modsDirty = true;
-	modsToEntries();
-}
-
-void FrontEnd::modsToEntries() {
-	_entries.clear();
-	for (const ron::mods::Mod& m : _mods) {
-		const bool on = std::find(_modsOn.begin(), _modsOn.end(), m.id) != _modsOn.end();
-		std::string detail = m.level == ron::mods::Level::Compatible ? "Compatible" : m.level == ron::mods::Level::Partial ? "Partly compatible" : "Not compatible";
-		detail += " - " + std::to_string(m.files) + " game files";
-		if (!m.notes.empty()) detail += " - " + m.notes.front();
-		(void)on;
-		std::string title = m.name;
-		if (!m.version.empty()) title += "  (v" + m.version + ")";
-		_entries.push_back({title, detail, m.id});
-	}
-	if (_mods.empty() && !_modsDir.empty()) _entries.push_back({"No mods found in this folder.", "Each mod is one sub-folder (Steam Workshop: steamapps/workshop/content/287450).", ""});
-}
-
-void FrontEnd::toggleMod(int i) {
-	if (i < 0 || size_t(i) >= _mods.size()) return;
-	const ron::mods::Mod& m = _mods[size_t(i)];
-	if (m.level == ron::mods::Level::Incompatible) {
-		showError(m.name + " cannot be used: " + (m.notes.empty() ? std::string("no game files") : m.notes.front()));
+	_workshop = std::make_unique<WorkshopWin>();
+	const WorkshopWin::ScrollArt art{_scrollUp, _scrollDown, {_scrollBack[0], _scrollBack[1], _scrollBack[2]},
+	                                 {_scrollSlider[0], _scrollSlider[1], _scrollSlider[2]}};
+	auto loc = [this](uint32_t off, const std::string& fb) { return locString(off, fb); };
+	if (!_workshop->init(*_files, _ui, _dir, art, loc)) {
+		_workshop.reset();
+		backToPage();
 		return;
 	}
-	auto it = std::find(_modsOn.begin(), _modsOn.end(), m.id);
-	if (it != _modsOn.end()) _modsOn.erase(it);
-	else _modsOn.push_back(m.id);
-	_modsDirty = true;
-	click();
-	modsToEntries();
+	_workshop->translate = [this](const std::string& s) { return tr(s); };
+	_workshop->onSound = [this](const char* key) {
+		const std::string f = soundFile(key);
+		if (_audio && !f.empty()) _audio->play_effect(f);
+	};
+	_workshop->openFolder = [](const std::string& folder) { open_url("file://" + folder); };
+	// The reload replaces this FrontEnd (App::showMenu): it runs once the window's call has returned (afterWorkshop).
+	_workshop->onClose = [this](bool reload) {
+		backToPage();
+		_modsReload = reload;
+	};
+	_workshop->onSound("OPTIONS_OPEN");
 }
 
-void FrontEnd::leaveMods() {
-	const bool changed = _modsDirty;
-	if (changed) {
-		std::string on;
-		for (const std::string& id : _modsOn) on += (on.empty() ? "" : "|") + id;
-		prefs::set("ModsDir", _modsDir);
-		prefs::set("ModsEnabled", on);
-	}
-	backToPage();
-	if (changed && host) host->frontEndModsChanged();
+bool FrontEnd::workshopWin() const { return int(_screen) == kModsScreen && _workshop; }
+
+void FrontEnd::afterWorkshop() {
+	if (!_modsReload) return;
+	_modsReload = false;
+	if (host) host->frontEndModsChanged();  // last: this object is gone afterwards
 }
 
 void FrontEnd::openDialog(const std::string& text, const std::vector<std::string>& buttons,
@@ -1268,6 +1306,25 @@ void FrontEnd::tick() {
 }
 
 // ---------------------------------------------------------------- credits (credits.xml CREDITSWIN)
+
+// Learn to Play: TopMenu::check_result returns GAME_TUTORIAL, and the game opens TutorialWin on scenario/tutorial.xml.
+void FrontEnd::openTutorialWin() {
+	_tutWin = std::make_unique<TutorialWin>();
+	auto loc = [this](uint32_t off, const std::string& fb) { return locString(off, fb); };
+	if (!_tutWin->init(*_files, _ui, _iface->find("TUTORIALWIN"), loc)) {
+		_tutWin.reset();
+		return;
+	}
+	_tutWin->translate = [this](const std::string& s) { return tr(s); };
+	_tutWin->onSound = [this](const char* key) {
+		const std::string f = soundFile(key);
+		if (_audio && !f.empty()) _audio->play_effect(f);
+	};
+	_tutWin->onCancel = [this]() { backToPage(); };
+	_tutWin->onStart = [this](const std::string& path) {
+		if (host) host->frontEndPlay(path, -1);
+	};
+}
 
 void FrontEnd::showCredits() {
 	if (_credits.empty()) {
@@ -1862,6 +1919,11 @@ Pt FrontEnd::canvas(Pt p) {
 int FrontEnd::hit(Pt c) {
 	const int x = int(std::floor(c.x)), y = int(std::floor(c.y));
 	const Layout L = layout();
+	if (_aboutOpen && !_popup.open) {
+		if (_aboutClose.contains(x, y)) return kAboutClose;
+		if (_aboutCredits.contains(x, y)) return kAboutCredits;
+		return kNone;
+	}
 	if (_popup.open) {
 		for (size_t i = 0; i < _popup.rects.size(); i++) {
 			if (_popup.rects[i].contains(x, y)) return kPopupBtn + int(i);
@@ -1899,7 +1961,7 @@ int FrontEnd::hit(Pt c) {
 	if (L.back.contains(x, y)) return kBack;
 	if (L.play.contains(x, y)) return kPlay;
 	if (loadWin() && L.del.contains(x, y)) return kDelete;
-	if (_screen != kTutorials && !loadWin() && int(_screen) != kModsScreen) {
+	if (_screen != kTutorials && !loadWin()) {
 		const IfaceRect drop = dropRect();
 		if (_dropOpen) {
 			const int ih = 20, lh2 = 6 * ih + 6;
@@ -1952,6 +2014,14 @@ void FrontEnd::mouseMoved(Pt p) {
 		_ctwWin->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
 		return;
 	}
+	if (tutorialWin() && !_popup.open) {
+		_tutWin->mouseMoved(int(_mouse.x), int(_mouse.y));
+		return;
+	}
+	if (workshopWin() && !_popup.open) {
+		_workshop->mouseMoved(int(_mouse.x), int(_mouse.y));
+		return;
+	}
 	int h = hit(_mouse);
 	// The help box also explains disabled buttons.
 	if (_screen == kMain && !_popup.open && h == kNone) {
@@ -1973,6 +2043,14 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 		_ctwWin->mouseDown(int(_mouse.x) + _ox, int(_mouse.y) + _oy, false);
 		return;
 	}
+	if (tutorialWin() && !_popup.open) {
+		_tutWin->mouseDown(int(_mouse.x), int(_mouse.y));
+		return;
+	}
+	if (workshopWin() && !_popup.open) {
+		_workshop->mouseDown(int(_mouse.x), int(_mouse.y));
+		return;
+	}
 	const int h = hit(_mouse);
 	if (_dropOpen && !(h >= kDropItem && h < kDropItem + 6) && h != kDrop) {
 		_dropOpen = false;
@@ -1982,11 +2060,7 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 	// The setup screen's ids (kSetupCell 1000+, list items 6000+) are above kRow too: they are pressed, then
 	// activated on release like buttons, never taken for a list row.
 	if (_screen == kSetupScreen) return;
-	if (h >= kRow && int(_screen) == kModsScreen) {
-		_sel = h - kRow;
-		toggleMod(_sel);
-		_pressed = kNone;
-	} else if (h >= kRow) {
+	if (h >= kRow) {
 		_sel = h - kRow;
 		remember();
 		const double now = now_seconds() * 1000.0;
@@ -2006,6 +2080,14 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 
 void FrontEnd::mouseDragged(Pt p) {
 	_mouse = canvas(p);
+	if (tutorialWin() && !_popup.open) {
+		_tutWin->mouseMoved(int(_mouse.x), int(_mouse.y));
+		return;
+	}
+	if (workshopWin() && !_popup.open) {
+		_workshop->mouseMoved(int(_mouse.x), int(_mouse.y));
+		return;
+	}
 	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) {
 		_ctwWin->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
 		return;
@@ -2027,6 +2109,15 @@ void FrontEnd::mouseDragged(Pt p) {
 void FrontEnd::mouseUp(Pt p) {
 	_mouse = canvas(p);
 	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) return;
+	if (tutorialWin() && !_popup.open) {
+		_tutWin->mouseUp(int(_mouse.x), int(_mouse.y));
+		return;
+	}
+	if (workshopWin() && !_popup.open) {
+		_workshop->mouseUp(int(_mouse.x), int(_mouse.y));
+		afterWorkshop();
+		return;
+	}
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		_opts->mouseUp(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
 		return;
@@ -2051,6 +2142,11 @@ void FrontEnd::scrollWheel_at(double dy, Pt p) {
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		const Pt c = canvas(p);
 		_opts->scroll(int(c.x) + _ox, int(c.y) + _oy, dy);
+		return;
+	}
+	if (workshopWin() && !_popup.open) {
+		const Pt c = canvas(p);
+		_workshop->scroll(int(c.x), int(c.y), dy);
 		return;
 	}
 	if (_screen == kMain || _popup.open) return;
@@ -2086,6 +2182,14 @@ void FrontEnd::play() {
 }
 
 void FrontEnd::activate(int h) {
+	if (_aboutOpen && !_popup.open) {
+		if (h == kAboutClose || h == kAboutCredits) {  // AboutBox::on_button_clicked
+			click();
+			_aboutOpen = false;
+			if (h == kAboutCredits) showCredits();
+		}
+		return;
+	}
 	if (_popup.open) {
 		if (h < kPopupBtn) return;
 		const int b = h - kPopupBtn;
@@ -2138,16 +2242,6 @@ void FrontEnd::activate(int h) {
 		}
 		return;
 	}
-	if (int(_screen) == kModsScreen) {
-		if (h == kBack) {
-			click();
-			leaveMods();
-		} else if (h == kPlay) {
-			click();
-			if (host) host->frontEndChooseModsFolder();
-		}
-		return;
-	}
 	if (_screen == kMain && h >= kMainBtn && h < kMainBtn + int(_menu.size())) {
 		click();
 		menuAction(_menu[size_t(h - kMainBtn)].name);
@@ -2182,6 +2276,19 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	const uint32_t c = e.ch;
 	const bool ret = c == '\r' || c == 3, esc = e.keyCode == 53;
 	_hover = kNone;
+	if (!_popup.open && tutorialWin()) {
+		_tutWin->key(e);
+		return;
+	}
+	if (!_popup.open && workshopWin()) {
+		_workshop->key(e);
+		afterWorkshop();
+		return;
+	}
+	if (!_popup.open && _aboutOpen) {
+		if (esc || ret) _aboutOpen = false;  // AboutBox::on_key_click
+		return;
+	}
 	if (_popup.open) {
 		if (_popup.kind == 2) return;  // busy
 		if (_popup.input && c == 127) {
@@ -2214,14 +2321,6 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 		if (esc && _setupDrop.first >= 0) _setupDrop = {-1, -1};
 		else if (esc) activate(kBack);
 		else if (ret) activate(kPlay);
-		return;
-	}
-	if (int(_screen) == kModsScreen) {
-		if (esc) leaveMods();
-		else if (ret || c == ' ') toggleMod(_sel);
-		else if (c == NSUpArrowFunctionKey) _sel = std::max(0, _sel - 1);
-		else if (c == NSDownArrowFunctionKey) _sel = std::min(int(_entries.size()) - 1, _sel + 1);
-		scrollToSelection();
 		return;
 	}
 	if (_dropOpen) {

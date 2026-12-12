@@ -1,0 +1,7 @@
+re/decomp/frontwins
+TutorialWin::.*
+TutorialPromptWin::.*
+AboutBox::.*
+Popup::.*
+BasePop::.*
+WorkshopWin::.*

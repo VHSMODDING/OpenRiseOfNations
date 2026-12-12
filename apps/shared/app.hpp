@@ -145,7 +145,6 @@ public:
 	void frontEndMultiplayer() override;
 	void frontEndQuit() override { quit_ = true; }
 	void frontEndModsChanged() override;
-	void frontEndChooseModsFolder() override;
 	void frontEndLanguageChanged() override;
 	void frontEndDisplayChanged() override;
 	CtwSession* frontEndCtwSession() override;
