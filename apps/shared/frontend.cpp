@@ -798,7 +798,21 @@ void FrontEnd::drawMain(const Layout& L) {
 	popupButton_label_state_font(L.change, "Change…", (_pressed == kChange ? 2 : _hover == kChange ? 1 : 0), f14);
 	textAt_text_x_y_color(f14, "Your game files are ready.", float(L.label_x), float(L.edit.b + 10), kSecondary);
 	// The update bar over the folder row (updater.hpp): this build's version and what GitHub's releases say.
-	popupButton_label_state_font(L.update, updateBarText(), (_pressed == kUpdate ? 2 : _hover == kUpdate ? 1 : 0), f14);
+	// With an update to install, the bar glows in and out (lit button, then a warm wash pulsing over it) so it reads
+	// as something to click.
+	updater::Release newest;
+	const bool offer = updater::status(&newest) == updater::Status::Newer && updater::install_state() == updater::Install::Idle;
+	const double pulse = offer ? 0.5 + 0.5 * std::sin(now_seconds() * 4.0) : 0.0;
+	const int barState = _pressed == kUpdate ? 2 : (_hover == kUpdate || pulse > 0.5) ? 1 : 0;
+	popupButton_label_state_font(L.update, updateBarText(), barState, f14);
+	if (offer) {
+		const IfaceRect R = L.update.offset(_ox, _oy);
+		_ui.next_layer();
+		_ui.fill(float(R.l + 3), float(R.t + 3), float(R.w() - 6), float(R.h() - 6), argb(int(25 + 70 * pulse), 255, 220, 120),
+		         UiType::ColorBlend);
+		_ui.next_layer();
+		_ui.text_centered(f14, updateBarText(), R, kWhite, kBlack);
+	}
 	// The project's credit line, at the foot of the screen.
 	const std::string credit = "Open Rise Of Nations by VHSModding & ben-wright-1";
 	textAt_text_x_y_color(f14, credit, float((kW - _ui.text_width(f14, credit)) / 2), float(kH - 30), kSecondary);
@@ -813,11 +827,10 @@ std::string FrontEnd::updateBarText() const {
 	if (updater::install_state() == updater::Install::Downloading)
 		return (fr ? "Téléchargement de la mise à jour v" : "Downloading update v") + r.version + "…";
 	switch (st) {
-		case updater::Status::Checking: return (fr ? "Recherche de mises à jour… — " : "Checking for updates… — ") + cur;
-		case updater::Status::UpToDate: return (fr ? "Jeu à jour — " : "Up to date — ") + cur;
-		case updater::Status::Newer:
-			return (fr ? "Mise à jour disponible v" : "Update available v") + r.version + (fr ? " — cliquez pour installer" : " — click to install");
-		case updater::Status::Failed: return (fr ? "Mises à jour indisponibles (hors ligne) — " : "Updates unavailable (offline) — ") + cur;
+		case updater::Status::Checking: return (fr ? "Recherche de mises à jour " : "Checking for updates ") + cur;
+		case updater::Status::UpToDate: return (fr ? "Jeu à jour " : "Up to date ") + cur;
+		case updater::Status::Newer: return (fr ? "Mise à jour disponible v" : "Update available v") + r.version;
+		case updater::Status::Failed: return (fr ? "Mises à jour indisponibles " : "Updates unavailable ") + cur;
 		default: return cur;
 	}
 }
