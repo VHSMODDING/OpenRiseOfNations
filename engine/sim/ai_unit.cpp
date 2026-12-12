@@ -9,6 +9,7 @@
 #include <cstdio>
 
 #include "sim/ai_internal.hpp"
+#include "sim/search.hpp"
 #include "sim/combat.hpp"
 #include "sim/economy.hpp"
 #include "sim/orders.hpp"
@@ -339,6 +340,23 @@ int32_t think_civilian_transport(Game& g, Unit& u, int32_t mode) {
 		if (r2 >= 0 && r2 < 64) L.reg_xport_peasants[size_t(r2)]++;
 	}
 	return 1;
+}
+
+void unit_go_to(Game& g, Unit& u, int32_t x, int32_t y, int32_t ord, int32_t r0, int32_t r1) {
+	if (find_nearby_spot(g, *u.ptype, x, y, &x, &y, r0, r1, 0, 0x55555555u, kFilterNotMe, u.o, u.who, 0, 1, -1, 0, -1) != 0)
+		return;
+	Group tmp;
+	group_clear(tmp, -1);
+	group_add(g, tmp, u.o, u.who, 0, 0);
+	const int32_t id = groups_push_group(g, u.who, tmp, 1);
+	if (id >= 0) group_action_move_to(g, g.groups.g[size_t(id)], x, y, kQueueNew, false, 0, ord, 0, -1, -1, 0);
+}
+
+void unit_go_to_city(Game& g, Unit& u, int32_t city, int32_t who, int32_t ord) {
+	if (who < 0 || who >= 8 || city < 0 || size_t(city) >= g.cities[size_t(who)].size()) return;
+	const Object* c = g.object(who, g.cities[size_t(who)][size_t(city)].o);
+	if (!c) return;
+	if (vector_dist(c->x - u.x, c->y - u.y) > 0x480) unit_go_to(g, u, c->x, c->y, ord, 0x240, 0);
 }
 
 static void think_carry(Game& g, Unit& u) {

@@ -2069,3 +2069,12 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   +0xfde reg_peasants, +0xa68 strategy.
 - `ron-regression` 43/43 ; europe 3000 images : auto-contrôle OK ; ctw-check Alexander / Cold_War / Napoleon /
   New_World : code 0.
+
+### 2026-12-12 — IA : repli vers les cités et caravanes (go_to_city)
+
+- `Unit::go_to` (@5f7a50) et `Unit::go_to_city` (@5f79c0) portés (`unit_go_to`, `unit_go_to_city`, ai.hpp) :
+  find_nearby_spot puis groupe d'une unité en action_move_to ; une cité à moins de 0x480 ne déclenche rien.
+- think_attack étape 7 (combat-spec 2.3) : une unité IA hors de sa cité et hors armée se replie vers la cité de sa
+  région au plus petit distance / danger (moitié si attaquée), en ATTACK_TO.
+- do_trade : une caravane IA sans partenaire repart vers la cité suivante du leader de départ (MOVE_TO).
+- `ron-regression` 43/43 ; europe 3000 images : auto-contrôle OK ; ctw-check des quatre cartes : code 0.
