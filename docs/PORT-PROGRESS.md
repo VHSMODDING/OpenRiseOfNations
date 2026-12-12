@@ -2256,3 +2256,9 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   Prêt vus des deux côtés, place rendue à l'ordinateur au départ du client, Europe → 7 places. `ron-regression` 55/55,
   europe 3000 images déterministe, ctw-check des quatre cartes OK.
 - Manque : observateurs, GameSpy / QuickMatch, bouton Options et cases à cocher de SetupWin, test sur un vrai PC.
+
+### 2026-12-12 — Release v1.0.0
+
+- Première release sur VHSMODDING/OpenRiseOfNations : tag `v1.0.0`, `OpenRiseOfNations-1.0.0.dmg` (universel
+  arm64 + x86_64, `package-mac.sh`) et `OpenRiseOfNations-windows.zip` (exe MinGW, SDL2.dll, README, logo). Le
+  programme de mise à jour du menu lit cette release.
