@@ -24,6 +24,7 @@
 #include "host.hpp"
 #include "skilltestwin.hpp"
 #include "scripteditor.hpp"
+#include "netsearchwin.hpp"
 #include "logo_quad.hpp"
 #include "platform.hpp"
 #include "renderer.hpp"
@@ -38,6 +39,9 @@ struct FrontEndHost {
 	virtual void frontEndPlay(const std::string& scenario, int difficulty) = 0;
 	virtual void frontEndChangeFolder() = 0;
 	virtual void frontEndMultiplayer() = 0;
+	// NetSearchWin (Multiplayer > Game Browser): host a game, or join the one at `address`.
+	virtual void frontEndLanCreate() {}
+	virtual void frontEndLanJoin(const std::string& address) { (void)address; }
 	virtual void frontEndQuit() = 0;
 	// The mod list changed (prefs ModsDir / ModsEnabled saved): apply the overlay and reload the menu.
 	virtual void frontEndModsChanged() {}
@@ -114,6 +118,23 @@ public:
 	// A translated_strings.xml entry by byte offset (loc_str_array), or `fallback`.
 	std::string locString(uint32_t offset, const std::string& fallback) const;
 	const std::vector<SetupRow>& setupRows() const { return _setupRows; }
+	// The LAN setup lobby (lobby.hpp): a change goes to `edit` instead of the local rows (the host applies it and sends
+	// the state back); the chat, the Ready checks and whether this screen may Start.
+	struct SetupLobby {
+		std::function<void(int row, int cell, int sel)> edit;
+		std::function<void(const std::string&)> chat;
+		std::function<void()> toggleReady;
+		std::function<void()> start;  // the host's Start (the screen stays until the game starts)
+		std::vector<std::string> lines;
+		std::vector<bool> ready, mine, human;  // per row
+		bool canStart = true, isHost = true;
+	};
+	void setSetupLobby(SetupLobby l);
+	void updateSetupLobby(std::vector<SetupRow> rows, const SetupLobby& state);
+	bool setupOpen() const { return int(_screen) == 4; }
+	// Multiplayer > Game Browser: NetSearchWin over the menu background.
+	void showNetSearch();
+	NetSearchWin* netSearch() { return int(_screen) == 12 ? _netWin.get() : nullptr; }
 	void mouseDownRight(Pt p);
 	void showMods();
 	void layoutSetup();
@@ -282,12 +303,18 @@ private:
 		IfaceRect players, rules, custom;                    // canvas rects of the windows
 		std::vector<ron::IfaceLaidOut> pk, rk;               // their children, window-relative
 		IfaceRect start, cancel, reset, ip, heads[5];
+		IfaceRect chatRecv, chatSend, send;                  // PLAYERSWINMP: chat_receive, chat_send, send
+		std::vector<IfaceRect> ready;                        // per row: the Ready check (PLAYERSWINMP ready<i>)
 		std::vector<std::vector<IfaceRect>> cells;           // per row, per cell (canvas; none when hidden)
 	} _setupGeo;
 	bool _setupMulti = false;
 	std::pair<int, int> _setupDrop{-1, -1};  // the open list: row, cell
 	std::vector<SetupRow> _setupRows, _setupInitial;
 	std::function<void(bool start)> _setupDone;
+	SetupLobby _lobby;
+	bool _lobbyOn = false;
+	std::string _chatEdit;
+	std::unique_ptr<NetSearchWin> _netWin;
 	// The Mods screen.
 	std::unique_ptr<WorkshopWin> _workshop;  // Steam Workshop (kModsScreen)
 	bool _modsReload = false;                // the workshop closed with changed mods
@@ -330,7 +357,7 @@ public:
 	double _creditT = 0;
 	rg::TexRef _creditPic;
 private:
-	int _setupReturn = 2;  // the list screen to return to
+	int _setupReturn = -1;  // the screen Back returns to (-1: the TopMenu page that opened the setup)
 	bool _setupToPage = false;  // opened by Quick Battle: Back returns to the Solo page (SetupWin)
 	// animation / time
 	int _anim;

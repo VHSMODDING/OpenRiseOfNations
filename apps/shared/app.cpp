@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <random>
 #include <thread>
@@ -218,7 +219,7 @@ int parse_app_options(int argc, char** argv, AppOptions& o) {
 		} else if (a == "--menu") {
 			o.menu = true;
 			static const char* const screens[] = {"main", "tutorials", "skirmish", "scenarios", "quit-popup", "mods", "setup", "load",
-			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about", "skilltest", "recorded", "mp_recorded", "scripteditor", "editor"};
+			                                      "options", "credits", "solo", "multi", "tools", "ctw", "about", "skilltest", "recorded", "mp_recorded", "scripteditor", "editor", "netsearch", "lobby", "join"};
 			for (const char* s : screens) {
 				if (more && std::strcmp(argv[i + 1], s) == 0) o.menu_screen = argv[++i];
 			}
@@ -414,8 +415,41 @@ int App::snapshot(const AppOptions& o) {
 		}
 		fe->host = this;
 		menu_ = std::move(fe);
-		menu_->showScreen(o.menu_screen.empty() || o.menu_screen == "setup" ? (o.menu_screen == "setup" ? "skirmish" : "main")
-		                                                                      : o.menu_screen);
+		const bool lan = o.menu_screen == "lobby" || o.menu_screen == "join";
+		menu_->showScreen(o.menu_screen.empty() || o.menu_screen == "setup" ? std::string("main") : lan ? std::string("netsearch") : o.menu_screen);
+		// LAN lobby checks: "lobby" hosts, "join" joins RON_JOIN (127.0.0.1); RON_LOBBY_WAIT seconds of lobby traffic
+		// before the snapshot, RON_LOBBY_CHAT a chat line, RON_LOBBY_READY the client's Ready.
+		if (o.menu_screen == "lobby") frontEndLanCreate();
+		if (o.menu_screen == "join") frontEndLanJoin(std::getenv("RON_JOIN") ? std::getenv("RON_JOIN") : "127.0.0.1");
+		if (lan) {
+			const double wait = std::getenv("RON_LOBBY_WAIT") ? std::atof(std::getenv("RON_LOBBY_WAIT")) : 1.0;
+			bool chatted = false, readied = false;
+			for (int i = 0; i < int(wait * 20); i++) {
+				lanTick();
+				menu_->tick();
+				const bool open = menu_->setupOpen() && lobby_;
+				if (open && !chatted && std::getenv("RON_LOBBY_CHAT")) {
+					chatted = true;
+					lobbyLocal(Lobby::msg_chat(std::getenv("RON_LOBBY_CHAT")));
+				}
+				if (open && i == 10 && std::getenv("RON_LOBBY_SCENARIO") && g_lan && g_lan->is_host()) {
+					// Game Rules -> Scenario, then rules27's N-th scenario (a host check)
+					const std::vector<SetupRow>& rows = lobby_->host_rows();
+					for (size_t r = 0; r < rows.size(); r++)
+						if (rows[r].rule == 6)
+							for (size_t v = 0; v < rows[r].values.size(); v++)
+								if (rows[r].values[v] == 10) lobbyLocal(Lobby::msg_change(int(r), 0, int(v)));
+					for (size_t r = 0; r < rows.size(); r++)
+						if (rows[r].rule == 27) lobbyLocal(Lobby::msg_change(int(r), 0, std::atoi(std::getenv("RON_LOBBY_SCENARIO"))));
+				}
+				if (open && !readied && std::getenv("RON_LOBBY_READY") && g_lan && !g_lan->is_host()) {
+					readied = true;
+					lobbyReady_ = true;
+					lobbyLocal(Lobby::msg_ready(true));
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(50));
+			}
+		}
 		if (o.menu_screen == "mods") menu_->showMods();
 		if (o.menu_screen == "ctw" && std::getenv("RON_CTW_CAMPAIGN")) menu_->ctwTestStart(std::atoi(std::getenv("RON_CTW_CAMPAIGN")));
 		if (o.menu_screen == "ctw" && ctw_ && ctw_->game && ctw_->battle_pending && std::getenv("RON_CTW_TEST") &&
@@ -475,7 +509,7 @@ int App::snapshot(const AppOptions& o) {
 int App::start(const AppOptions& o) {
 	if (!o.snapshot.empty()) return snapshot(o);
 	if (o.menu) {
-		const std::string s = o.menu_screen == "setup" ? "skirmish" : o.menu_screen;
+		const std::string s = o.menu_screen == "setup" ? "main" : o.menu_screen;
 		if (!showMenu(s)) return 1;
 		if (o.menu_screen == "mods") menu_->showMods();
 		if (o.menu_screen == "setup")
@@ -526,7 +560,7 @@ bool App::showMenu(const std::string& screen) {
 	}
 	m->host = this;
 	m->win = shell_;
-	m->showScreen(screen.empty() ? prefs::get(launcher::kDefScreen, "main") : screen);
+	m->showScreen(screen.empty() ? std::string("main") : screen);  // the game opens on its Main Menu
 	m->startInteractive();
 	menu_ = std::move(m);
 	shell_->set_title("OpenRiseOfNations");
@@ -680,48 +714,274 @@ void App::frontEndDisplayChanged() {
 	shell_->set_fullscreen(prefs::get_int("Fullscreen", 0) != 0);
 }
 
+// TopMenu "lan": the Game Browser (NetSearchWin; frontEndLanCreate / frontEndLanJoin below).
 void App::frontEndMultiplayer() {
 	g_lan.reset();
-	const int r = ask(shell_->native_window(), "LAN multiplayer",
-	                  "Host a game on this computer, or join a game hosted on your network. Every player needs the same "
-	                  "version of OpenRiseOfNations (Windows or Mac) and the same game files.",
-	                  {"Host", "Join", "Cancel"});
-	if (r == 0) {
-		auto lan = std::make_unique<ron::net::Lan>();
-		std::string err;
-		if (!lan->host(ron::net::kPort, &err)) {
-			menu_->showError("Could not host: " + err);
-			return;
-		}
-		g_lan = std::move(lan);
-		menu_->showScreen("skirmish");
-		menu_->openDialog("Hosting: pick a skirmish map and press Play. The game starts once the other players have joined.", {"OK"},
-		                  nullptr);
-	} else if (r == 1) {
-		menu_->openDialog("Join a LAN game. The host's address (shown on the host's screen):", {"Join", "Cancel"},
-		                  [this](int b, const std::string& value) {
-			                  shell_->text_input(false);
-			                  if (b != 0) return;
-			                  std::string addr = value;
-			                  addr.erase(0, addr.find_first_not_of(" \t"));
-			                  addr.erase(addr.find_last_not_of(" \t") + 1);
-			                  prefs::set("LanLastHost", addr);
-			                  auto lan = std::make_unique<ron::net::Lan>();
-			                  std::string err;
-			                  if (!lan->join(addr, ron::net::kPort, &err)) {
-				                  menu_->showError("Could not join: " + err);
-				                  return;
-			                  }
-			                  g_lan = std::move(lan);
-			                  lanState_ = Lan::Joined;
-			                  menu_->openDialog("Connected. Waiting for the host to start the game…", {"Leave"},
-			                                    [this](int, const std::string&) {
-				                                    g_lan.reset();
-				                                    lanState_ = Lan::None;
-			                                    });
-		                  },
-		                  true, prefs::get("LanLastHost", "192.168.1."));
+	lobby_.reset();
+	if (menu_) menu_->showNetSearch();
+}
+
+// ---------------------------------------------------------------- the LAN setup lobby (lobby.hpp)
+
+setup_screen::Texts App::setupTexts() {
+	setup_screen::Texts tx;
+	tx.you = prefs::get("PlayerName", "Player");
+	tx.computer = menu_->locString(0x10298, tx.computer);
+	tx.closed = menu_->locString(0x10234, tx.closed);
+	tx.human = menu_->locString(0x1020c, tx.human);
+	tx.random = setup_screen::trim(menu_->locString(0x102d4, tx.random));
+	tx.scenario = menu_->locString(0x10338, tx.scenario);
+	const uint32_t heads[5] = {0x108c4, 0x108d8, 0x108ec, 0x10914, 0x10928};  // SetupWinPlayers::on_redraw
+	for (int k = 0; k < 5; k++) tx.headers[size_t(k)] = menu_->locString(heads[k], tx.headers[size_t(k)]);
+	return tx;
+}
+
+// NetSearchWin Create: NetSys host, then SetupWin with PLAYERSWINMP on a random map (the Quick Battle rules); the
+// clients join it from their Game Browser.
+void App::frontEndLanCreate() {
+	g_lan.reset();
+	lobby_.reset();
+	auto lan = std::make_unique<ron::net::Lan>();
+	std::string err;
+	if (!lan->host(ron::net::kPort, &err)) {
+		menu_->showError("Could not host: " + err);
+		return;
 	}
+	auto files = std::make_shared<ron::GameFiles>(dir_);
+	auto rules = std::make_shared<ron::sim::Rules>();
+	std::vector<std::string> tribes;
+	try {
+		ron::sim::LoadOptions lo;
+		lo.lang_suffix = ron::language_suffix(ron::current_language());
+		lo.masks = false;
+		*rules = ron::sim::load_rules(*files, lo);
+		tribes = setup_screen::nation_names(*rules);
+	} catch (const std::exception& e) {
+		menu_->showError(std::string("Could not read the rules: ") + e.what());
+		return;
+	}
+	const setup_screen::Texts tx = setupTexts();
+	std::vector<int32_t> whos;
+	std::vector<SetupRow> rows = setup_screen::build_random(*files, tribes, rules.get(), tx, 2, 2, whos);
+	// A LAN game may also play a scenario: Game Rules gets "Scenario" (10) and rules27 lists the scenario files
+	// (SetupWin::filetype_combo 0x4b: the install's scenarios, by name).
+	lobbyScenarios_.clear();
+	lobbyScenApplied_.clear();
+	{
+		namespace fs = std::filesystem;
+		std::error_code ec;
+		const fs::path root = fs::path(dir_) / "scenario" / "Custom";
+		for (fs::recursive_directory_iterator it(root, ec), e; !ec && it != e; it.increment(ec)) {
+			std::string ext = it->path().extension().string();
+			for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+			if (ext == ".scx") lobbyScenarios_.push_back(fs::relative(it->path(), dir_, ec).generic_string());
+		}
+		std::sort(lobbyScenarios_.begin(), lobbyScenarios_.end());
+	}
+	if (SetupRow* gr = setup_screen::find_rule(rows, 6); gr && !lobbyScenarios_.empty()) {
+		*gr = setup_screen::rule_row(rules.get(), 6, "game_rules", 12, 0, {0, 1, 2, 3, 4, 5, 9, 10});
+		setup_screen::alphabetize(*gr, 2);
+		SetupRow scen;
+		scen.rule = 27;
+		scen.label = tx.scenario;
+		scen.cells = {{}};
+		for (const std::string& p : lobbyScenarios_) scen.cells[0].push_back(setup_screen::map_title(p));
+		scen.sel = {0};
+		rows.push_back(scen);
+		setup_screen::update(rows);
+	}
+	lobby_ = std::make_unique<Lobby>();
+	lobby_->init_host(std::move(rows), tx, tx.you);
+	lobbyFiles_ = files;
+	g_lan = std::move(lan);
+	menu_->openSetup(true, tx.headers, lobby_->view(), [this](bool start) {
+		if (!start) lobbyLeave();
+	});
+	FrontEnd::SetupLobby hooks;
+	hooks.edit = [this](int row, int cell, int sel) { lobbyLocal(Lobby::msg_change(row, cell, sel)); };
+	hooks.chat = [this](const std::string& t) { lobbyLocal(Lobby::msg_chat(t)); };
+	hooks.start = [this]() { lobbyStart(); };
+	menu_->setSetupLobby(hooks);
+	lobbyRefresh();
+}
+
+// NetSearchWin Join / Join IP: connect, send the profile name; the setup opens with the host's first state.
+void App::frontEndLanJoin(const std::string& address) {
+	g_lan.reset();
+	lobby_.reset();
+	menu_->setBusy("…");
+	drawFrame();
+	auto lan = std::make_unique<ron::net::Lan>();
+	std::string err;
+	const bool ok = lan->join(address, ron::net::kPort, &err);
+	menu_->setBusy(nullptr);
+	if (!ok) {
+		menu_->showError("Could not join: " + err);
+		return;
+	}
+	lan->send_name(prefs::get("PlayerName", "Player"));
+	g_lan = std::move(lan);
+	lobby_ = std::make_unique<Lobby>();
+	lobbyShown_ = false, lobbyReady_ = false;
+	lanState_ = Lan::Joined;
+}
+
+// The local player's message: the host applies it at once, a client sends it to the host.
+void App::lobbyLocal(const std::vector<uint8_t>& msg) {
+	if (!g_lan || !lobby_) return;
+	if (g_lan->is_host()) {
+		if (lobby_->apply(0, msg)) {
+			lobbyFitScenario();
+			lobbyRefresh();
+		}
+	} else {
+		g_lan->lobby_send(0, msg);
+	}
+}
+
+void App::lobbyRefresh() {
+	if (!lobby_ || !menu_) return;
+	const bool host = g_lan && g_lan->is_host();
+	if (host)
+		for (const auto& p : g_lan->lobby_peers()) g_lan->lobby_send(p.id, lobby_->state(p.id));
+	FrontEnd::SetupLobby st;
+	std::vector<SetupRow> rows = lobby_->view();
+	for (size_t r = 0; r < rows.size(); r++) {
+		st.ready.push_back(lobby_->ready_of_row(r));
+		st.mine.push_back(lobby_->row_is_mine(r));
+		st.human.push_back(lobby_->row_is_human(r));
+	}
+	st.lines = lobby_->chat();
+	if (!host)  // our Ready as the host last sent it (the host clears it when it changes the game)
+		for (size_t r = 0; r < rows.size(); r++)
+			if (st.mine[r]) lobbyReady_ = st.ready[r];
+	st.isHost = host;
+	st.canStart = host && lobby_->all_ready();
+	menu_->updateSetupLobby(std::move(rows), st);
+}
+
+// SetupWin Start (host): the rows read back as for a random map, the peers in their connection order.
+void App::lobbyStart() {
+	if (!g_lan || !lobby_ || !g_lan->is_host() || !lobbyFiles_) return;
+	const auto peers = g_lan->lobby_peers();
+	const int npeers = int(peers.size()) + 1;
+	const std::vector<SetupRow> rows = lobby_->rows_for_start(peers);
+	std::vector<ron::net::Setup::Player> players;
+	ron::net::Setup::Options o;
+	std::string path;
+	const uint32_t seed = std::random_device{}();
+	std::string err;
+	if (!lobbyScenApplied_.empty()) {
+		// A scenario: slot k plays the scenario's k-th nation; its own settings (no option is sent).
+		path = lobbyScenApplied_;
+		std::vector<int32_t> whos;
+		try {
+			ron::GameFiles files(dir_);
+			for (const ron::ScenarioPlayer& p : ron::mapgen::load_scenario(files, path).players)
+				if (p.who != ron::sim::kGaiaWho) whos.push_back(p.who);
+		} catch (const std::exception& e) {
+			err = e.what();
+		}
+		std::vector<int> count(size_t(npeers), 0);
+		size_t k = 0;
+		for (const SetupRow& r : rows) {
+			if (r.rule >= 0) continue;
+			const size_t slot = k++;
+			if (!r.visible || slot >= whos.size()) continue;
+			ron::net::Setup::Player pl;
+			pl.who = whos[slot];
+			pl.peer = r.sel[0] >= 2 ? r.sel[0] - 2 : -1;
+			pl.tribe = r.sel[1], pl.color = r.sel[2], pl.difficulty = r.sel[3];
+			pl.team = r.sel[4] > 0 ? r.sel[4] - 1 : -1;
+			if (pl.peer >= 0 && pl.peer < npeers) count[size_t(pl.peer)]++;
+			players.push_back(pl);
+		}
+		if (err.empty() && !std::all_of(count.begin(), count.end(), [](int c) { return c == 1; }))
+			err = "Every human player (you and each LAN player) must play exactly one nation.";
+	} else {
+		err = setup_screen::read_random(rows, npeers, seed, *lobbyFiles_, path, players, o);
+	}
+	if (!err.empty()) {
+		menu_->showError(err);
+		return;
+	}
+	const int difficulty = 2;
+	lobby_.reset();
+	lobbyFiles_.reset();
+	if (peers.empty()) {  // nobody joined: a solo game with this setup
+		g_lan.reset();
+		g_setup = ron::net::Setup();
+		g_setup.players = players;
+		g_setup.scenario = path;
+		g_setup.options = o;
+		startGame(path, difficulty, seed);
+		return;
+	}
+	ron::net::Setup s;
+	s.scenario = path;
+	s.seed = seed;
+	s.difficulty = difficulty;
+	s.seats.assign(size_t(npeers), -1);
+	s.players = players;
+	s.options = o;
+	g_lan->start(s);
+	startGame(path, difficulty, s.seed);
+}
+
+// SetupWin::do_scen_changes: Game Rules "Scenario" fits the slots to the chosen scenario: as many slots as it has
+// nations (their nation and colour from the file), the humans in the slots past it moved to a free one, the rest
+// closed. Back to a random map: every slot again.
+void App::lobbyFitScenario() {
+	if (!lobby_ || !g_lan || !g_lan->is_host()) return;
+	std::vector<SetupRow>& rows = lobby_->host_rows();
+	std::vector<int>& own = lobby_->owners();
+	const bool scen = setup_screen::value_of(rows, 6, 0) == 10 && !lobbyScenarios_.empty();
+	const std::string path = scen ? lobbyScenarios_[size_t(std::clamp(setup_screen::value_of(rows, 27, 0), 0, int(lobbyScenarios_.size()) - 1))] : "";
+	if (path == lobbyScenApplied_) return;
+	lobbyScenApplied_ = path;
+	std::vector<ron::ScenarioPlayer> sp;
+	if (!path.empty()) {
+		try {
+			ron::GameFiles files(dir_);
+			for (const ron::ScenarioPlayer& p : ron::mapgen::load_scenario(files, path).players)
+				if (p.who != ron::sim::kGaiaWho) sp.push_back(p);
+		} catch (const std::exception& e) {
+			std::fprintf(stderr, "lobby: %s: %s\n", path.c_str(), e.what());
+		}
+	}
+	const size_t n = path.empty() ? own.size() : std::min(sp.size(), own.size());
+	size_t k = 0;
+	for (SetupRow& r : rows) {
+		if (r.rule >= 0) continue;
+		const size_t slot = k++;
+		r.visible = slot < n;
+		if (!path.empty() && slot < n) {
+			r.sel[1] = std::clamp(sp[slot].tribe, 0, std::max(0, int(r.cells[1].size()) - 1));
+			r.sel[2] = std::clamp(sp[slot].color, 0, 8);
+			if (own[slot] == Lobby::kClosed) own[slot] = Lobby::kComputer;  // a scenario's nations all play
+		}
+	}
+	for (size_t s = n; s < own.size(); s++) {
+		if (own[s] >= 0)  // a human past the scenario's nations: the first computer slot in it
+			for (size_t t = 0; t < n; t++)
+				if (own[t] == Lobby::kComputer) {
+					own[t] = own[s];
+					break;
+				}
+		own[s] = Lobby::kClosed;
+	}
+	lobby_->refresh();
+}
+
+void App::lobbyLeave(const std::string& error) {
+	g_lan.reset();
+	lobby_.reset();
+	lobbyFiles_.reset();
+	lobbyShown_ = false;
+	lanState_ = Lan::None;
+	if (!menu_) return;
+	if (menu_->setupOpen()) menu_->showNetSearch();
+	if (!error.empty()) menu_->showError(error);
 }
 
 void App::frontEndPlay(const std::string& scenario, int difficulty) {
@@ -901,15 +1161,7 @@ void App::openSetup(const std::string& scenario, int peers, int difficulty,
 		menu_->showError(std::string("Could not read the map: ") + e.what());
 		return;
 	}
-	setup_screen::Texts tx;
-	tx.you = prefs::get("PlayerName", "Player");
-	tx.computer = menu_->locString(0x10298, tx.computer);
-	tx.closed = menu_->locString(0x10234, tx.closed);
-	tx.human = menu_->locString(0x1020c, tx.human);
-	tx.random = setup_screen::trim(menu_->locString(0x102d4, tx.random));
-	tx.scenario = menu_->locString(0x10338, tx.scenario);
-	const uint32_t heads[5] = {0x108c4, 0x108d8, 0x108ec, 0x10914, 0x10928};  // SetupWinPlayers::on_redraw
-	for (int k = 0; k < 5; k++) tx.headers[size_t(k)] = menu_->locString(heads[k], tx.headers[size_t(k)]);
+	const setup_screen::Texts tx = setupTexts();
 	auto whos = std::make_shared<std::vector<int32_t>>();
 	std::vector<SetupRow> rows =
 	    random ? setup_screen::build_random(*files, tribes, rules.get(), tx, peers, difficulty, *whos)
@@ -941,13 +1193,22 @@ void App::openSetup(const std::string& scenario, int peers, int difficulty,
 
 void App::lanTick() {
 	if (!menu_ || !g_lan) return;
+	g_lan->poll();
+	if (lobby_ && g_lan->is_host()) {  // the host's lobby: arrivals, departures, the clients' messages, the advert
+		bool changed = lobby_->sync_peers(g_lan->lobby_peers());
+		for (const auto& [from, msg] : g_lan->lobby_take()) changed |= lobby_->apply(from, msg);
+		if (changed) lobbyFitScenario();
+		g_lan->advertise(NetSearchWin::advert(prefs::get("PlayerName", "Player"), int(g_lan->lobby_peers().size()) + 1, "Random Map"));
+		if (changed) lobbyRefresh();
+		return;
+	}
 	if (lanState_ == Lan::Lobby) {
-		g_lan->poll();
 		menu_->setDialogText(lobbyText());
 	} else if (lanState_ == Lan::Joined) {
-		g_lan->poll();
 		if (g_lan->setup_received()) {
 			lanState_ = Lan::None;
+			lobby_.reset();
+			lobbyShown_ = false;
 			menu_->closeDialog();
 			const ron::net::Setup s = g_lan->setup();
 			if (!s.resume.empty()) {  // the host resumes a save: keep a copy and load it
@@ -959,8 +1220,32 @@ void App::lanTick() {
 				return;
 			}
 			startGame(s.scenario, s.difficulty, s.seed);
-		} else if (g_lan->failed()) {
-			menu_->setDialogText(g_lan->error());
+			return;
+		}
+		if (g_lan->failed()) {
+			lobbyLeave(g_lan->error());
+			return;
+		}
+		// The client's lobby: the host's state opens / refreshes the shared setup screen.
+		bool changed = false;
+		for (const auto& [from, msg] : g_lan->lobby_take()) changed |= lobby_ && lobby_->load_state(msg);
+		if (changed && lobby_) {
+			if (!lobbyShown_) {
+				lobbyShown_ = true;
+				const setup_screen::Texts tx = setupTexts();
+				menu_->openSetup(true, tx.headers, lobby_->view(), [this](bool start) {
+					if (!start) lobbyLeave();
+				});
+				FrontEnd::SetupLobby hooks;
+				hooks.edit = [this](int row, int cell, int sel) { lobbyLocal(Lobby::msg_change(row, cell, sel)); };
+				hooks.chat = [this](const std::string& t) { lobbyLocal(Lobby::msg_chat(t)); };
+				hooks.toggleReady = [this]() {
+					lobbyReady_ = !lobbyReady_;
+					lobbyLocal(Lobby::msg_ready(lobbyReady_));
+				};
+				menu_->setSetupLobby(hooks);
+			}
+			lobbyRefresh();
 		}
 	}
 }

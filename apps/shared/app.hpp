@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "frontend.hpp"
+#include "lobby.hpp"
 #include "game.hpp"
 #include "host.hpp"
 #include "platform.hpp"
@@ -174,6 +175,14 @@ private:
 	               std::function<void(const std::string&, const std::vector<ron::net::Setup::Player>&,
 	                                  const ron::net::Setup::Options&)> done);
 	void lanTick();
+	// The LAN setup lobby (lobby.hpp): NetSearchWin's Create / Join, the shared SetupWin, its start.
+	void frontEndLanCreate() override;
+	void frontEndLanJoin(const std::string& address) override;
+	setup_screen::Texts setupTexts();
+	void lobbyRefresh();          // the local screen from the lobby state (host: also sent to every client)
+	void lobbyLocal(const std::vector<uint8_t>& msg);  // the local player's change / chat / ready
+	void lobbyStart();            // host: Start
+	void lobbyLeave(const std::string& error = {});  // back to the Game Browser
 	std::unique_ptr<MapRenderer> makeGame(const AppOptions& o, bool headless, std::string* err);
 	void startCtwBattle();   // the campaign's battle (g.battle), played as a game
 	void finishCtwBattle();  // its outcome back to the campaign, then the campaign's window
@@ -188,6 +197,13 @@ private:
 	std::string lobbyScenario_;
 	std::string lobbyLoad_;  // a save the LAN host resumes (Load Game while hosting)
 	int lobbyDifficulty_ = 2;
+	std::unique_ptr<Lobby> lobby_;
+	std::shared_ptr<ron::GameFiles> lobbyFiles_;
+	bool lobbyShown_ = false;  // client: the setup screen is open (after the host's first state)
+	bool lobbyReady_ = false;  // client: our Ready check
+	std::vector<std::string> lobbyScenarios_;  // host: rules27's scenario files (Game Rules: Scenario)
+	std::string lobbyScenApplied_;             // the scenario the slots were last fitted to
+	void lobbyFitScenario();
 	std::unique_ptr<CtwSession> ctw_;  // the Conquer the World campaign (outlives the menus and its battles)
 	bool ctwBattleStart_ = false;
 };

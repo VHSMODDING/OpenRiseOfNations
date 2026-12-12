@@ -2,7 +2,9 @@
 
 #include "assets/mods.hpp"
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 
 #ifdef _WIN32
@@ -36,7 +38,11 @@ namespace ron::net {
 
 namespace {
 
-enum Msg : uint8_t { kHello = 1, kWelcome = 2, kCmds = 3, kTurn = 4, kDesync = 5, kBye = 6 };
+enum Msg : uint8_t { kHello = 1, kWelcome = 2, kCmds = 3, kTurn = 4, kDesync = 5, kBye = 6, kName = 7, kLobby = 8 };
+
+constexpr const char* kAdvertTag = "RONLAN1\n";  // a discovery datagram: the tag, then the host's text
+
+double now_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 struct W {
 	std::vector<uint8_t>& b;
@@ -174,6 +180,7 @@ Lan::~Lan() {
 		}
 	}
 	if (listen_fd_ >= 0) CLOSESOCK(listen_fd_);
+	if (udp_fd_ >= 0) CLOSESOCK(udp_fd_);
 }
 
 void Lan::fail(const std::string& e) {
@@ -230,7 +237,7 @@ bool Lan::join(const std::string& address, uint16_t port, std::string* err) {
 		return false;
 	}
 	tune(fd);
-	conns_.push_back(Conn{fd, {}, {}, 0});
+	conns_.push_back(Conn{fd, {}, {}, 0, 0, {}});
 	std::vector<uint8_t> b;
 	W w{b};
 	w.u32(kProtocol);
@@ -320,7 +327,7 @@ void Lan::poll() {
 				continue;
 			}
 			tune(fd);
-			conns_.push_back(Conn{fd, {}, {}, int(conns_.size()) + 1});
+			conns_.push_back(Conn{fd, {}, {}, int(conns_.size()) + 1, next_id_++, {}});
 		}
 	}
 	for (Conn& c : conns_) {
@@ -400,6 +407,10 @@ void Lan::start(const Setup& s) {
 		CLOSESOCK(listen_fd_);
 		listen_fd_ = -1;
 	}
+	if (udp_fd_ >= 0) {  // the game started: no longer listed
+		CLOSESOCK(udp_fd_);
+		udp_fd_ = -1;
+	}
 	for (Conn& c : conns_) {
 		std::vector<uint8_t> b;
 		W w{b};
@@ -464,6 +475,16 @@ void Lan::handle(Conn& c, uint8_t type, const uint8_t* p, size_t n) {
 		case kBye:
 			lost(c, host_ ? "a player left the game" : "the host left the game");
 			break;
+		case kName: {
+			const std::string name = r.str();
+			if (r.ok && host_) c.name = name.substr(0, 64);
+			break;
+		}
+		case kLobby: {
+			std::vector<uint8_t> blob = r.blob();
+			if (r.ok) lobby_in_.emplace_back(host_ ? c.id : 0, std::move(blob));
+			break;
+		}
 		default: break;
 	}
 }
@@ -564,6 +585,115 @@ Turn Lan::take(int32_t frame) {
 	return t;
 }
 
+std::vector<Lan::Peer> Lan::lobby_peers() const {
+	std::vector<Peer> out;
+	if (!host_) return out;
+	for (const Conn& c : conns_)
+		if (c.fd >= 0) out.push_back({c.id, c.name});
+	return out;
+}
+
+void Lan::send_name(const std::string& name) {
+	if (host_ || conns_.empty()) return;
+	std::vector<uint8_t> b;
+	W w{b};
+	w.str(name);
+	send_msg(conns_[0], kName, b);
+	flush(conns_[0]);
+}
+
+void Lan::lobby_send(int id, const std::vector<uint8_t>& payload) {
+	std::vector<uint8_t> b;
+	W w{b};
+	w.blob(payload);
+	for (Conn& c : conns_) {
+		if (c.fd < 0 || (host_ && id != 0 && c.id != id)) continue;
+		send_msg(c, kLobby, b);
+		flush(c);
+	}
+}
+
+std::vector<std::pair<int, std::vector<uint8_t>>> Lan::lobby_take() {
+	std::vector<std::pair<int, std::vector<uint8_t>>> out;
+	out.swap(lobby_in_);
+	return out;
+}
+
+void Lan::advertise(const std::string& info) {
+	if (!host_ || have_setup_) return;
+	const double t = now_s();
+	if (t - last_advert_ < 1.0) return;
+	last_advert_ = t;
+	if (udp_fd_ < 0) {
+		udp_fd_ = int(socket(AF_INET, SOCK_DGRAM, 0));
+		if (udp_fd_ < 0) return;
+		int one = 1;
+		setsockopt(udp_fd_, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&one), sizeof one);
+		set_nonblock(udp_fd_);
+	}
+	const std::string msg = std::string(kAdvertTag) + info;
+	sockaddr_in a{};
+	a.sin_family = AF_INET;
+	a.sin_port = htons(kDiscoveryPort);
+	// The limited broadcast, then this computer itself (a browser on the same machine).
+	for (uint32_t addr : {uint32_t(INADDR_BROADCAST), uint32_t(INADDR_LOOPBACK)}) {
+		a.sin_addr.s_addr = htonl(addr);
+		sendto(udp_fd_, msg.data(), int(msg.size()), 0, reinterpret_cast<sockaddr*>(&a), sizeof a);
+	}
+}
+
+LanBrowser::LanBrowser() {
+	fd_ = int(socket(AF_INET, SOCK_DGRAM, 0));
+	if (fd_ < 0) return;
+	int one = 1;
+	setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof one);
+#ifdef SO_REUSEPORT
+	setsockopt(fd_, SOL_SOCKET, SO_REUSEPORT, reinterpret_cast<const char*>(&one), sizeof one);
+#endif
+	sockaddr_in a{};
+	a.sin_family = AF_INET;
+	a.sin_addr.s_addr = htonl(INADDR_ANY);
+	a.sin_port = htons(kDiscoveryPort);
+	if (bind(fd_, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+		CLOSESOCK(fd_);
+		fd_ = -1;
+		return;
+	}
+	set_nonblock(fd_);
+}
+
+LanBrowser::~LanBrowser() {
+	if (fd_ >= 0) CLOSESOCK(fd_);
+}
+
+void LanBrowser::poll() {
+	const double t = now_s();
+	const size_t tag = std::strlen(kAdvertTag);
+	char buf[2048];
+	while (fd_ >= 0) {
+		sockaddr_in from{};
+		socklen_t len = sizeof from;
+		const auto k = recvfrom(fd_, buf, sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &len);
+		if (k <= 0) break;
+		const std::string msg(buf, size_t(k));
+		if (msg.compare(0, tag, kAdvertTag) != 0) continue;
+		char ip[INET_ADDRSTRLEN] = {};
+		inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
+		std::string addr = ip;
+		// The same host heard through the loopback and the LAN: keep the LAN address.
+		if (addr.rfind("127.", 0) == 0) {
+			const auto mine = Lan::local_addresses();
+			if (!mine.empty()) addr = mine[0];
+		}
+		bool found = false;
+		for (Session& s : sessions_)
+			if (s.address == addr) s.info = msg.substr(tag), s.seen = t, found = true;
+		if (!found) sessions_.push_back({addr, msg.substr(tag), t});
+	}
+	sessions_.erase(std::remove_if(sessions_.begin(), sessions_.end(), [t](const Session& s) { return t - s.seen > 4.0; }),
+	                sessions_.end());
+}
+
 std::vector<std::string> Lan::local_addresses() {
 	std::vector<std::string> out;
 #ifndef _WIN32
@@ -576,6 +706,18 @@ std::vector<std::string> Lan::local_addresses() {
 		if (std::strncmp(buf, "127.", 4) != 0) out.push_back(buf);
 	}
 	freeifaddrs(ifs);
+#else
+	char host[256] = {};
+	if (gethostname(host, sizeof host) != 0) return out;
+	addrinfo hints{}, *res = nullptr;
+	hints.ai_family = AF_INET;
+	if (getaddrinfo(host, nullptr, &hints, &res) != 0) return out;
+	for (addrinfo* i = res; i; i = i->ai_next) {
+		char buf[INET_ADDRSTRLEN] = {};
+		inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(i->ai_addr)->sin_addr, buf, sizeof buf);
+		if (std::strncmp(buf, "127.", 4) != 0) out.push_back(buf);
+	}
+	freeaddrinfo(res);
 #endif
 	return out;
 }

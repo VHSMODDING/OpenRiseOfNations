@@ -41,9 +41,11 @@ constexpr uint32_t kWhite = 0xFFFFFFFF, kBlack = 0xFF000000;
 const uint32_t kLabel = rgb(212, 212, 212), kSecondary = rgb(189, 205, 216), kButtonShadow = rgb(64, 64, 64);
 
 const char* const kDifficulty[6] = {"Easiest", "Easy", "Moderate", "Tough", "Tougher", "Toughest"};
-const char* const kScreenNames[12] = {"main",    "tutorials", "skirmish", "scenarios", "setup",     "mods",
-                                     "load",    "options",   "credits",  "ctw",       "skilltest", "scripteditor"};
-constexpr int kOptionsScreen = 7, kCreditsScreen = 8, kCtwScreen = 9, kSkillScreen = 10, kScriptScreen = 11;
+const char* const kScreenNames[13] = {"main",    "tutorials", "skirmish", "scenarios", "setup",     "mods",     "load",
+                                     "options", "credits",   "ctw",      "skilltest", "scripteditor", "netsearch"};
+constexpr int kOptionsScreen = 7, kCreditsScreen = 8, kCtwScreen = 9, kSkillScreen = 10, kScriptScreen = 11, kNetScreen = 12;
+constexpr int kSetupReady = 5000;  // + row: the Ready check (LAN lobby)
+constexpr int kSetupSend = 5990;
 constexpr int kModsScreen = 5;
 constexpr int kSetupScreen = 4;
 constexpr int kSetupCell = 1000;  // + row * 8 + cell
@@ -330,6 +332,11 @@ void FrontEnd::showScreen(const std::string& name) {
 		showScriptEditor();
 		return;
 	}
+	if (name == "netsearch") {
+		loadPage("MULTI", "lan");
+		showNetSearch();
+		return;
+	}
 	if (name == "editor") {  // the scenario editor's end, --menu snapshots
 		loadPage("OPTIONS", "editor");
 		showEditorLoad();
@@ -489,9 +496,7 @@ void FrontEnd::menuAction(const std::string& name) {
 	}
 	else if (name == "main_load_scenario") showScreen("scenarios");
 	else if (name == "load_solo") showScreen("load");
-	else if (name == "lan" || name == "steamlobby") {
-		if (host) host->frontEndMultiplayer();
-	} else if (name == "workshop") {
+	else if (name == "lan" || name == "steamlobby") showNetSearch(); else if (name == "workshop") {
 		_listPage = "OPTIONS", _listButton = "workshop";
 		showMods();
 	} else if (name == "credits") showCredits();
@@ -1166,6 +1171,7 @@ void FrontEnd::renderInto(int dw, int dh, const rg::Output& out, Sz points) {
 	else if (tutorialWin()) _tutWin->draw(_ox, _oy);
 	else if (workshopWin()) _workshop->draw(_ox, _oy);
 	else if (skillWin()) _skillWin->draw(_ox, _oy);
+	else if (netSearch()) _netWin->draw(_ox, _oy);
 	else drawList(L);
 	drawAbout();
 	drawPopup();
@@ -1233,6 +1239,55 @@ void FrontEnd::showSkillTest() {
 
 bool FrontEnd::skillWin() const { return int(_screen) == kSkillScreen && _skillWin; }
 
+// TopMenu "lan" (Multiplayer > Game Browser): TopMenu::check_result -> NetSearchWin::exec (netsearchwin.hpp).
+void FrontEnd::showNetSearch() {
+	const std::string page = _pageTag.empty() || _pageTag == "MAINMENU" ? std::string("MULTI") : _pageTag;
+	showScreen("main");
+	_listPage = page, _listButton = "lan";
+	_screen = Screen(kNetScreen);
+	_netWin = std::make_unique<NetSearchWin>();
+	auto loc = [this](uint32_t off, const std::string& fb) { return locString(off, fb); };
+	if (!_netWin->init(_ui, _iface->find("NETSEARCHWIN"), loc)) {
+		_netWin.reset();
+		backToPage();
+		showError("interface.xml has no NETSEARCHWIN.");
+		return;
+	}
+	_netWin->translate = [this](const std::string& s) { return tr(s); };
+	_netWin->onSound = [this](const char* key) {
+		const std::string f = soundFile(key);
+		if (_audio && !f.empty()) _audio->play_effect(f);
+	};
+	_netWin->onCancel = [this]() { backToPage(); };
+	_netWin->onCreate = [this]() {
+		if (host) host->frontEndLanCreate();
+	};
+	_netWin->onJoin = [this](const std::string& address) {
+		if (host) host->frontEndLanJoin(address);
+	};
+	// Join IP: the address typed in (NetSys join by address).
+	_netWin->onJoinIp = [this]() {
+		const bool fr = ron::current_language() == ron::Language::French;
+		openDialog(fr ? "Adresse IP de l'hôte :" : "The host's IP address:", {tr("Join"), tr("Cancel")},
+		           [this](int b, const std::string& value) {
+			           if (win) win->text_input(false);
+			           if (b != 0) return;
+			           std::string a = value;
+			           a.erase(0, a.find_first_not_of(" \t"));
+			           a.erase(a.find_last_not_of(" \t") + 1);
+			           if (a.empty()) return;
+			           prefs::set("LanLastHost", a);
+			           if (host) host->frontEndLanJoin(a);
+		           },
+		           true, prefs::get("LanLastHost", ""));
+		if (win) win->text_input(true);
+	};
+	if (const char* t = std::getenv("RON_NET_TEST_SESSIONS")) {  // snapshot hook
+		for (int i = 0; i < std::atoi(t); i++)
+			_netWin->addTestSession("192.168.1." + std::to_string(20 + i), NetSearchWin::advert(i ? "Joueur " + std::to_string(i + 1) : "Yohan", 2 + i, "Continents"));
+	}
+}
+
 // Tools & Extras > Script Editor: TopMenu "script_ide" -> ScriptEditor::exec (scripteditor.hpp).
 void FrontEnd::showScriptEditor() {
 	showScreen("main");
@@ -1285,6 +1340,9 @@ void FrontEnd::textInput(const char* utf8) {
 		return;
 	}
 	if (_popup.open && _popup.input && _popup.value.size() < 120) _popup.value += utf8;
+	else if (!_popup.open && _screen == kSetupScreen && _lobbyOn && _chatEdit.size() < 120)
+		for (const char* q = utf8; *q; q++)
+			if (static_cast<unsigned char>(*q) >= 0x20) _chatEdit += *q;
 }
 
 // ---------------------------------------------------------------- Options & Profiles (optionswin.hpp)
@@ -1350,6 +1408,7 @@ void FrontEnd::showCtw() {
 }
 
 void FrontEnd::tick() {
+	if (netSearch()) _netWin->tick();
 	// Update check (updater.hpp): started with the first menu frame, offered on the main menu once it answers.
 	updater::start_check();
 	std::string installError;
@@ -1479,7 +1538,10 @@ void FrontEnd::drawCredits() {
 
 void FrontEnd::openSetup(bool multi, const std::vector<std::string>& headers, std::vector<SetupRow> rows,
                          std::function<void(bool)> done) {
-	_setupReturn = _screen == kMain || _screen == kSetupScreen ? 2 : int(_screen);
+	// Back returns where the setup was opened from: a list screen (Load Scenario, the Game Browser), else the TopMenu
+	// page (SetupWin::exec returns to TopMenu).
+	_setupReturn = _screen == kMain || _screen == kSetupScreen ? -1 : int(_screen);
+	if (_setupReturn < 0 && !_pageTag.empty()) _listPage = _pageTag;
 	const std::string page = _pageTag;
 	showScreen("main");
 	if (_setupToPage) loadPage(page, "solo");
@@ -1498,6 +1560,26 @@ void FrontEnd::openSetup(bool multi, const std::vector<std::string>& headers, st
 			_setupDrop = {r, c};
 	}
 	_setupDone = std::move(done);
+	_lobbyOn = false;
+	_lobby = SetupLobby{};
+	_chatEdit.clear();
+}
+
+void FrontEnd::setSetupLobby(SetupLobby l) {
+	_lobby = std::move(l);
+	_lobbyOn = true;
+	_chatEdit.clear();
+	if (win) win->text_input(true);  // the chat line
+}
+
+void FrontEnd::updateSetupLobby(std::vector<SetupRow> rows, const SetupLobby& st) {
+	_setupRows = std::move(rows);
+	for (SetupRow& r : _setupRows) r.sel.resize(r.cells.size(), 0);
+	_lobby.lines = st.lines, _lobby.ready = st.ready, _lobby.mine = st.mine, _lobby.human = st.human;
+	_lobby.canStart = st.canStart, _lobby.isHost = st.isHost;
+	if (_setupDrop.first >= 0 && (size_t(_setupDrop.first) >= _setupRows.size() ||
+	                              !_setupRows[size_t(_setupDrop.first)].cell_on(size_t(_setupDrop.second))))
+		_setupDrop = {-1, -1};
 }
 
 std::string FrontEnd::locString(uint32_t offset, const std::string& fallback) const {
@@ -1514,6 +1596,10 @@ void FrontEnd::stepSetupCell(int row, int cell, int d) {
 	for (int k = 0; k < n; k++) {
 		s = (s + d + n) % n;
 		if (cell != 0 || r.item_hidden.empty() || !r.item_hidden[size_t(s)]) break;
+	}
+	if (_lobbyOn) {  // the host decides
+		if (_lobby.edit) _lobby.edit(row, cell, s);
+		return;
 	}
 	r.sel[size_t(cell)] = s;
 	setup_screen::changed(_setupRows, size_t(row));
@@ -1785,6 +1871,8 @@ void FrontEnd::layoutSetup() {
 	SetupGeo& G = _setupGeo;
 	G = SetupGeo{};
 	G.cells.assign(_setupRows.size(), {});
+	G.ready.assign(_setupRows.size(), {});
+	G.chatRecv = G.chatSend = G.send = {};
 	if (!_setupXml) return;
 	const ron::XmlElement* sw = _setupXml->find("SETUPWIN");
 	G.pw = _setupXml->find(_setupMulti ? "PLAYERSWINMP" : "PLAYERSWINSOLO");
@@ -1803,6 +1891,12 @@ void FrontEnd::layoutSetup() {
 	if (const IfaceRect* r = laidRect(G.pk, "BUTTON", "start")) G.start = P(*r);
 	if (const IfaceRect* r = laidRect(G.pk, "BUTTON", "cancel")) G.cancel = P(*r);
 	if (const IfaceRect* r = laidRect(G.rk, "BUTTON", _setupMulti ? "reset" : "reset_solo")) G.reset = r->offset(G.rules.l, G.rules.t);
+	if (_lobbyOn) {
+		G.reset = {};  // the lobby's setup is the host's: no local reset
+		if (const IfaceRect* r = laidRect(G.pk, "STRINGBOX", "chat_receive")) G.chatRecv = P(*r);
+		if (const IfaceRect* r = laidRect(G.pk, "EDITBOX", "chat_send")) G.chatSend = P(*r);
+		if (const IfaceRect* r = laidRect(G.pk, "BUTTON", "send")) G.send = P(*r);
+	}
 	const char* heads[5] = {"title_name", "title_nation", "title_who", "title_diff", "title_team"};
 	for (int k = 0; k < 5; k++)
 		if (const IfaceRect* r = laidRect(G.pk, "IFACERECT", heads[k])) G.heads[k] = P(*r);
@@ -1816,6 +1910,8 @@ void FrontEnd::layoutSetup() {
 		if (sr.rule >= 0) continue;
 		const int i = pi++;
 		if (!sr.visible) continue;
+		if (_lobbyOn)
+			if (const IfaceRect* t = laidRect(G.pk, "IFACERECT", "ready")) G.ready[row] = P(t->offset(0, 40 + 25 * i));
 		for (int k = 0; k < 5 && k < int(sr.cells.size()); k++) {
 			IfaceRect rc{};
 			if (const IfaceRect* r = laidRect(G.pk, "COMBOBOX", combos[k] + std::to_string(i))) rc = *r;
@@ -1955,10 +2051,65 @@ void FrontEnd::drawSetup(const Layout& L) {
 	}
 	// Buttons.
 	_ui.next_window();
-	if (G.start.w() > 0) menuButton_label_hot_enabled(G.start, tr("Start").c_str(), _hover == kPlay || _pressed == kPlay, true);
+	const bool canStart = !_lobbyOn || _lobby.canStart;
+	if (G.start.w() > 0) menuButton_label_hot_enabled(G.start, tr("Start").c_str(), canStart && (_hover == kPlay || _pressed == kPlay), canStart);
 	if (G.cancel.w() > 0) menuButton_label_hot_enabled(G.cancel, tr("Back").c_str(), _hover == kBack || _pressed == kBack, true);
 	if (G.reset.w() > 0)
 		popupButton_label_state_font(G.reset, tr("Reset"), _pressed == kSetupReset ? 2 : _hover == kSetupReset ? 1 : 0, f12);
+	// The LAN lobby: SetupWinPlayers' Ready checks (check_on / check_off, the human slots), the chat history
+	// (chat_receive, font 12, the last lines that fit), the chat line (chat_send) and Send (its tex, row by state).
+	if (_lobbyOn) {
+		const IfacePiece on = ron::iface_find_piece(sw, "check_on"), off = ron::iface_find_piece(sw, "check_off");
+		for (size_t r = 0; r < G.ready.size(); r++) {
+			if (G.ready[r].w() <= 0 || r >= _lobby.human.size() || !_lobby.human[r]) continue;
+			const bool rd = r < _lobby.ready.size() && _lobby.ready[r];
+			const IfacePiece& p = rd ? on : off;
+			const IfaceRect D = U(G.ready[r]);
+			if (p.valid()) _ui.add(p, float(D.l), float(D.t), float(std::min(D.w(), p.width)), float(std::min(D.h(), p.height)));
+			else fillRect(D, rd ? rgb(60, 200, 60) : rgb(90, 90, 90));
+		}
+		_ui.next_layer();
+		const int fc = _ui.font(12, 0);
+		const ron::FontMetrics* cm = _ui.font_metrics(fc);
+		const int lh = cm ? cm->line_height : 14;
+		if (G.chatRecv.w() > 0) {
+			std::vector<std::string> lines;
+			for (const std::string& l : _lobby.lines)
+				for (const std::string& w : wrap_text(_ui, fc, l, G.chatRecv.w() - 8)) lines.push_back(w);
+			const int fit = std::max(1, G.chatRecv.h() / std::max(1, lh));
+			const size_t first = lines.size() > size_t(fit) ? lines.size() - size_t(fit) : 0;
+			const IfaceRect C = U(G.chatRecv);
+			for (size_t i = first; i < lines.size(); i++)
+				_ui.text(fc, lines[i], float(C.l + 4), float(C.t + int(i - first) * lh), kWhite);
+			_ui.next_layer();
+		}
+		if (G.chatSend.w() > 0) {
+			const IfaceRect E = U(G.chatSend);
+			fillRect(E, argb(160, 0, 0, 0));
+			_ui.frame(float(E.l), float(E.t), float(E.w()), float(E.h()), rgb(150, 150, 150));
+			_ui.next_layer();
+			std::string t = _chatEdit + "_";
+			while (t.size() > 1 && _ui.text_width(fc, t) > E.w() - 10) t.erase(0, 1);
+			const int fh = cm ? cm->font_height : 12;
+			_ui.text(fc, t, float(E.l + 5), float(E.t + (E.h() - fh) / 2), kWhite);
+			_ui.next_layer();
+		}
+		if (G.send.w() > 0) {
+			const ron::XmlElement* sb = ron::iface_child(pw, "BUTTON", "send");
+			IfacePiece tex = sb ? ron::iface_find_piece(*sb, "tex") : IfacePiece{};
+			const int state = _pressed == kSetupSend ? 2 : _hover == kSetupSend ? 0 : 1;
+			const IfaceRect B = U(G.send);
+			if (tex.valid()) {
+				tex.top += (tex.height + 1) * state;
+				_ui.add(tex, float(B.l), float(B.t), float(B.w()), float(B.h()));
+			} else {
+				fillRect(B, rgb(40, 50, 120));
+			}
+			_ui.next_layer();
+			_ui.text_centered(_ui.font(14, -1), tr("Send"), state == 2 ? B.offset(2, 2) : B, kWhite);
+			_ui.next_layer();
+		}
+	}
 	// SetupWin::draw_ip_address (LAN): "My IP Address: " and the local addresses, font 12 at ip_address.
 	if (_setupMulti && G.ip.w() > 0) {
 		std::string ips;
@@ -2085,6 +2236,11 @@ int FrontEnd::hit(Pt c) {
 		if (G.start.contains(x, y)) return kPlay;
 		if (G.cancel.contains(x, y)) return kBack;
 		if (G.reset.contains(x, y)) return kSetupReset;
+		if (_lobbyOn) {
+			if (G.send.contains(x, y)) return kSetupSend;
+			for (size_t r = 0; r < G.ready.size() && r < _lobby.mine.size(); r++)
+				if (_lobby.mine[r] && !_lobby.isHost && G.ready[r].contains(x, y)) return kSetupReady + int(r);
+		}
 		for (size_t r = 0; r < G.cells.size(); r++) {
 			for (size_t k = 0; k < G.cells[r].size(); k++)
 				if (G.cells[r][k].contains(x, y) && _setupRows[r].cell_on(k)) return kSetupCell + int(r) * 8 + int(k);
@@ -2171,6 +2327,10 @@ void FrontEnd::mouseMoved(Pt p) {
 		_workshop->mouseMoved(int(_mouse.x), int(_mouse.y));
 		return;
 	}
+	if (netSearch() && !_popup.open) {
+		_netWin->mouseMoved(int(_mouse.x), int(_mouse.y));
+		return;
+	}
 	int h = hit(_mouse);
 	// The help box also explains disabled buttons.
 	if (_screen == kMain && !_popup.open && h == kNone) {
@@ -2206,6 +2366,10 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 	}
 	if (workshopWin() && !_popup.open) {
 		_workshop->mouseDown(int(_mouse.x), int(_mouse.y));
+		return;
+	}
+	if (netSearch() && !_popup.open) {
+		_netWin->mouseDown(int(_mouse.x), int(_mouse.y), int(clicks));
 		return;
 	}
 	const int h = hit(_mouse);
@@ -2289,6 +2453,10 @@ void FrontEnd::mouseUp(Pt p) {
 	if (workshopWin() && !_popup.open) {
 		_workshop->mouseUp(int(_mouse.x), int(_mouse.y));
 		afterWorkshop();
+		return;
+	}
+	if (netSearch() && !_popup.open) {
+		_netWin->mouseUp(int(_mouse.x), int(_mouse.y));
 		return;
 	}
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
@@ -2395,10 +2563,14 @@ void FrontEnd::activate(int h) {
 	if (_screen == kSetupScreen) {
 		if (h >= kSetupDropItem) {  // an entry of the open list
 			SetupRow& r = _setupRows[size_t(_setupDrop.first)];
-			r.sel[size_t(_setupDrop.second)] = h - kSetupDropItem;
-			const int row = _setupDrop.first;
+			const int row = _setupDrop.first, cell = _setupDrop.second;
 			_setupDrop = {-1, -1};
-			setup_screen::changed(_setupRows, size_t(row));
+			if (_lobbyOn) {
+				if (_lobby.edit) _lobby.edit(row, cell, h - kSetupDropItem);
+			} else {
+				r.sel[size_t(cell)] = h - kSetupDropItem;
+				setup_screen::changed(_setupRows, size_t(row));
+			}
 			click();
 		} else if (_setupDrop.first >= 0) {  // a click elsewhere closes the list
 			_setupDrop = {-1, -1};
@@ -2409,11 +2581,24 @@ void FrontEnd::activate(int h) {
 		} else if (h == kSetupReset) {  // SetupWin reset_solo: the screen as it opened
 			click();
 			_setupRows = _setupInitial;
+		} else if (h >= kSetupReady && h < kSetupReady + 900) {  // the local player's Ready check
+			click();
+			if (_lobby.toggleReady) _lobby.toggleReady();
+		} else if (h == kSetupSend) {
+			click();
+			if (!_chatEdit.empty() && _lobby.chat) _lobby.chat(_chatEdit);
+			_chatEdit.clear();
+		} else if (h == kPlay && _lobbyOn) {
+			// The host's Start, once every player is Ready; the screen stays until the game starts.
+			if (_lobby.canStart && _lobby.start) {
+				click();
+				_lobby.start();
+			}
 		} else if (h == kBack || h == kPlay) {
 			click();
 			auto done = _setupDone;
 			_setupDone = nullptr;
-			if (_setupToPage) {
+			if (_setupToPage || _setupReturn < 0) {
 				_setupToPage = false;
 				backToPage();
 			} else {
@@ -2468,6 +2653,25 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	if (!_popup.open && skillWin()) {
 		_skillWin->key(e);
 		return;
+	}
+	if (!_popup.open && netSearch()) {
+		_netWin->key(e);
+		return;
+	}
+	// The LAN lobby's chat line (PLAYERSWINMP chat_send): typed text, Backspace, Return sends.
+	if (!_popup.open && _screen == kSetupScreen && _lobbyOn && e.down && !esc) {
+		if (ret) {
+			if (!_chatEdit.empty() && _lobby.chat) _lobby.chat(_chatEdit);
+			_chatEdit.clear();
+			return;
+		}
+		if (e.keyCode == 51 || c == 127) {
+			size_t n = _chatEdit.size();
+			while (n > 0 && (static_cast<unsigned char>(_chatEdit[n - 1]) & 0xC0) == 0x80) n--;
+			if (n > 0) n--;
+			_chatEdit.resize(n);
+			return;
+		}
 	}
 	if (!_popup.open && workshopWin()) {
 		_workshop->key(e);
