@@ -345,11 +345,17 @@ bool build_could_queue(Game& g, const Build& b, int32_t t) {
 
 // ---------------------------------------------------------------- QUEUE_UP (6.2)
 
+int32_t pop_limit_value(const Rules& rules, int32_t i) {
+	const CategoryList* pl = rules.category_list("pop_limits");
+	if (!pl || pl->items.empty()) return 200;
+	const int32_t n = int32_t(pl->items.size());
+	if (i >= n && i - n < kNumExtraPopLimits) return kExtraPopLimits[i - n];
+	return pl->items[size_t(std::clamp<int32_t>(i, 0, n - 1))].data[0];
+}
+
 int32_t game_pop_limit(const Game& g) {
-	// pop_limits[GameInfo.pop_limit] (+0x3c of the 0x58 entry): the game's population limit.
-	const CategoryList* pl = g.rules->category_list("pop_limits");
-	return pl && !pl->items.empty() ? pl->items[size_t(std::min<int32_t>(g.info.pop_limit, int32_t(pl->items.size()) - 1))].data[0]
-	                                : 200;
+	// pop_limits[GameInfo.pop_limit] (+0x3c of the 0x58 entry): the game's population limit (port: up to 600).
+	return pop_limit_value(*g.rules, g.info.pop_limit);
 }
 
 int32_t build_queue_up(Game& g, Build& b0, int32_t t, int32_t use_escrow) {

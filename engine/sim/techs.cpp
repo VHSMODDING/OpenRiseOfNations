@@ -634,10 +634,7 @@ void calc_pop_cap(Game& g, int32_t who) {
 	l.misery = 0;
 	// Scripted rules / CTW: ScenarioData::pop_cap[who] (set_population_cap) overrides the computed cap.
 	const bool scen_cap = (g.scripted_rules || g.ctw) && who >= 0 && who < 8 && g.scen.pop_cap[size_t(who)] >= 0;
-	const CategoryList* pl = g.rules->category_list("pop_limits");
-	const int32_t limit = pl && !pl->items.empty()
-	                          ? pl->items[size_t(std::min<int32_t>(g.info.pop_limit, int32_t(pl->items.size()) - 1))].data[0]
-	                          : 200;
+	const int32_t limit = game_pop_limit(g);
 	const uint32_t pc = uint32_t(constant_offset("pop_cap"));
 	if (scen_cap) {
 		l.pop_cap = g.scen.pop_cap[size_t(who)];
