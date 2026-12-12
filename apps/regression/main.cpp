@@ -1,5 +1,6 @@
 // Integration regressions. Requires the user's original game data; never modifies it.
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <stdexcept>
 #include "assets/chunk.hpp"
@@ -21,6 +22,7 @@
 #include "sim/production.hpp"
 #include "sim/script_host.hpp"
 #include "sim/snapshot.hpp"
+#include "sim/spline.hpp"
 
 using namespace ron;
 using namespace ron::sim;
@@ -226,6 +228,32 @@ int main(int argc, char** argv) {
     j->leaders[0].flags |= 0x40000u;
     int jw = -1;
     check(is_jammed(*j, *j->build(0, site), &jw) == jammer && jw == 1, "special forces jam nearby anti-air");
+  }
+  {  // missile splines (Spline::calc_from_dir + generate_bspline) and the homing impact of Ammo::inc_time
+    std::vector<float> pts;
+    spline_calc_from_dir(pts, SplineV{0, 0, 0}, SplineV{0, -1000, 0}, SplineV{3000, 0, 0}, SplineV{}, 300.f);
+    const size_t n = pts.size() / 3;  // polyline 4162 / 300 = 13 segments, capped at 4 x 3 points
+    check(n == 13 && pts[0] == 0.f && pts[3 * (n - 1)] > 2999.9f && pts[3 * (n - 1) + 1] > -0.01f && pts[3 * 6 + 1] == -500.f,
+          "missile splines: segment cap and end point");
+    auto m = make();
+    const City& c0 = m->cities[0][0]; const Build* cb = m->build(0, c0.o);
+    const int tgt = init_unit(*m, 1, infantry, cb->x + 2000, cb->y + 2000);
+    Unit* tu = tgt >= 0 ? m->unit(1, tgt) : nullptr;
+    check(tu != nullptr, "homing test target created");
+    const float tz = float(tu->guys.empty() ? tu->z : tu->guys[0].z);
+    Ammo a;
+    a.flags = ammobits::kFlying; a.who = 0; a.o = -1; a.whom = 1; a.ox = tgt; a.traj = 2;
+    a.sx = tu->x - 3000; a.sy = tu->y; a.sz = int(tz); a.ex = tu->x + 3000; a.ey = tu->y; a.ez = int(tz);
+    spline_calc_from_dir(a.path, SplineV{float(a.sx), float(a.sy), tz}, SplineV{float(tu->x), float(tu->y), tz},
+                         SplineV{float(a.ex), float(a.ey), tz}, SplineV{}, 500.f);
+    a.total_time = uint32_t(a.path.size() / 3);
+    const uint32_t full = a.total_time;
+    tu->x = int(a.path[3 * 5]); tu->y = int(a.path[3 * 5 + 1]);  // the target stands on the 6th point
+    m->ammo.assign(1, a);
+    int frames = 0;
+    while (m->ammo[0].in_use() && frames < 40) { ammo_inc_time_all(*m); frames++; }
+    check(!m->ammo[0].in_use() && frames < int(full) && std::abs(m->ammo[0].ex - tu->x) < tu->ptype->target_size,
+          "spline projectiles hit a target on their path early");
   }
   std::printf("%d regressions passed\n", tests);
   return 0;

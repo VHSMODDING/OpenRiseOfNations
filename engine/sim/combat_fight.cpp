@@ -25,6 +25,7 @@
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
 #include "sim/search.hpp"
+#include "sim/spline.hpp"
 #include "sim/trig.hpp"
 
 // Ammo flight math is single-precision with the original's operation order; no fused multiply-add.
@@ -155,7 +156,7 @@ bool ammo_check_hit(Game& g, Ammo& a, int32_t domain) {
 	return false;
 }
 
-void ammo_close(Ammo& a) { a.flags = 0; }  // Ammo::close @6791a0 (the graphics side is presentation)
+void ammo_close(Ammo& a) { a.flags = 0, a.path.clear(); }  // Ammo::close @6791a0 (the graphics side is presentation)
 
 void ammo_do_damage(Game& g, Ammo& a) {
 	// Ammo::do_damage @678060
@@ -324,7 +325,9 @@ void ammo_init(Game& g, Ammo& a, const AmmoPackage& pkg, int32_t index, int32_t 
 	a.sx = pkg.x;
 	a.sy = pkg.y;
 	a.sz = pkg.z;
-	bool spline = false;
+	const bool spline = miss_gfx;  // (Ammo::init local_30: the ammo piece's MISSILE flag)
+	int32_t aim_dist = 0;          // the distance to the aim point (the spline's control arm for ground shooters)
+	a.path.clear();
 	if (bomber) {
 		project(a.sx, a.sy, sh->is_unit ? static_cast<Unit*>(sh)->angle : 0u, 192, &a.ex, &a.ey);
 		restrict_xy(g, &a.ex, &a.ey);
@@ -332,6 +335,7 @@ void ammo_init(Game& g, Ammo& a, const AmmoPackage& pkg, int32_t index, int32_t 
 		a.angle = find_angle(a.ex - a.sx, a.ey - a.sy);
 	} else {
 		const int32_t d = G ? vector_dist(G->x - a.sx, G->y - a.sy) : attack_dist(g, *sh, a.ox, a.whom);
+		aim_dist = d;
 		int32_t acc = sh->ptype->to_hit - (d / 192) * sh->ptype->attenuate;
 		acc = std::max(acc, 5);
 		int32_t r;
@@ -379,18 +383,41 @@ void ammo_init(Game& g, Ammo& a, const AmmoPackage& pkg, int32_t index, int32_t 
 	// ---- flight time
 	const int32_t U = ums(g);
 	uint32_t total;
-	if (miss_gfx) {
-		// TODO(combat-spec 4.18.1): rockets, torpedoes and missiles fly a Spline (Spline::calc_from_dir); they are
-		// given the plain unit flight time here (a known deviation).
-		const float D = std::sqrt(float((a.ex - a.sx) * (a.ex - a.sx) + (a.ey - a.sy) * (a.ey - a.sy)));
-		const int32_t sp = std::max(1, sh->ptype->proj_speed * U);
-		total = uint32_t(ftoi(D / float(sp)));
+	if (spline) {
+		// combat-spec 4.18.1: the control point lies `arm` away along the shooter's facing, pitched up (45 degrees for
+		// ground shooters, guy 0's pitch otherwise); the flight time is the generated point count.
+		int32_t arm, pitch;
+		if (sh->ptype->domain == kDomainGround) {
+			arm = aim_dist / 2;
+			pitch = 45;
+		} else {
+			const Guy* gy = (su && !su->guys.empty()) ? &su->guys[0] : nullptr;
+			pitch = gy ? int32_t(gy->pitch) : 0;
+			if (gy) a.angle = gy->angle;
+			arm = (sh->is_unit && !has_objmask(*sh, objmask::kMissile)) ? U * sh->ptype->proj_speed * 5 : 0x480;
+		}
+		auto norm360 = [](int32_t v) { return v < 0 ? 359 - (-v) % 360 : v >= 360 ? v % 360 : v; };
+		pitch = norm360(pitch);
+		const int32_t yaw = norm360(-fast_angle_degrees(a.angle));
+		SplineV ctl{0.0f, -float(arm), 0.0f};
+		const float s1 = half_degree_sin(pitch), c1 = half_degree_cos(pitch);
+		quat_rotate(ctl, s1, s1 * 0.0f, s1 * 0.0f, c1);
+		const float s2 = half_degree_sin(yaw), c2 = half_degree_cos(yaw);
+		quat_rotate(ctl, s2 * 0.0f, s2 * 0.0f, s2, c2);
+		const SplineV S{float(a.sx), float(a.sy), float(a.sz)}, E{float(a.ex), float(a.ey), float(a.ez)};
+		ctl.x = ctl.x + S.x, ctl.y = S.y + ctl.y, ctl.z = S.z + ctl.z;
+		int32_t seg;
+		if (has_objmask(*sh, objmask::kMissile) && su) seg = unit_speed(g, *su);
+		else if (sh->is_unit) seg = U * sh->ptype->proj_speed;
+		else seg = U * 150;
+		spline_calc_from_dir(a.path, S, ctl, E, SplineV{}, float(seg));
+		total = uint32_t(a.path.size() / 3);
 	} else if (!sh->is_unit) {
 		const float D = std::sqrt(float((a.ex - a.sx) * (a.ex - a.sx) + (a.ey - a.sy) * (a.ey - a.sy)));
 		if (get_shot(g, *sh) == 0) total = uint32_t(ftoi(D / float(U * 90)));
 		else total = uint32_t(ftoi(D / float(sh->ptype->proj_speed * U)));
 	} else if (has_objmask(*sh, objmask::kMissile)) {
-		// TODO(combat-spec 4.18.1): Spline::calc_nuke_spline.
+		// TODO(combat-spec 4.18.1): Spline::calc_nuke_spline @913ad0 (the flight time is count - 1 there).
 		const float D = std::sqrt(float((a.ex - a.sx) * (a.ex - a.sx) + (a.ey - a.sy) * (a.ey - a.sy)));
 		total = uint32_t(ftoi(D / float(std::max(1, unit_speed(g, *static_cast<Unit*>(sh))))));
 	} else if (bomber) {
@@ -435,8 +462,30 @@ void ammo_inc_time(Game& g, Ammo& a) {
 			return;
 		}
 		if (a.cur_time < a.total_time) {
-			// (splines: TODO; crash debris: aircraft are not simulated) Real projectiles just fly.
-			return;
+			if (a.path.empty()) return;  // (crash debris: aircraft are not simulated) Real projectiles just fly.
+			// Spline homing (combat-spec 4.9 step 3).
+			const Object* T = (a.ox >= 0 && a.whom >= 0) ? g.object(a.whom, a.ox) : nullptr;
+			if (!T || !(T->flags & objflag::kValid)) return;
+			const uint32_t cnt = uint32_t(a.path.size() / 3), cur = a.cur_time;
+			if (cnt <= cur + 1) return;
+			const int32_t px = int32_t(a.path[3 * cur]), py = int32_t(a.path[3 * cur + 1]), pz = int32_t(a.path[3 * cur + 2]);
+			const int32_t tz = target_z(*T);
+			const int32_t R = T->is_unit ? T->ptype->target_size : 0xc0;
+			if (R <= vector_dist(px - T->x, py - T->y) || iabs(pz - tz) > 0xbf) {
+				if (cur == 0 || (cur & 3) != 0 || !T->is_unit) return;
+				const SplineV S{float(px), float(py), float(pz)};
+				a.ex = T->x, a.ey = T->y, a.ez = tz;
+				const SplineV E{float(a.ex), float(a.ey), float(tz)};
+				const SplineV ctl{(a.path[3 * (cur + 1)] - S.x) * 2.0f + S.x, (a.path[3 * (cur + 1) + 1] - S.y) * 2.0f + S.y,
+				                  (a.path[3 * (cur + 1) + 2] - S.z) * 2.0f + S.z};
+				spline_calc_from_dir(a.path, S, ctl, E, SplineV{}, float(ums(g) * 200));
+				a.total_time = uint32_t(a.path.size() / 3);
+				a.cur_time = 0;
+				return;
+			}
+			a.ex = px, a.ey = py, a.ez = pz;
+			a.total_time = cur - 1;  // impact this call
+			continue;
 		}
 		if ((a.flags & ammobits::kVerify) && !(a.flags & ammobits::kMissed)) {
 			if (!ammo_hit_target(g, a) && !ammo_check_hit(g, a, kDomainGround)) a.flags |= ammobits::kMissed;

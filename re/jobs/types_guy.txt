@@ -1,0 +1,4 @@
+re/analysis/types_guy.txt
+Guy
+GuyData
+Spline

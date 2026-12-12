@@ -1942,8 +1942,17 @@ In execution order:
         `m = proj_speed·ums·5` for non-missile units, else 0x480.
 
       Speed argument: `UnitData::speed()` for OBJMASK_MISSILE units, `proj_speed·ums` for other units, `ums·150` for
-      buildings. `total_time = spline.count` (+0xd8). `traj = 2` ❓ (float-heavy, needs its own spec with the asm at
-      67cb1f–67cddd).
+      buildings. `total_time = spline.count` (+0xd8). `traj = 2`. ✅ (asm 67c3ac–67cddd; engine/sim/spline.cpp):
+      - pitch and heading are int degrees folded into 0..359 (`v < 0` → `359 − (−v) % 360`, note 359); heading =
+        `−(int)fast_angle_to_degrees(angle)`. Two `Point<float>::rotate` by quaternions `(sin, 0, 0, cos)` then
+        `(0, 0, sin, cos)` of `fast_half_degree_to_sine/cosine` (360-entry tables of cosf/sinf(i·0.5°)).
+        `ctl = rotated + start` (floats).
+      - `calc_from_dir`: points start, ctl, [dir if its length ≠ 0], end; order 2 (3 with dir);
+        `segs = (ushort)(short)(int)(L / speed)` with `L` = Σ (float)sqrt((double)((dx² + dy²) + dz²)).
+        `calc_spline`: `segs = min(segs, (int)(n·4.0f))`, at least the order. Default generator (Spline::clear):
+        B-spline over clamped uniform knots (0..1); `step = 1/segs`; first point, then `t = step; while t < 1`
+        (float accumulation) the Cox–de Boor sum (an index past the knots reads 1); the end point is added only
+        if `1 − (t − step) > 0.001`. So `count = segs + 1` and the last point is the accumulated one.
     - building: `D = sqrtf((float)((ex − sx)² + (ey − sy)²))` (int squares), `total = trunc(D / (float)(ums·90))`
       if `get_shot() == 0`, else `trunc(D / (float)(type.proj_speed·ums))`.
     - unit with OBJMASK_MISSILE: `Spline::calc_nuke_spline(sx, sy, sz, ex, ey, ez, is(314 Cruise Missile, 1))`,
@@ -1978,7 +1987,7 @@ Loop:
      192 for others. If `vector_dist(|px − tx|, |py − ty|) < R` and `|pz − tz| < 192` → `(ex, ey, ez) = p`,
      `total = cur − 1`, loop again (impact this call). Else, if `cur ≠ 0`, `cur % 4 == 0` and the target is a unit →
      re-home: `ex, ey = target x, y`, `ez = tz`, `Spline::calc_from_dir(p, p + 2·(pts[cur+1] − p), target, 0)`,
-     `total = count`, `cur = 0`. Return. ❓ (Spline math)
+     `total = count`, `cur = 0`. Return. Speed argument `ums·200`. The start fields are not updated. ✅
    - `traj ≠ 1` → return.
    - If `bank_dx` or `bank_dy ≠ 0` (crash debris only): `ex += (int)bank_dx`, `ey += (int)bank_dy`, restrict,
      `dx = sqrtf((float)((ex−sx)² + (ey−sy)²)) / (float)(double)total` (int squares here).
@@ -2221,8 +2230,8 @@ Bombard, 304 Bomber, 314 Cruise Missile, 315 Nuclear Missile, 351 Aircraft Carri
 6. Crew guy track offsets (movement-spec §9.3) and z from the terrain mesh (start/impact z).
 
 ### 4.18 Open questions
-1. ❓ `Spline::calc_from_dir` / `calc_nuke_spline` (rockets, torpedoes, AA missiles, cruise/nuclear missiles): flight
-   time, homing re-plans every 4 frames, catch radius. Float-heavy, needs its own pass with the asm.
+1. ❓ `Spline::calc_nuke_spline` @913ad0 (cruise / nuclear missile units, OBJMASK_MISSILE shooters): not ported;
+   `calc_from_dir` and the homing are (§4.8 step 12, §4.9 step 3).
 2. ❓ `GraphicPieces::init_position` / `get_position`: the exact float pipeline for muzzle offsets (rotation helper
    `Transform<float>::rotate` taking degrees; scale).
 3. ❓ The global start offset for OBJMASK_MISSILE shooters (`graphic_events`+0xc8..+0xd0): its value and writer.
@@ -2846,8 +2855,8 @@ The section lists (§2.20, §3.14, §4.18) hold the details; the ones that block
 1. **Art-derived simulation data** (§4.17): release-event frames, animation frame counts (guy clock, corpse
    lifetime, slot reuse), muzzle offsets (float node positions changing projectile flight time), the AMMO piece order
    (attachments-spec and `effects_graphics.xml` disagree on piece 0). Owner: the animation/asset agent.
-2. **Spline projectiles** (rockets, torpedoes, AA and cruise/nuclear missiles): `Spline::calc_from_dir`,
-   `calc_nuke_spline`, homing every 4 frames — float-heavy, not specified.
+2. **Spline projectiles**: `calc_from_dir` and homing are specified and ported (§4.8, §4.9); `calc_nuke_spline`
+   (cruise / nuclear missile units) is not.
 3. **Flank multiplier**: the code gives level 2 (+100 %) for side hits and level 1 (+50 %) for hits from behind
    (§5.2.1). Confirm the `angle` passed by every caller (melee: the attacker's facing; ammo: shooter → impact
    direction) and the in-game behaviour; a port must copy the code either way.
