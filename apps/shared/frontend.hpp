@@ -66,6 +66,7 @@ struct Layout {
 	int folder_y = 0, label_x = 0;
 	ron::IfaceRect list_frame, list, scroll, up, down, track, thumb;
 	ron::IfaceRect drop, back, play;
+	ron::IfaceRect del, ribbon, ribbon_text, lw_border, lw_main, button_border;  // LoadWin (interface.xml LOADWIN)
 	std::vector<ron::IfaceRect> drop_items;
 	int note_y = 0;
 	int rows = 0;
@@ -145,6 +146,13 @@ public:
 	void encodeLogo();
 	void drawMain(const Layout& L);
 	void drawList(const Layout& L);
+	// LoadWin (Load Scenario / Load Saved Game): the folder's files and sub-folders, Load / Delete / Back.
+	bool loadWin() const { return _screen == fe::kScenarios || _screen == fe::kLoad; }
+	int rowH() const;
+	void fillLoadWin();
+	void drawLoadWin(const Layout& L);
+	void loadWinOpen();     // Load or a double click: into a folder, or the file
+	void loadWinDelete();
 	void drawPopup();
 	void updateMapping(Sz points);
 	Pt canvas(Pt p);
@@ -219,6 +227,10 @@ private:
 	Screen _screen;
 	std::vector<launcher::Entry> _entries;
 	int _sel, _top0;  // selected entry, first visible row
+	std::string _lwRoot, _lwDir;  // LoadWin: the top folder (absolute) and the one shown
+	std::vector<int> _entryKind;  // LoadWin entries: 0 file, 1 folder, 2 the parent folder
+	const ron::XmlElement* _loadWinXml = nullptr;  // interface.xml LOADWIN
+	std::vector<IfacePiece> _icons;              // icon_texs.xml (#ICONn = _icons[n - 1])
 	int _difficulty;
 	int _focus;       // main menu: keyboard focus (button index)
 	int _hover, _pressed;

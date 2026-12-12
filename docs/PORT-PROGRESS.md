@@ -51,6 +51,9 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   de grisé, logo EE du jeu (le logo du projet seulement avec `RON_PROJECT_LOGO=1`). Les fonctions absentes (éditeurs, test de niveau, parties enregistrées, QuickMatch, classements) répondent par un message ; « Navigateur de
   parties » ouvre le salon LAN. « Bataille rapide » ouvre directement la configuration (carte aléatoire), comme
   SetupWin ; les cartes Custom sont dans « Charger un scénario ». La barre « Dossier du jeu » reste.
+- « Charger un scénario » et « Charger une partie » ouvrent la fenêtre LoadWin de l'original depuis le 2026-12-12
+  (interface.xml LOADWIN : ruban titré, cadre, liste de fichiers et dossiers, champ du nom, Charger / Suppr. /
+  Retour), à la place de l'ancien écran de liste inventé.
 - Écran de configuration de partie à la mise en page de setupwin.xml depuis le 2026-12-10 (SetupWin : fenêtres
   joueurs / règles / options, combos rulesN remplis par les CATEGORIES de rules.xml, préréglages de Règles du jeu,
   options grisées sous Standard, masquées sous Scénario), solo et LAN, Mac Metal et SDL (`apps/shared/setup_screen.hpp`,
@@ -1778,3 +1781,30 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   liste du port ; `game_pop_limit`, `calc_pop_cap` et l'IA (ai_create) passent tous par elle.
 - Comme dans l'original, le combo n'est réglable qu'en Règles du jeu personnalisées (grisé sous Standard). Les
   parties existantes (indices 0 à 5) ne changent pas.
+
+### 2026-12-12 — Fenêtre LoadWin (Charger un scénario / Charger une partie)
+
+- Vérifié dans le binaire : l'écran « liste de cartes » du port n'existe pas dans l'original. « Load a Scenario »
+  (ScenarioRead::load_scenario_screen) et « Load Saved Game » (LoadGame::load_game_screen) ouvrent LoadWin, une
+  fenêtre de fichiers. Décompilation : `re/jobs/loadwin*.txt` (exec, fill_listbox, on_redraw,
+  on_listbox_entry_redraw, on_button_redraw, on_button_clicked, update_visibility).
+- Port (`FrontEnd::fillLoadWin` / `drawLoadWin` / `loadWinOpen` / `loadWinDelete`) d'après interface.xml LOADWIN
+  (533 x 608, centrée) :
+  - ruban `ribbon_*` (TEX_WRAPPER_4) et titre en police 18 : loc 0xf578 « Charger le scénario », loc 62000
+    « Charger partie enregistrée » ;
+  - voile sombre sur `main`, IFACEBORDER `border`, barre `button_border_*` ;
+  - liste `files` : dossiers d'abord (#ICON83 + nom, en gras, blanc), puis fichiers sans extension
+    (WASH_GREEN 0x93CF84, lu dans .data de l'exe), « .. » affiché #ICON82 + nom du dossier courant ;
+    sélection en aplat (vert pour un fichier, blanc pour un dossier) et texte noir ; rien de sélectionné à
+    l'ouverture ;
+  - champ `edit` avec le nom sélectionné ; boutons `large_button_*` en ALPHAHIGHLIGHT gris 0x80 / 0xa0 au survol,
+    troisième ligne de la texture et texte décalé de 2 px quand enfoncé ou désactivé, police 16 ; Charger et
+    Suppr. désactivés sans sélection (update_visibility).
+- Dossier de départ : `scenario/Custom` de l'installation (pref de l'original), extension .scx ; les parties :
+  le dossier des sauvegardes du port (.ronsave, les plus récentes d'abord). « .. » ne remonte pas au-dessus de
+  l'installation (ou du dossier des sauvegardes). Double clic ou Charger : un dossier s'ouvre dans la liste, un
+  scénario ouvre l'écran de configuration, une partie se charge. Suppr. (ou la touche Suppr.) efface le fichier
+  après confirmation.
+- Test (instantanés, `RON_MENU_CLICKS`) : liste de Custom, entrée dans « europe », sélection de europe.scx,
+  Charger → configuration avec Scénario : Europe ; fenêtre « Charger partie enregistrée » vide. Compilation
+  MinGW de frontend.cpp sans erreur.
