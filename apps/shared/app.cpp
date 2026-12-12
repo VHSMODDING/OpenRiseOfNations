@@ -425,6 +425,18 @@ int App::snapshot(const AppOptions& o) {
 			openSetup(std::getenv("RON_SETUP_MAP") ? std::getenv("RON_SETUP_MAP") : "scenario/Custom/skirmish/skirmish.scx",
 			          std::getenv("RON_SETUP_PEERS") ? std::atoi(std::getenv("RON_SETUP_PEERS")) : 2, 2,
 			          [](const auto&, const auto&, const auto&) {});  // look check
+		// RON_MENU_CLICKS="x,y;x,y": left clicks at those 1024 x 768 canvas points before the snapshot (input checks).
+		if (const char* c = std::getenv("RON_MENU_CLICKS")) {
+			for (const char* q = c; q && *q;) {
+				double x = 0, y = 0;
+				if (std::sscanf(q, "%lf,%lf", &x, &y) != 2) break;
+				menu_->mouseMoved(Pt(x, y));
+				menu_->mouseDown_clicks(Pt(x, y), 1);
+				menu_->mouseUp(Pt(x, y));
+				q = std::strchr(q, ';');
+				if (q) ++q;
+			}
+		}
 		return menu_->snapshotTo(o.snapshot, o.w, o.h, o.ui_scale) ? 0 : 1;
 	}
 	std::string err;
