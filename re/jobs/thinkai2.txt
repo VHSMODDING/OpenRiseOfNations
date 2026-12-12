@@ -1,0 +1,5 @@
+re/decomp/thinkai2
+Region::go_here
+Region::coast_here
+WorldData::num_waterhalf
+UnitData::transport_type

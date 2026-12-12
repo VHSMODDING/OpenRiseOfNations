@@ -1,0 +1,2 @@
+re/decomp/thinkai2
+ObjectData::is_cargo
