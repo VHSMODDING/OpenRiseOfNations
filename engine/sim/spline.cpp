@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
+
+#include "sim/trig.hpp"
 
 namespace ron::sim {
 
@@ -57,37 +60,42 @@ void quat_rotate(SplineV& p, float qx, float qy, float qz, float qw) {
 	p.z = (1.0f - (a + a)) * z + e + e;
 }
 
-void spline_calc_from_dir(std::vector<float>& out, const SplineV& start, const SplineV& ctl, const SplineV& end,
-                          const SplineV& dir, float seg_len) {
-	std::vector<SplineV> P{start, ctl};
-	int32_t order = 2;
-	const float dl = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);  // Vector<float>::length
-	if (dl != 0.0f) {
-		P.push_back(dir);
-		order = 3;
-	}
-	P.push_back(end);
-	const int32_t n = int32_t(P.size());
-	// set_min_seg_length: float squares, double sqrt, float sum.
+namespace {
+
+// set_min_seg_length @9125e0: float squares, double sqrt, float sum; (ushort)(short)(int)(L / seg_len).
+int32_t min_seg_segments(const std::vector<SplineV>& P, float seg_len) {
 	float L = 0.0f;
-	for (int32_t i = 1; i < n; i++) {
-		const float dx = P[size_t(i)].x - P[size_t(i - 1)].x, dy = P[size_t(i)].y - P[size_t(i - 1)].y,
-		            dz = P[size_t(i)].z - P[size_t(i - 1)].z;
+	for (size_t i = 1; i < P.size(); i++) {
+		const float dx = P[i].x - P[i - 1].x, dy = P[i].y - P[i - 1].y, dz = P[i].z - P[i - 1].z;
 		L = float(std::sqrt(double((dx * dx + dy * dy) + dz * dz))) + L;
 	}
 	const float q = L / seg_len;
-	int32_t segs = uint16_t(int16_t(std::isfinite(q) && std::fabs(q) < 2147483648.0f ? int32_t(q) : INT32_MIN));
-	// calc_spline (factor 4.0)
+	return uint16_t(int16_t(std::isfinite(q) && std::fabs(q) < 2147483648.0f ? int32_t(q) : INT32_MIN));
+}
+
+// calc_spline @912f00 (B-spline generator) + clamp_knots @910be0 + generate_bspline @911820. `weights` (the knot
+// spans, Spline +0x90 with +0x84 entries) empty = unit spans.
+void calc_spline(std::vector<float>& out, const std::vector<SplineV>& P, int32_t order, int32_t segs, float factor,
+                 const std::vector<float>& weights) {
+	const int32_t n = int32_t(P.size());
 	if (n <= order) order = n - 1;
-	const int32_t m = int32_t(float(n) * 4.0f);
+	const int32_t m = int32_t(float(n) * factor);
 	if (m != 0 && m < segs) segs = m;
 	if (segs < order) segs = order;
-	// clamp_knots (uniform, clamped)
+	// clamp_knots
 	std::vector<float> k;
 	float acc = 0.0f;
+	int32_t wi = 0;
 	for (int32_t i = 0; i <= order + n; i++) {
-		if (i > order && i <= n) acc = acc + 1.0f;
-		k.push_back(acc);
+		if (i > order && i <= n) {
+			if (weights.empty()) {
+				acc = acc + 1.0f;
+			} else {
+				for (int32_t q = 0; q < order; q++) acc = acc + weights[size_t(std::min(wi + q, int32_t(weights.size()) - 1))];
+				wi++;
+			}
+		}
+		k.push_back((i > order && wi == 0 && !weights.empty()) ? weights[0] : acc);
 	}
 	// generate_bspline
 	out.clear();
@@ -113,6 +121,59 @@ void spline_calc_from_dir(std::vector<float>& out, const SplineV& start, const S
 		push(sx, sy, sz);
 	}
 	if (0.001 < double(k[size_t(last)] - (t - step))) push(P[size_t(n - 1)].x, P[size_t(n - 1)].y, P[size_t(n - 1)].z);
+}
+
+}  // namespace
+
+void spline_calc_from_dir(std::vector<float>& out, const SplineV& start, const SplineV& ctl, const SplineV& end,
+                          const SplineV& dir, float seg_len) {
+	std::vector<SplineV> P{start, ctl};
+	int32_t order = 2;
+	const float dl = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);  // Vector<float>::length
+	if (dl != 0.0f) {
+		P.push_back(dir);
+		order = 3;
+	}
+	P.push_back(end);
+	calc_spline(out, P, order, min_seg_segments(P, seg_len), 4.0f, {});
+}
+
+void spline_calc_nuke(std::vector<float>& out, const SplineV& s, const SplineV& e, bool cruise,
+                      const std::function<int32_t(int32_t, int32_t)>& flight_z) {
+	std::vector<SplineV> P;
+	if (!cruise) {
+		P = {s,
+		     {s.x, s.y, s.z + 250.0f},
+		     {s.x, s.y, s.z + 750.0f},
+		     {s.x, s.y, s.z + 2250.0f},
+		     {s.x, s.y, s.z + 6750.0f},
+		     {(s.x * 3.0f + e.x) * 0.25f, (s.y * 3.0f + e.y) * 0.25f, (s.z * 3.0f + e.z) * 0.25f + 20000.0f},
+		     {(s.x + e.x) * 0.5f, (s.y + e.y) * 0.5f, (s.z + e.z) * 0.5f + 20000.0f},
+		     {(e.x * 3.0f + s.x) * 0.25f, (e.y * 3.0f + s.y) * 0.25f, (e.z * 3.0f + s.z) * 0.25f + 10000.0f},
+		     {e.x, e.y, e.z + 6000.0f},
+		     {e.x, e.y, e.z + 4000.0f},
+		     {e.x, e.y, e.z + 2000.0f},
+		     e};
+		// Array::make_valid(n + 4): spans 10, the first three 100, 30, 15. No length pass: 120 segments.
+		std::vector<float> w(P.size() + 4, 10.0f);
+		w[0] = 100.0f, w[1] = 30.0f, w[2] = 15.0f;
+		calc_spline(out, P, 3, 0x78, 0.0f, w);
+		return;
+	}
+	// Cruise missile: one terrain-following point per wcoord of the way (flight_z: ground + 250 / 750 / 1250).
+	const int32_t N = vector_dist(int32_t(e.x) - int32_t(s.x), int32_t(e.y) - int32_t(s.y)) / 0x300;
+	P.push_back(s);
+	P.push_back({s.x, s.y, s.z + 250.0f});
+	const float fN = float(N);
+	for (int32_t i = 1, j = N - 1; i < N; i++, j--) {
+		const float fx = (float(i) * e.x + float(j) * s.x) / fN;
+		const int32_t y = int32_t((float(i) * e.y + float(j) * s.y) / fN), x = int32_t(fx);
+		P.push_back({float(x), float(y), float(flight_z(x, y))});
+	}
+	P.push_back({e.x, e.y, e.z + 250.0f});
+	P.push_back(e);
+	std::vector<float> w(P.size() + 2 + 3, 30.0f);
+	calc_spline(out, P, 3, min_seg_segments(P, 96.0f), 0.0f, w);
 }
 
 }  // namespace ron::sim

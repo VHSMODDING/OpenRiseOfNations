@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace ron::sim {
@@ -18,6 +19,14 @@ struct SplineV {
 // generated points (x, y, z triples).
 void spline_calc_from_dir(std::vector<float>& out, const SplineV& start, const SplineV& ctl, const SplineV& end,
                           const SplineV& dir, float seg_len);
+
+// Spline::calc_nuke_spline @913ad0 (OBJMASK_MISSILE shooters; the flight time is the point count - 1):
+// - nuclear missile: 12 control points rising to 20000 above the midpoint, knot spans 100, 30, 15 then 10, order 3,
+//   120 segments;
+// - cruise missile (`cruise`): start, start + 250, one point per wcoord of the way at flight_z(x, y) (ground + 250, + 750
+//   over forest, + 1250 over mountains), end + 250, end; spans 30, segments = length / 96.
+void spline_calc_nuke(std::vector<float>& out, const SplineV& start, const SplineV& end, bool cruise,
+                      const std::function<int32_t(int32_t, int32_t)>& flight_z);
 
 // fast_half_degree_to_cosine @a29010 / fast_half_degree_to_sine @a29110: cos / sin of (deg / 2) degrees from a
 // 360-entry float table (deg 0..359).

@@ -238,8 +238,7 @@ Les défauts de raccordement des réglages, scripts, garnisons, défenses, victo
 le 2026-12-12 sont corrigés et couverts par `ron-regression`. Le choix des destinations de traversée et la
 reprise des barges sont opérationnels ; la reproduction exacte de toutes les variantes de transport du jeu
 d’origine demande encore des comparaisons dédiées. Le LAN sur un vrai PC Windows reste à vérifier.
-L'audit du 2026-12-12 (journal) liste les écarts confirmés : spline des missiles nucléaires et de croisière
-(calc_nuke_spline), tourelles, menus absents
+L'audit du 2026-12-12 (journal) liste les écarts confirmés : tourelles, menus absents
 (rush rules, brouillage, pousseurs, régénération des escouades, provocations, déclarations de guerre des styles
 d'équipes et IA think_scout / think_civilian_transport faits le 2026-12-12). Les 813 fonctions de script ont toutes une implémentation depuis
 le 2026-12-12 (journal « Fonctions de script restantes »).
@@ -2092,7 +2091,16 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   points ; traj 2 ; plus d'anticipation (lead) pour ces munitions.
 - Ammo::inc_time : impact anticipé quand un point passe à moins de target_size (192 pour un bâtiment) et à moins de
   192 en z ; nouvelle trajectoire vers la cible toutes les 4 images (vitesse ums × 200).
-- `Ammo::path` sérialisé (instantané : révision de schéma 6). La spline des missiles nucléaires et de croisière
-  (`calc_nuke_spline`) reste à faire.
+- `Ammo::path` sérialisé (instantané : révision de schéma 6).
 - combat-spec 4.8 / 4.9 / 4.18 mis à jour. `ron-regression` 46/46 (segments plafonnés et point final, impact anticipé
   d'un missile autoguidé) ; europe 3000 images : auto-contrôle OK ; ctw-check des quatre cartes : code 0.
+
+### 2026-12-12 — Splines des missiles nucléaires et de croisière
+
+- `Spline::calc_nuke_spline` (@913ad0) porté (`spline_calc_nuke`). Le générateur accepte des intervalles de nœuds
+  pondérés (clamp_knots avec Spline +0x84 / +0x90) :
+  - missile nucléaire : 12 points de contrôle (arc à +20000), 120 segments, intervalles 100 / 30 / 15 puis 10 ;
+  - missile de croisière : un point par wcoord à sol + 250 (+750 en forêt, +1250 en montagne), segments = longueur
+    / 96, intervalles 30.
+- Ammo::init : durée de vol = points − 1, traj 2, plus d'anticipation (lead).
+- `ron-regression` 48/48 ; europe 3000 images : auto-contrôle OK ; ctw-check des quatre cartes : code 0.
