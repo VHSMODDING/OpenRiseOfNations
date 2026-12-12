@@ -1737,3 +1737,14 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
 - Vérifications : comparaison de versions (0.1.1 < 1.0.0, 1.10.0 > 1.9.2, v1.0 < 1.0.1) ; dépôt sans release :
   rien de proposé ; release réelle d'un autre dépôt (RON_UPDATE_API) : version, page et `.dmg` bien trouvés, et
   rien de proposé quand l'app est plus récente.
+
+### 2026-12-12 — Écran de configuration : les listes ne s'ouvraient pas au clic
+
+- Symptôme : impossible de changer de nation (ni de couleur, difficulté, équipe, règle) à la souris ; seul le clic
+  droit (valeur suivante) marchait.
+- Cause (`FrontEnd::mouseDown_clicks`) : les identifiants de l'écran de configuration (cases kSetupCell 1000+,
+  entrées de liste 6000+) dépassent kRow (100) : l'appui était pris pour un clic de ligne de liste de cartes
+  (`_pressed` remis à kNone), et le relâchement ne faisait plus rien. L'écran de configuration s'arrête maintenant
+  après avoir noté l'appui.
+- Test : `RON_MENU_CLICKS="x,y;x,y"` (clics gauches aux points du canevas 1024 × 768 avant l'instantané du menu) ;
+  `--menu setup` avec `RON_MENU_CLICKS="300,69;300,173"` ouvre la liste des nations puis choisit les Grecs.

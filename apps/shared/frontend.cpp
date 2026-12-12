@@ -1692,6 +1692,9 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 		return;
 	}
 	_pressed = h;
+	// The setup screen's ids (kSetupCell 1000+, list items 6000+) are above kRow too: they are pressed, then
+	// activated on release like buttons, never taken for a list row.
+	if (_screen == kSetupScreen) return;
 	if (h >= kRow && int(_screen) == kModsScreen) {
 		_sel = h - kRow;
 		toggleMod(_sel);
