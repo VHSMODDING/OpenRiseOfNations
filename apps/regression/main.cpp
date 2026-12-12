@@ -9,6 +9,7 @@
 #include "assets/files.hpp"
 #include "assets/scenario.hpp"
 #include "assets/scenario_write.hpp"
+#include "mapgen/mapgen.hpp"
 #include "net/setup.hpp"
 #include "sim/movement.hpp"
 #include "sim/heroes.hpp"
@@ -357,6 +358,21 @@ int main(int argc, char** argv) {
       same = a.players[i].name == b.players[i].name && a.players[i].tribe == b.players[i].tribe && a.players[i].techs == b.players[i].techs &&
              a.players[i].types == b.players[i].types && a.players[i].color == b.players[i].color;
     check(same, "a scenario written by the editor reads back with the same players, objects and edited heights");
+  }
+  {  // AI builders: a random map where a builder used to stand on its unstarted site (find_nearby_spot did not refuse
+     // the target building's footprint) and the leader never researched anything
+    Scenario sc = mapgen::load_scenario(files, "random:default:70:7:4:2:");
+    for (ScenarioPlayer& p : sc.players) p.is_human = 0;
+    auto rg = std::make_unique<Game>(); rg->anims = art.get();
+    rg->load(files, sc, rules, 12345);
+    while (rg->frame < 3000) rg->do_frame();
+    bool all = true;
+    for (int32_t who = 0; who < 4; who++) {
+      int32_t techs = 0;
+      for (int32_t t = kAges; t < 629; t++) techs += has_tech(*rg, who, t) ? 1 : 0;
+      all = all && techs > 0;
+    }
+    check(all, "every AI of a 4-player random map researches within 3000 frames (builders leave unstarted sites)");
   }
   std::printf("%d regressions passed\n", tests);
   return 0;

@@ -706,8 +706,9 @@ bool wall_process(Game& g, Build& b) {
 		if (b.build_masks & bmask::kAttacking) b.build_masks &= ~bmask::kAttacking;
 		else b.build_masks &= ~bmask::kUnderAttack;
 		if (!(b.flags & objflag::kActive) && !(l.flags & leaderflag::kHuman)) {
-			if ((g.frame + b.o) % 128 == 0 && type_is(*b.ptype, ptype::kOilPlatform)) {
-				// TODO(ai): find_unit(FILTER_TARGET) for an own unit targeting the site; taken as none.
+			if ((g.frame + b.o) % 128 == 0 && type_is(*b.ptype, ptype::kOilPlatform) &&
+			    objects_find_unit(g, b.x, b.y, search::kFriendly, who, -1, 0, filter::kTarget, b.o, who, filter::kAll, 0, 0) < 0) {
+				// An unfinished oil platform no own unit targets is disbanded.
 				build_disband(g, b, false);
 				return false;
 			}
@@ -731,8 +732,11 @@ bool wall_process(Game& g, Build& b) {
 					}
 				}
 				if (b.helpers < want) {
-					// TODO(ai): find_unit(SEARCH_FRIENDLY, 0xf00, FILTER_TYPE PEASANTS, FILTER_NOT_BUSY) gets
-					// add_build_order(o, who, QUEUE_NEW, 0). ObjectsData::find_unit is not ported.
+					// One more builder: a free citizen of the region within 0xf00.
+					const int32_t p = objects_find_unit(g, b.x, b.y, search::kFriendly, who, 0xf00, 0x200, filter::kType,
+					                                    0x32, 0, filter::kNotBusy, 0, 0);
+					if (p >= 0)
+						if (Unit* pu = g.unit(g.find_who, p)) add_build_order(g, *pu, b.o, who, kQueueNew, false);
 				}
 			}
 		}

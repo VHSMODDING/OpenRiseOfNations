@@ -321,6 +321,8 @@ le 2026-12-12 (journal « Fonctions de script restantes »).
   (scénarios dans `scenario/`, ex. `Chess Exercise/cegeneral3.scx` pour les généraux).
   x86_64 : `UNIVERSAL=1 bash build-mac.sh` puis `arch -x86_64 ./build/ron-sim ...`.
 - `build/ron-sim <jeu> <scx> --frames N --digest-every K` : empreintes déterministes (comparer arm64 / x86_64).
+- `build/ron-sim <jeu> "random:STYLE:TAILLE:GRAINE:JOUEURS:VILLE:" --all-ai --ai-every K` : partie IA contre IA sur une
+  carte aléatoire (toutes les places à l'IA), état de chaque IA toutes les K images (audit du 2026-12-12).
 - `build/ron-sim ... --snap-at F` : instantané de l'état à l'image F, rechargé dans une partie neuve (re-sauvegarde
   comparée), la suite continue dans la partie chargée ; avec l'auto-contrôle, vérifie la sauvegarde complète.
 - `build/ron-lan-sim` : hôte + client LAN simulés (`--save` / `--load`, `RON_NO_SNAPSHOT=1` : reprise par rejeu).
@@ -2262,3 +2264,33 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Première release sur VHSMODDING/OpenRiseOfNations : tag `v1.0.0`, `OpenRiseOfNations-1.0.0.dmg` (universel
   arm64 + x86_64, `package-mac.sh`) et `OpenRiseOfNations-windows.zip` (exe MinGW, SDL2.dll, README, logo). Le
   programme de mise à jour du menu lit cette release.
+
+### 2026-12-12 — Audit de l'IA en parties IA contre IA, deux bugs du portage corrigés
+
+- `docs/UPGRADE.md` : idées d'améliorations au-delà de l'original (zoom étendu et progressif, MSAA, rendu Retina,
+  ombres portées, SSAO, eau), toutes en options désactivées par défaut, pour plus tard.
+- Banc d'essai : `ron-sim` accepte les cartes aléatoires (`random:...`) et `--all-ai`. 8 parties sur 6 styles de carte
+  (2 à 8 IA, 20 000 à 40 000 images, soit 22 à 44 min de jeu).
+- Bug 1 (portage, pas le jeu d'origine) : une IA pouvait rester bloquée toute la partie (0 technologie, 8 habitants).
+  Son constructeur se tenait sur l'emprise d'un chantier non commencé (une bibliothèque) : `do_build` le renvoyait
+  autour du chantier et `find_nearby_spot` lui rendait sa propre case, dans l'emprise, à chaque image. L'original
+  refuse les cases dans l'emprise du bâtiment cible (UnitType::find_nearby_spot @61de70, décompilée pour l'occasion :
+  `re/jobs/nearby.txt`), sauf pour un citoyen dans une ferme (is(0x1a1)). Fait dans `sim/search.cpp`. Sans chantier
+  fini, la ville manquait d'emplacements de récolte, donc ni citoyens ni recherche.
+- Bug 2 (portage) : les unités qui attaquaient une ville capturable hors du rayon de capture ne s'en approchaient pas
+  (TODO de `fight`). Fait d'après Unit::fight @5fd8d7 : marche vers un point à mi-chemin (QUEUE_FIRST), et l'armée
+  d'une IA charge la ville (Army::charge) pour l'artillerie. Des villes sont maintenant prises dans les parties à 4 et 8.
+- Deux trous de l'IA comblés d'après Wall::process @640450 : une merveille ou un fort en chantier recrute un citoyen
+  libre de plus (find_unit FILTER_TYPE / FILTER_NOT_BUSY), une plate-forme pétrolière en chantier n'est abandonnée que
+  si aucune unité ne la vise (FILTER_TARGET).
+- Constaté, conforme à l'original : capturer une grande ville demande beaucoup d'unités (chaque bâtiment du défenseur
+  dans le rayon compte 6, un fort 12, plus ses occupants).
+- Équilibrage : l'image des règles (806 types, 848 constantes, table 493×493) est identique à l'octet près à celle de
+  2 parties enregistrées par le jeu d'origine ; les 13 autres ont été enregistrées avec d'autres données (mods),
+  comparaison impossible. Les statistiques viennent donc des fichiers du jeu, sans écart.
+- Après correction, sur 6 cartes à 20 000 images, toutes les IA progressent (âge 2 à 3, 55 à 100 habitants,
+  3 à 6 villes, armées de 8 à 57 unités) ; sur 40 000 images, âge 3 à 5, 90 à 146 habitants.
+- Nouveau test `ron-regression` (56/56) : la carte qui bloquait (4 IA, graine 7) doit voir chaque IA rechercher en
+  3000 images ; il échoue sans la correction. europe 3000 images déterministe, ctw-check des quatre cartes OK.
+- Reste (non bloquant) : 189 TODO dans `engine/sim`, dont une partie périmée ; les plus visibles touchent les sorts,
+  les transports et l'aviation (bases aériennes).

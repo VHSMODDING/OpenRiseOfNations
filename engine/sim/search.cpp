@@ -247,11 +247,9 @@ int32_t find_nearby_spot(Game& g, const Type& t, int32_t x, int32_t y, int32_t* 
 	}
 	// Naval units with an attack (or is(0x15f, strict)) avoid TData 0x2400.
 	const bool naval_care = t.domain == 1 && (t.attack != 0 || type_is(t, 0x15f, true));
-	int32_t bldg_flag = 0;
-	if (bo >= 0 && (t.type == 0x32 || t.type == 0x33)) {
-		// TODO(objects): ObjectData::is(0x1a1) of the building (lets citizens spawn inside it).
-		bldg_flag = 0;
-	}
+	// A citizen may stand inside the building's footprint when it is a farm (ObjectData::is(0x1a1 = FARM)).
+	const Object* bobj = bo >= 0 && bwho >= 0 ? g.object(bwho, bo) : nullptr;
+	const bool bldg_flag = bobj && (t.type == 0x32 || t.type == 0x33) && type_is(*bobj->ptype, 0x1a1);
 	int32_t c = 0;
 	for (;;) {
 		int32_t px = x, py = y;
@@ -270,11 +268,11 @@ int32_t find_nearby_spot(Game& g, const Type& t, int32_t x, int32_t y, int32_t* 
 			if (region >= 0 && int16_t(w.get_tregion(tx, ty)) != region) break;
 			const uint16_t m = w.t(tx, ty);
 			if (t.domain != 2 && (m & tmask::kBlocked)) break;
-			if (bo >= 0) {
-				// TODO(objects): the probe tcoord inside building (bo, bwho)'s footprint is refused unless bldg_flag.
-				// No movement caller passes a building.
-				(void)bwho;
-				(void)bldg_flag;
+			if (bobj && bobj->alive() && !bobj->is_unit && !bldg_flag) {
+				// The probe tcoord inside building (bo, bwho)'s footprint is refused (@61e1d0): an unstarted site does
+				// not block its tiles yet, so a builder must not be sent onto it.
+				const Footprint f = footprint(*bobj->ptype, bobj->x, bobj->y);
+				if (tx >= f.x0 && tx < f.x0 + f.w && ty >= f.y0 && ty < f.y0 + f.h) break;
 			}
 			if (t.domain == 1) {
 				if ((m & tmask::kMedium) != tmask::kWater) break;

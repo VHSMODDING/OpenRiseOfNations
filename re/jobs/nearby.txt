@@ -1,0 +1,2 @@
+re/decomp/nearby
+.*::find_nearby_spot$

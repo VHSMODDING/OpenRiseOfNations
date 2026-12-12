@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "sim/ai.hpp"
 #include "sim/capture.hpp"
 #include "sim/ctw_game.hpp"
 #include "sim/combat_internal.hpp"
@@ -18,6 +19,7 @@
 #include "sim/placement.hpp"
 #include "sim/compass.hpp"
 #include "sim/production.hpp"
+#include "sim/production_internal.hpp"
 #include "sim/economy.hpp"
 #include "sim/fog.hpp"
 #include "sim/groups.hpp"
@@ -929,7 +931,25 @@ int32_t fight(Game& g, Unit& u, int32_t ox, int32_t whom, int32_t p3, int32_t p4
 			return 0;
 		}
 		if (reason != 0 && (p3 || unit_ai(u))) {
-			// TODO(cities): walk next to a capturable city (find_nearby_spot around the midpoint, Army::charge).
+			// @5fd8d7: the target cannot be attacked any more (a city to capture): a ground unit that can capture (or an
+			// AI siege unit) farther than city_capture_radius walks to a spot half way (QUEUE_FIRST) and an AI one
+			// makes its army charge the target.
+			const bool ai_siege = unit_ai(u) && type_is_siege(*u.ptype);
+			const bool can_capture = !(u.unit_masks & umask::kDecoy) && !type_is_siege(*u.ptype);
+			const Object* t = obj_at(g, ox, whom);
+			if (t && u.ptype->domain == 0 && (can_capture || ai_siege) &&
+			    vector_dist(std::abs(t->x - u.x), std::abs(t->y - u.y)) > K("city_capture_radius") * 0xc0) {
+				int32_t sx = 0, sy = 0;
+				if (find_nearby_spot(g, *u.ptype, (t->x + u.x) / 2, (t->y + u.y) / 2, &sx, &sy, 0, 0x180, 0, 0x55555555u,
+				                     kFilterNotMe, u.o, u.who, 0, 0, -1, 0, -1) == 0) {
+					add_move_order(g, u, sx, sy, 1, false, kQueueFirst, false, -1, -1);
+					if (!ai_siege) return 0;
+					const int32_t army = object_get_army(g, u);
+					if (army < 0) return 0;
+					army_charge(g, g.armies[size_t(u.who)][size_t(army)], ox, whom);
+					return 0;
+				}
+			}
 		}
 		const Order* a = get_action(u);
 		if (!a || a->type != kAttack) return 0;

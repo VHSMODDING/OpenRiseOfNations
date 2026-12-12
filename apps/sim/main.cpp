@@ -1,7 +1,7 @@
 // ron-sim: headless simulation harness (engine/sim). Loads a scenario, applies scripted commands at given frames,
 // runs N frames and prints a deterministic per-frame digest.
 //
-// Usage: ron-sim <game dir> <scenario.scx> [--frames N] [--seed S] [--list]
+// Usage: ron-sim <game dir> <scenario.scx | random:STYLE:SIZE:SEED:PLAYERS:TOWN:> [--all-ai] [--frames N] [--seed S] [--list]
 //                [--move WHO:o1,o2,...@X,Y[@FRAME][/form][%queue]]... [--halt WHO:o1,...@FRAME]...
 //                [--form WHO:o1,...@FRAME/form[,rotate]]... [--attack WHO:o1,...@TWHO:TO[@FRAME][%queue]]...
 //                [--dump-every K] [--digest-every K] [--combat-every K] [--snap-at F] [--quiet] [--no-selfcheck] [--anims] [--no-art]
@@ -57,6 +57,7 @@
 #include <vector>
 
 #include "assets/scenario.hpp"
+#include "mapgen/mapgen.hpp"
 #include "sim/trig.hpp"
 #include "sim/air.hpp"
 #include "sim/anim_assets.hpp"
@@ -1360,12 +1361,17 @@ int main(int argc, char** argv) {
 		const ron::GameFiles files(argv[1]);
 		std::string file = argv[2];
 		std::error_code ec;
-		if (!std::filesystem::exists(file, ec)) {
+		const bool random_map = file.rfind("random:", 0) == 0;
+		if (!random_map && !std::filesystem::exists(file, ec)) {
 			const std::string r = files.resolve(file);
 			if (r.empty()) throw std::runtime_error("scenario not found: " + file);
 			file = r;
 		}
-		const ron::Scenario sc = ron::parse_scenario(ron::read_file(file));
+		// "random:<style>:<size>:<seed>:<players>:<town>:<teams>" generates a map (mapgen); --all-ai gives every human
+		// seat to the computer (AI against AI checks).
+		ron::Scenario sc = random_map ? ron::mapgen::load_scenario(files, file) : ron::parse_scenario(ron::read_file(file));
+		if (has_flag(argc, argv, "--all-ai"))
+			for (ron::ScenarioPlayer& p : sc.players) p.is_human = 0;
 		Rules rules = load_rules(files);
 		start_game(rules, GameSetup());
 		const char* fa = arg_value(argc, argv, "--frames");
