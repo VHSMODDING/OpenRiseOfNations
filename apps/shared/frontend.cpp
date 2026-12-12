@@ -41,8 +41,9 @@ constexpr uint32_t kWhite = 0xFFFFFFFF, kBlack = 0xFF000000;
 const uint32_t kLabel = rgb(212, 212, 212), kSecondary = rgb(189, 205, 216), kButtonShadow = rgb(64, 64, 64);
 
 const char* const kDifficulty[6] = {"Easiest", "Easy", "Moderate", "Tough", "Tougher", "Toughest"};
-const char* const kScreenNames[11] = {"main", "tutorials", "skirmish", "scenarios", "setup", "mods", "load", "options", "credits", "ctw", "skilltest"};
-constexpr int kOptionsScreen = 7, kCreditsScreen = 8, kCtwScreen = 9, kSkillScreen = 10;
+const char* const kScreenNames[12] = {"main",    "tutorials", "skirmish", "scenarios", "setup",     "mods",
+                                     "load",    "options",   "credits",  "ctw",       "skilltest", "scripteditor"};
+constexpr int kOptionsScreen = 7, kCreditsScreen = 8, kCtwScreen = 9, kSkillScreen = 10, kScriptScreen = 11;
 constexpr int kModsScreen = 5;
 constexpr int kSetupScreen = 4;
 constexpr int kSetupCell = 1000;  // + row * 8 + cell
@@ -325,6 +326,15 @@ void FrontEnd::showScreen(const std::string& name) {
 		showSkillTest();
 		return;
 	}
+	if (name == "scripteditor") {
+		showScriptEditor();
+		return;
+	}
+	if (name == "editor") {  // the scenario editor's end, --menu snapshots
+		loadPage("OPTIONS", "editor");
+		showEditorLoad();
+		return;
+	}
 	if (name == "recorded" || name == "mp_recorded") {  // a game's end after a playback, --menu snapshots
 		loadPage(name == "recorded" ? "SOLO" : "MULTI", name == "recorded" ? "solo_recorded" : "mp_recorded");
 		showRecorded(name == "mp_recorded");
@@ -352,6 +362,7 @@ void FrontEnd::showScreen(const std::string& name) {
 	if (name == kScreenNames[fe::kLoad]) s = fe::kLoad;
 	_screen = s;
 	_lwRecorded = 0;
+	_lwEditor = false;
 	_sel = 0, _top0 = 0, _focus = 0;
 	_entries.clear();
 	_entryKind.clear();
@@ -488,7 +499,9 @@ void FrontEnd::menuAction(const std::string& name) {
 	else if (name == "ctw") showCtw();
 	else if (name == "skilltest") showSkillTest();
 	else if (name == "solo_recorded" || name == "mp_recorded") showRecorded(name == "mp_recorded");
-	else if (name == "editor" || name == "script_ide" || name == "steamqm" || name == "steamleaderboards" || name == "gamespy")
+	else if (name == "script_ide") showScriptEditor();
+	else if (name == "editor") showEditorLoad();
+	else if (name == "steamqm" || name == "steamleaderboards" || name == "gamespy")
 		openDialog(tr("This feature is not available yet in OpenRiseOfNations."), {tr("OK")}, [](int, const std::string&) {});
 	else if (name == "back") {
 		const std::string from = _pageTag;
@@ -1148,7 +1161,8 @@ void FrontEnd::renderInto(int dw, int dh, const rg::Output& out, Sz points) {
 	else if (int(_screen) == kCreditsScreen) drawCredits();
 	else if (int(_screen) == kCtwScreen) {
 		if (_ctwWin) _ctwWin->draw(_uiW, _uiH);
-	} else if (loadWin()) drawLoadWin(L);
+	} else if (scriptEd()) _scriptEd->draw(_uiW, _uiH);
+	else if (loadWin()) drawLoadWin(L);
 	else if (tutorialWin()) _tutWin->draw(_ox, _oy);
 	else if (workshopWin()) _workshop->draw(_ox, _oy);
 	else if (skillWin()) _skillWin->draw(_ox, _oy);
@@ -1219,6 +1233,32 @@ void FrontEnd::showSkillTest() {
 
 bool FrontEnd::skillWin() const { return int(_screen) == kSkillScreen && _skillWin; }
 
+// Tools & Extras > Script Editor: TopMenu "script_ide" -> ScriptEditor::exec (scripteditor.hpp).
+void FrontEnd::showScriptEditor() {
+	showScreen("main");
+	loadPage("OPTIONS", "script_ide");
+	auto ed = std::make_unique<ScriptEditor>();
+	std::string err;
+	if (!ed->init(*_files, _ui, &err)) {
+		showError(err);
+		return;
+	}
+	_scriptEd = std::move(ed);
+	_screen = Screen(kScriptScreen);
+	_scriptEd->userFolder = savegame::user_folder("Scripts");
+	_scriptEd->translate = [this](const std::string& s) { return tr(s); };
+	_scriptEd->onSound = [this](const char* key) {
+		const std::string f = soundFile(key);
+		if (_audio && !f.empty()) _audio->play_effect(f);
+	};
+	_scriptEd->onExit = [this]() { _scriptClose = true; };  // tick closes it: the call comes from inside the window
+	if (const char* f = std::getenv("RON_SCRIPT_OPEN")) _scriptEd->open(f);  // snapshot checks
+	if (std::getenv("RON_SCRIPT_COMPILE")) _scriptEd->key(KeyEvent{-1, NSF1FunctionKey + 6, 0, false, true});
+	if (win) win->text_input(true);
+}
+
+bool FrontEnd::scriptEd() const { return int(_screen) == kScriptScreen && _scriptEd; }
+
 void FrontEnd::afterWorkshop() {
 	if (!_modsReload) return;
 	_modsReload = false;
@@ -1240,6 +1280,10 @@ void FrontEnd::setDialogText(const std::string& text) {
 }
 
 void FrontEnd::textInput(const char* utf8) {
+	if (!_popup.open && scriptEd()) {
+		_scriptEd->textInput(utf8);
+		return;
+	}
 	if (_popup.open && _popup.input && _popup.value.size() < 120) _popup.value += utf8;
 }
 
@@ -1337,6 +1381,14 @@ void FrontEnd::tick() {
 				           else if (b == 2) updater::skip(r.version);
 			           });
 		}
+	}
+	if (_scriptClose) {
+		_scriptClose = false;
+		_scriptEd.reset();
+		if (win) win->text_input(false);
+		_listPage = "OPTIONS", _listButton = "script_ide";
+		backToPage();
+		return;
 	}
 	if (_ctwClose) {
 		_ctwClose = false;
@@ -1542,9 +1594,21 @@ void FrontEnd::fillLoadWin() {
 	const std::string ext = _lwRecorded ? ".rcx" : _screen == fe::kLoad ? ".ronsave" : ".scx";
 	const fs::path dir = lwPath(_lwDir);
 	std::error_code ec;
-	if (fs::equivalent(dir, lwPath(_lwRoot), ec) == false) {
+	// The editor's saves (and the Load Scenario list's): "My Scenarios" in the user folder, shown as a folder of
+	// the scenario list's top; its ".." goes back there.
+	const fs::path mine = lwPath(savegame::user_folder("Scenarios"));
+	const bool scenarioList = !_lwRecorded && _screen != fe::kLoad;
+	const fs::path custom = fs::path(lwPath(_dir)) / "scenario" / "Custom";
+	if (scenarioList && fs::equivalent(dir, mine, ec)) {
+		_entries.push_back({"..", "", lwUtf8(custom)});
+		_entryKind.push_back(2);
+	} else if (fs::equivalent(dir, lwPath(_lwRoot), ec) == false) {
 		_entries.push_back({"..", "", lwUtf8(dir.parent_path())});
 		_entryKind.push_back(2);
+	}
+	if (scenarioList && fs::equivalent(dir, custom, ec) && fs::is_directory(mine, ec)) {
+		_entries.push_back({ron::current_language() == ron::Language::French ? "Mes scénarios" : "My Scenarios", "", lwUtf8(mine)});
+		_entryKind.push_back(1);
 	}
 	struct F {
 		std::string name, path;
@@ -1577,6 +1641,16 @@ void FrontEnd::showRecorded(bool multi) {
 	fillLoadWin();
 }
 
+// TopMenu "editor": ScenarioEditor::load_map: the Load Scenario window (title "Scenario Editor"), the chosen
+// scenario opens in the editor instead of the setup screen.
+void FrontEnd::showEditorLoad() {
+	const std::string page = _pageTag;
+	showScreen(kScreenNames[kScenarios]);
+	_listPage = page.empty() ? "OPTIONS" : page, _listButton = "editor";
+	_lwEditor = true;
+	fillLoadWin();
+}
+
 // LoadWin::on_key_click(Enter): a folder opens in the list, a file loads (a scenario goes to the setup screen).
 void FrontEnd::loadWinOpen() {
 	if (_sel < 0 || size_t(_sel) >= _entries.size()) return;
@@ -1595,6 +1669,11 @@ void FrontEnd::loadWinOpen() {
 	}
 	if (_screen == fe::kLoad) {
 		host->frontEndLoad(e.path);
+		return;
+	}
+	if (_lwEditor) {
+		host->frontEndReturnTo("editor");
+		host->frontEndEditor(e.path);
 		return;
 	}
 	std::error_code ec;
@@ -1634,7 +1713,8 @@ void FrontEnd::drawLoadWin(const Layout& L) {
 	_ui.next_layer();
 	_ui.expander(piece("ribbon_left"), piece("ribbon_mid"), piece("ribbon_right"), U(L.ribbon));
 	_ui.next_layer();
-	const std::string title = _lwRecorded              ? locString(0xf154, "Load Recorded Game")
+	const std::string title = _lwEditor                ? tr("Scenario Editor")
+	                          : _lwRecorded              ? locString(0xf154, "Load Recorded Game")
 	                          : _screen == fe::kLoad ? locString(62000, "Load Saved Game")
 	                                                 : locString(0xf578, "Load Scenario");
 	_ui.text_centered(_ui.font(18, -1), title, U(L.ribbon_text), kWhite, kBlack);
@@ -2067,6 +2147,10 @@ void FrontEnd::setHover(int h) {
 void FrontEnd::mouseMoved(Pt p) {
 	_mouse = canvas(p);
 	_mouseKnown = true;
+	if (scriptEd() && !_popup.open) {
+		_scriptEd->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
+		return;
+	}
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		_opts->mouseMoved(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
 		return;
@@ -2100,6 +2184,10 @@ void FrontEnd::mouseMoved(Pt p) {
 
 void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 	_mouse = canvas(p);
+	if (scriptEd() && !_popup.open) {
+		_scriptEd->mouseDown(int(_mouse.x) + _ox, int(_mouse.y) + _oy, int(clicks));
+		return;
+	}
 	if (int(_screen) == kOptionsScreen && _opts && !_popup.open) {
 		_opts->mouseDown(int(_mouse.x) + _ox, int(_mouse.y) + _oy, false);
 		return;
@@ -2149,6 +2237,10 @@ void FrontEnd::mouseDown_clicks(Pt p, long clicks) {
 
 void FrontEnd::mouseDragged(Pt p) {
 	_mouse = canvas(p);
+	if (scriptEd() && !_popup.open) {
+		_scriptEd->mouseDragged(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
+		return;
+	}
 	if (tutorialWin() && !_popup.open) {
 		_tutWin->mouseMoved(int(_mouse.x), int(_mouse.y));
 		return;
@@ -2181,6 +2273,10 @@ void FrontEnd::mouseDragged(Pt p) {
 
 void FrontEnd::mouseUp(Pt p) {
 	_mouse = canvas(p);
+	if (scriptEd() && !_popup.open) {
+		_scriptEd->mouseUp(int(_mouse.x) + _ox, int(_mouse.y) + _oy);
+		return;
+	}
 	if (int(_screen) == kCtwScreen && _ctwWin && !_popup.open) return;
 	if (tutorialWin() && !_popup.open) {
 		_tutWin->mouseUp(int(_mouse.x), int(_mouse.y));
@@ -2209,6 +2305,10 @@ void FrontEnd::mouseUp(Pt p) {
 }
 
 void FrontEnd::scrollWheel_at(double dy, Pt p) {
+	if (scriptEd() && !_popup.open) {
+		_scriptEd->scroll(dy > 0 ? 1 : dy < 0 ? -1 : 0);
+		return;
+	}
 	if (int(_screen) == kCtwScreen) {
 		if (_ctwWin && !_popup.open) {
 			const Pt c = canvas(p);
@@ -2357,6 +2457,10 @@ void FrontEnd::keyDown(const KeyEvent& e) {
 	const uint32_t c = e.ch;
 	const bool ret = c == '\r' || c == 3, esc = e.keyCode == 53;
 	_hover = kNone;
+	if (!_popup.open && scriptEd()) {
+		_scriptEd->key(e);
+		return;
+	}
 	if (!_popup.open && tutorialWin()) {
 		_tutWin->key(e);
 		return;

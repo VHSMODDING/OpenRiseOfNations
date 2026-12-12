@@ -100,5 +100,9 @@ std::string pick_folder(void* parent, const std::string& title, const std::strin
 // The directory of the running executable (resources next to it), with a trailing separator.
 std::string exe_dir();
 
+// The system clipboard as UTF-8 text ("" when it holds no text).
+std::string clipboard_text();
+void set_clipboard_text(const std::string& utf8);
+
 // Opens a web address in the user's browser (the update download). False when it could not.
 bool open_url(const std::string& url);

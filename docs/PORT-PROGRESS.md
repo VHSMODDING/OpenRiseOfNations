@@ -52,7 +52,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 ### Menus
 - Pages du menu principal identiques à topmenu.xml (bloc EE) depuis le 2026-12-10 : mêmes boutons, mêmes titres, rien
   de grisé, logo du projet « Open Rise of Nations » par défaut depuis le 2026-12-12 (le logo EE du jeu avec
-  `RON_EE_LOGO=1`), barre de mise à jour et ligne de crédit en bas. Les fonctions absentes (éditeurs, test de niveau, parties enregistrées, QuickMatch, classements) répondent par un message ; « Navigateur de
+  `RON_EE_LOGO=1`), barre de mise à jour et ligne de crédit en bas. Les fonctions absentes (QuickMatch, classements, GameSpy) répondent par un message ; éditeur de scripts et éditeur de scénarios ouverts depuis le 2026-12-12 (voir le journal) ; « Navigateur de
   parties » ouvre le salon LAN. « Bataille rapide » ouvre directement la configuration (carte aléatoire), comme
   SetupWin ; les cartes Custom sont dans « Charger un scénario ». La barre « Dossier du jeu » reste.
 - « Charger un scénario » et « Charger une partie » ouvrent la fenêtre LoadWin de l'original depuis le 2026-12-12
@@ -1939,8 +1939,9 @@ Vérifié en lançant les outils, pas seulement en relisant ce fichier.
   jamais appliquée (`construct.cpp`, `peace = ... && false`) et test des quais `check_enemy_adjacent` absent ;
   déclarations de guerre automatiques des styles d'équipes après les rush rules et provocations (taunts) absentes ;
   IA : think_scout et think_civilian_transport absents.
-- **Menus encore absents** (réponse « pas encore disponible ») : éditeur de scénarios,
-  éditeur de scripts, QuickMatch, classements, GameSpy. Écran de configuration :
+- **Menus encore absents** (réponse « pas encore disponible ») : QuickMatch, classements, GameSpy. Éditeurs
+  (2026-12-12) : éditeur de scripts sans le débogueur ; éditeur de scénarios sans les modes Carte (nouvelle carte),
+  Ressources, Diplomatie et Déclencheurs (sélection, scénario, nations, relief, unités et bâtiments faits). Écran de configuration :
   manquent la description du scénario, la version, Options / Inviter, le chat MP, les mods, les styles d'équipes autres
   que Diplomatie / Équipes perso et les préréglages 6/7/8/10/11. La ligne « l'interface est terminée » de « Reste à
   faire » ne vaut que pour l'interface en jeu.
@@ -2128,8 +2129,8 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   - tourelles : restrictions de pivot (GraphicPieces.pivot_restrictions), Guy::set_all_pivots / reset_pivots et
     décalages de bouche (GraphicPieces::get_position, poses aux images d'événement). Le décalage change le point de
     départ, donc la durée de vol des projectiles. Chantier à part (données d'art, pose.cpp) ;
-  - menus et éditeurs absents (tests d'aptitude, parties sauvegardées complètes, éditeur de scripts et de scénarios,
-    éléments de l'écran de configuration) ;
+  - menus absents (QuickMatch, classements, GameSpy, éléments de l'écran de configuration) ; parties des éditeurs
+    absentes (débogueur de scripts ; modes Carte, Ressources, Diplomatie, Déclencheurs de l'éditeur de scénarios) ;
   - marqueurs TODO restants dans le code (aviation, sorts ciblés, routes de caravanes, falaises…), chacun avec sa
     référence de spec.
 
@@ -2192,3 +2193,34 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   même somme `f086a426` (sans les ordres : `c3d1f51e`). Capture de la liste vérifiée.
 - Contrôles : `ron-regression` 54/54, europe 3000 images déterministe, ctw-check sur les quatre cartes : code 0,
   `build-mac.sh` et build Windows : code 0 ; capture de la fenêtre de fin de partie (bouton actif) vérifiée.
+
+### 2026-12-12 — Éditeur de scripts et éditeur de scénarios
+
+- Éditeur de scripts (`apps/shared/scripteditor.cpp`, ScriptEditor / ScriptEditBox, `Data/scripteditor.xml`) :
+  Outils & extras > Éditeur de scripts. Barres d'outils de l'original (menus Fichier / Édition / Affichage, aller au
+  déclencheur ou au script, points d'arrêt, compiler ; les commandes du débogueur sont grisées), zone d'édition en
+  Courier 14 avec numéros de ligne, coloration (mots-clés, fonctions de `scriptfunctions.xml`, chaînes, commentaires),
+  plusieurs fichiers ouverts, annuler / rétablir, couper / copier / coller (presse-papiers du système, nouveau
+  `clipboard_text` dans platform), rechercher / remplacer, aller à la ligne, modèles « nouveau déclencheur / scénario »,
+  navigateur de fonctions. Compilation (F7) avec notre compilateur BHS, erreurs dans la fenêtre de sortie (un clic va à
+  la ligne). Les fichiers du jeu sont en lecture seule : « Enregistrer » écrit dans le dossier utilisateur `Scripts/`.
+  `tut5.bhs` compile : 0 erreur, 1 avertissement, 24 scripts, 105 déclencheurs. Les boutons utilisent les seuls
+  IFACETEXLOAD du SCRIPTEDITOR (le SCRIPTLOG du même fichier redéfinit TEX_WRAPPER_1).
+- Éditeur de scénarios (`apps/shared/editor.cpp`, ScenarioEditor / IFaceEditor*) : Outils & extras > Éditeur de
+  scénarios ouvre la LoadWin « Éditeur de scénario » (dossier Custom, plus « Mes scénarios ») ; le scénario s'ouvre
+  figé, sans brouillard, avec la barre IFACEEDITORMODES de l'original et un panneau par mode : Sélection (supprimer),
+  Scénario (caméra de départ, enregistrer sous), Nation (civilisation, couleur, humain / ordinateur, nom), Relief
+  (monter, baisser, aplanir, adoucir, taille du pinceau), Unités et Bâtiments (joueur ou Gaïa, liste des types, pose
+  sur la carte). Carte, Ressources, Diplomatie et Déclencheurs affichent un message (non faits).
+- Écriture des .scx (`engine/assets/scenario_write.cpp`) : reconstruit les blocs joueurs, objets, villes et relief
+  à partir du fichier d'origine (les autres blocs recopiés tels quels), gzip. Les objets gardent leur index de la
+  simulation (bâtiments à partir de 2000), les unités embarquées leur conteneur ; les animaux des fermes et des
+  troupeaux ne sont pas écrits (le chargement les recrée). Enregistrement dans `Scenarios/` du dossier utilisateur,
+  avec le .bhs du scénario s'il en a un. Test : europe enregistrée puis relue, mêmes bâtiments et unités
+  (scxdump identique), 0 objet sans graphique ; l'ordre de création n'est pas conservé, la simulation diverge donc
+  dès l'image 1 (déterministe).
+- Options de test : `--editor FICHIER`, `--menu scripteditor|editor`, `RON_EDITOR_MODE`, `RON_EDITOR_TYPE`,
+  `RON_EDITOR_SAVE`, `RON_SCRIPT_OPEN`, `RON_SCRIPT_COMPILE`. Captures vérifiées (modes, relief peint, Colisée posé
+  par clic, liste des scénarios).
+- Contrôles : `ron-regression` 55/55 (nouveau test d'aller-retour .scx), europe 3000 images déterministe, ctw-check
+  sur les quatre cartes : code 0, `build-mac.sh` et build Windows : code 0.

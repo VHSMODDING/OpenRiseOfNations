@@ -304,6 +304,7 @@ void UiRenderer::begin(int ui_w, int ui_h, float scale, int font_res_w) {
 			fonts_xml_ = fx;
 			fonts_.clear();
 			fonts_.resize(fonts_xml_.fonts.size());
+			file_fonts_.clear();
 		}
 		fonts_res_width_ = res_w;
 		fonts_scale_ = scale;
@@ -452,6 +453,18 @@ int UiRenderer::font_tag(const std::string& tag) {
 	return font(fonts_xml_.fonts[size_t(i)].size, fonts_xml_.fonts[size_t(i)].bits);
 }
 
+int UiRenderer::font_file(const std::string& file, const std::string& family, int size) {
+	const std::string key = file + "|" + std::to_string(size);
+	auto it = file_fonts_.find(key);
+	if (it != file_fonts_.end()) return it->second;
+	FontEntry e;
+	e.file = file, e.name = family, e.size = e.tex_size = size;
+	auto f = std::make_unique<UiFont>();
+	if (!files_ || !f->init(*files_, e, scale_)) return file_fonts_[key] = -1;
+	fonts_.push_back(std::move(f));
+	return file_fonts_[key] = int(fonts_.size()) - 1;
+}
+
 const FontMetrics* UiRenderer::font_metrics(int f) const {
 	return f >= 0 && size_t(f) < fonts_.size() && fonts_[size_t(f)] ? &fonts_[size_t(f)]->metrics() : nullptr;
 }
@@ -553,14 +566,14 @@ void UiRenderer::scroll(const XmlElement& rm, const IfaceRect& r, uint32_t tint)
 }
 
 int UiRenderer::text_width(int f, const std::string& utf8) {
-	if (f < 0 || !fonts_[size_t(f)]) return 0;
+	if (f < 0 || size_t(f) >= fonts_.size() || !fonts_[size_t(f)]) return 0;
 	int w = 0;
 	for (char32_t cp : utf8_to_utf32(utf8)) w += fonts_[size_t(f)]->advance(cp);
 	return w;
 }
 
 void UiRenderer::text(int f, const std::string& utf8, float x, float y, uint32_t c, uint32_t shadow, int sdx, int sdy) {
-	if (f < 0 || !fonts_[size_t(f)]) return;
+	if (f < 0 || size_t(f) >= fonts_.size() || !fonts_[size_t(f)]) return;
 	UiFont& font = *fonts_[size_t(f)];
 	const float s = font.scale();
 	auto run = [&](float ox, float oy, uint32_t col) {
@@ -580,7 +593,7 @@ void UiRenderer::text(int f, const std::string& utf8, float x, float y, uint32_t
 }
 
 void UiRenderer::text_scaled(int f, const std::string& utf8, float x, float y, float sc, uint32_t c, uint32_t shadow) {
-	if (f < 0 || !fonts_[size_t(f)]) return;
+	if (f < 0 || size_t(f) >= fonts_.size() || !fonts_[size_t(f)]) return;
 	UiFont& font = *fonts_[size_t(f)];
 	const float s = font.scale();
 	auto run = [&](float ox, float oy, uint32_t col) {

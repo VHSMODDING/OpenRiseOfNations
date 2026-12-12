@@ -218,6 +218,12 @@ public:
 	// playback); wantsPlayback: it was clicked, the app plays the recording once the game is closed.
 	bool playbackAvailable() const;
 	bool wantsPlayback() const { return _playbackAfterQuit; }
+	// The scenario editor (editor.cpp; ScenarioEditor / IFaceEditor* in the original): the scenario loaded paused and
+	// unfogged, edited in place (objects, players, terrain heights) and written back with ron::write_scenario.
+	bool startEditor(const std::string& path, std::string* error);
+	bool editing() const { return _editor; }
+	bool editorWantsQuit() const { return _edQuit; }
+	bool saveScenarioAs(const std::string& path, std::string* error);
 	int simFrame() const { return _game ? _game->frame : 0; }
 	uint32_t stateChecksum() { return _game ? netChecksum() : 0; }
 	uint32_t scriptChecksum();  // the scripts' objectives and presentation sequence (save / load checks)
@@ -683,6 +689,31 @@ private:
 	std::unique_ptr<savegame::Save> _playback;  // the recorded game being played back (startPlayback)
 	size_t _playbackNext = 0;
 	bool _playbackEnded = false, _playbackAfterQuit = false;
+	// The scenario editor (editor.cpp).
+	bool _editor = false, _edQuit = false, _edPainting = false;
+	int _edMode = 0, _edPlayer = 0, _edType = -1, _edTop = 0, _edTool = 0, _edBrush = 2;
+	std::string _edFile, _edAbs, _edStatus;
+	ron::Bytes _edOriginal;
+	ron::Scenario _edScen;
+	std::vector<std::pair<ron::IfaceRect, int>> _edButtons;
+	std::vector<int> _edTypes;
+	const ron::XmlElement* _edModesXml = nullptr;
+	std::function<void(const std::string&)> _edAsk;
+	std::string _edAskTitle, _edAskValue;
+	void editorTypes();
+	void editorRefresh();
+	std::string editorTypeName(int t) const;
+	void drawEditor();
+	void drawEditorAsk();
+	bool editorMouseDown(Pt p, bool right, uint32_t m);
+	void editorMouseDragged(Pt p);
+	void editorMouseUp(Pt p);
+	bool editorKey(const KeyEvent& e);
+	bool editorAskKey(const KeyEvent& e);
+	static bool modKey(uint32_t m);
+	void editorAction(int a);
+	void editorPlace(simd_float2 g);
+	void editorPaint(simd_float2 g);
 	savegame::Save makeSave(bool snapshot);
 	std::unique_ptr<ron::StringTables> _loc;  // translated_strings.xml (English), loaded on first use
 	const ron::StringTables& locStrings();

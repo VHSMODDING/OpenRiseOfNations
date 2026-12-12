@@ -70,6 +70,17 @@ std::string pick_folder(void* parent, const std::string& title, const std::strin
 	return p.URL.path.UTF8String;
 }
 
+std::string clipboard_text() {
+	NSString* s = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+	return s ? std::string(s.UTF8String) : std::string();
+}
+
+void set_clipboard_text(const std::string& utf8) {
+	NSPasteboard* pb = [NSPasteboard generalPasteboard];
+	[pb clearContents];
+	[pb setString:[NSString stringWithUTF8String:utf8.c_str()] forType:NSPasteboardTypeString];
+}
+
 bool open_url(const std::string& url) {
 	NSURL* u = [NSURL URLWithString:@(url.c_str())];
 	return u && [[NSWorkspace sharedWorkspace] openURL:u];

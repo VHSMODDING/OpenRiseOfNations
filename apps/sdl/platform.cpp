@@ -214,6 +214,15 @@ std::string pick_folder(void* parent, const std::string& title, const std::strin
 
 bool open_url(const std::string& url) { return SDL_OpenURL(url.c_str()) == 0; }
 
+std::string clipboard_text() {
+	char* t = SDL_GetClipboardText();
+	std::string s = t ? t : "";
+	if (t) SDL_free(t);
+	return s;
+}
+
+void set_clipboard_text(const std::string& utf8) { SDL_SetClipboardText(utf8.c_str()); }
+
 std::string exe_dir() {
 	char* base = SDL_GetBasePath();
 	std::string p = base ? base : "./";

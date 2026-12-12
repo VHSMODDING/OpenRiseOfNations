@@ -157,6 +157,9 @@ public:
 	// Fonts: FontFamily::get(size, style) / by LOOKUP tag. Returns a handle (or -1).
 	int font(int size, int style = -1);
 	int font_tag(const std::string& tag);
+	// A font outside fonts.xml (an element's FONT ttf_path: the script editor's Courier New), by game-relative file and
+	// pixel size; -1 if it cannot be read. Call it each frame: the index changes when the fonts are rebuilt.
+	int font_file(const std::string& file, const std::string& family, int size);
 	const FontMetrics* font_metrics(int f) const;
 	int text_width(int f, const std::string& utf8);
 	// Writes a line with its cell top at y (the original passes the bottom: top = y - FontHeight). A shadow colour with
@@ -216,7 +219,8 @@ private:
 	FontsXml fonts_xml_;
 	int fonts_res_width_ = -1;
 	float fonts_scale_ = 0;
-	std::vector<std::unique_ptr<UiFont>> fonts_;  // parallel to fonts_xml_.fonts (lazily created)
+	std::vector<std::unique_ptr<UiFont>> fonts_;  // parallel to fonts_xml_.fonts (lazily created), then font_file's
+	std::map<std::string, int> file_fonts_;       // font_file key -> index into fonts_
 	std::vector<Quad> quads_;
 	uint32_t seq_ = 0;
 	int w_ = 1024, h_ = 768;
