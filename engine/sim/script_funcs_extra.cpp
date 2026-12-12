@@ -173,6 +173,17 @@ void install_extra_funcs(ScriptHost& h) {
 	def_order("special_forces_sabotage", sf_spell(spell::kSabotage));
 	def_order("special_forces_sniper", sf_spell(spell::kSniper));
 	def_order("special_forces_counterintel", sf_spell(spell::kCounterintel));
+	// spy_bribe @9f8e40 (a valid target unit) / spy_pilfer @9f8dc0 (a valid target building): the spy (who, o) casts
+	// BRIBE / PILFER on (target who, target o).
+	auto spy_spell = [&g](int32_t t, bool unit) {
+		return [&g, t, unit](NativeCall& c) {
+			const int32_t tw = c.arg_int(2) - 1, to = c.arg_int(3);
+			if (unit ? !valid_unit(g, tw, to) : !valid_build(g, tw, to)) return make_int(-1);
+			return make_int(cast_spell(g, c.arg_int(0) - 1, c.arg_int(1), t, to, tw, -1, -1));
+		};
+	};
+	def_order("spy_bribe", spy_spell(spell::kBribe, true));
+	def_order("spy_pilfer", spy_spell(spell::kPilfer, false));
 	def_order("scout_counter_intel", [&g](NativeCall& c) {
 		const int32_t w = c.arg_int(0) - 1, tw = c.arg_int(2) - 1;
 		if (!live_leader(g, w) || !live_leader(g, tw) || !valid_unit(g, w, c.arg_int(1)) ||
@@ -212,7 +223,27 @@ void install_extra_funcs(ScriptHost& h) {
 		return make_int(1);
 	});
 
+	def_order("militia_to_citizen", [&g](NativeCall& c) {  // @a000c0: SpellType::cast_civilian on a militia unit
+		const int32_t w = c.arg_int(0) - 1, o = c.arg_int(1);
+		Unit* u = valid_unit(g, w, o);
+		if (!u || !unit_is(g, *u, ptype::kMilitia)) return make_int(-1);
+		clear_orders(g, *u);
+		cast_civilian(g, o, w);
+		return make_int(1);
+	});
+
 	// ---- craft points (mana)
+	def("unit_craft", [&g](NativeCall& c) {  // @9f6830: mana - mana_burn of the unit, at least 0
+		const Unit* u = valid_unit(g, c.arg_int(0) - 1, c.arg_int(1));
+		if (!u) return make_int(-1);
+		return make_int(std::max(0, unit_mana(g, *u) - u->mana_burn));
+	});
+	def("unit_max_craft", [&g](NativeCall& c) {  // @9f6ab0: the captain's mana
+		const int32_t w = c.arg_int(0) - 1;
+		if (!valid_unit(g, w, c.arg_int(1))) return make_int(-1);
+		const Unit* cap = unit_at(g, w, get_captain(g, w, c.arg_int(1)));
+		return make_int(cap ? unit_mana(g, *cap) : -1);
+	});
 	def("set_unit_craft", [&g](NativeCall& c) {  // @9f68a0: mana_burn = mana * (100 - percent) / 100 on the captain
 		const int32_t w = c.arg_int(0) - 1, o = c.arg_int(1), p = c.arg_int(2);
 		if (!valid_unit(g, w, o) || p < 0) return make_int(-1);
@@ -637,6 +668,7 @@ void install_extra_funcs(ScriptHost& h) {
 		ScriptEvent& e = push_event(g, ScriptEvent::kCamera);
 		e.a = CameraRequest::kNone;
 		e.text = "ui_hide_score";
+		pres(g).score_hidden = true;
 		return make_int(1);
 	});
 

@@ -1,0 +1,3 @@
+re/decomp/stubs2
+.*get_mapstyle.*
+.*play_sound_to.*

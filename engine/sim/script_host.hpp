@@ -58,7 +58,8 @@ public:
 
 	// ScenarioData script state (saved with ScenarioData, state-walk.md; save/load: TODO).
 	ScriptTimers timers;
-	std::array<int32_t, 31> find_counters{};  // ScenarioData::find_counters (the find_* builtins' resume slots)
+	std::array<int32_t, 31> find_counters{};
+	int32_t involved_cursor = 0;  // the LinkList cursor of ScenarioData::involved_objects (involved_id)  // ScenarioData::find_counters (the find_* builtins' resume slots)
 
 	// Presentation state and the seat-local input of the builtins (sim/script_ui.hpp).
 	ScriptPresentation pres;
@@ -86,6 +87,7 @@ public:
 		std::string name;
 		std::vector<std::pair<bhs::U16, bhs::U16>> attribs;
 		std::vector<std::shared_ptr<XmlNode>> children;
+		bhs::U16 text;  // XMLElement::get_text / set_text (file_read_text / file_write_text)
 	};
 	std::map<std::string, std::shared_ptr<XmlNode>> xml_files;
 	// ConquestGame::stored_ints / stored_strs (NamedArray, exact-name lookup): get_/set_ctw_int, get_/set_ctw_str,

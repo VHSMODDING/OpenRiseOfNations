@@ -54,6 +54,8 @@ struct ScenarioData {
 	std::array<std::vector<int32_t>, 8> objects_ignoring_orders{};
 	// set_attrition_free_point: per leader, tile circles {x, y, radius} where its units take no attrition.
 	std::array<std::vector<std::array<int32_t, 3>>, 8> attrition_free_points{};
+	// ScenarioData::extra_starting_locs (find_extra_starting_loc appends a wcoord; clear_extra_starting_locs empties it).
+	std::vector<std::array<int32_t, 2>> extra_starting_locs;
 	int32_t custom_time_limit = 0;  // set_time_limit (time_limit setting 8 = custom; 0 reads as 300)
 	bool buildings_free = false, units_free = false, techs_free = false, plunder = true;
 	uint32_t msg_color = 0x000000ffu, objective_color = 0xffffffffu, game_msg_color = 0xffffffffu;

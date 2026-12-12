@@ -73,6 +73,8 @@ int32_t num_inside(Game& g, const Object& ob, int32_t p) {
 	return n;
 }
 
+}  // namespace
+
 // ScenarioFuncSet::find_objects @9e2a80 with Objects::find_units @65a620 / find_builds @65a120: the leader's objects
 // near (x, y) (world corner of the tile, as the callers pass t * 192), radius dist * 192, of type t (< 0: any).
 // Units first, then buildings, appended to `out` in the searches' order. Returns the count.
@@ -142,6 +144,8 @@ int32_t find_objects(Game& g, int32_t who, int32_t x, int32_t y, int32_t t, int3
 	}
 	return int32_t(out.size());
 }
+
+namespace {
 
 // The military / unit-category searches of find_military @9eb5a0 & co: from counter + 1 (0 when out of range),
 // wrapping at unit_mark, the next live on-map captain passing `pred`; the counter is reset to 0 on a miss.

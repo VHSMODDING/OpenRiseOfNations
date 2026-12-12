@@ -239,8 +239,13 @@ void install_script_funcs(ScriptHost& h) {
 	def("is_victory_territory", [&g](NativeCall&) { return make_int(g.info.victory == 7); });
 	def("is_victory_wonder", [&g](NativeCall&) { return make_int(g.info.victory == 6); });
 	def("is_conquest_scenario", [&g](NativeCall&) { return make_int(g.ctw ? 1 : 0); });
-	// get_mapstyle (map_styles[world.map_style].name): TODO(world) the map style is not kept by the loader.
-	def("get_mapstyle", [](NativeCall&) { return make_string(U16()); });
+	// get_mapstyle @9e4cc0: map_styles[World+0x30] at Category +0x14 (the key). World+0x30 is the resolved map
+	// style (random games record it there, replay-spec): GameInfo::map_style here.
+	def("get_mapstyle", [&g](NativeCall&) {
+		const CategoryList* cl = g.rules ? g.rules->category_list("map_styles") : nullptr;
+		const size_t k = g.info.map_style;
+		return make_string(cl && k < cl->items.size() ? U16(cl->items[k].key) : U16());
+	});
 
 	// ---- common scenario queries (beyond the AI set)
 	def("time_min", [&g](NativeCall&) { return make_int(g.tick / 60); });
@@ -754,6 +759,7 @@ void install_script_funcs(ScriptHost& h) {
 	sf::install_order_funcs(h);
 	sf::install_ui_funcs(h);
 	sf::install_extra_funcs(h);
+	sf::install_more_funcs(h);
 }
 
 }  // namespace ron::sim

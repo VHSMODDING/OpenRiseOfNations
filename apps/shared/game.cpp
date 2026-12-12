@@ -6405,6 +6405,24 @@ scriptview::Callbacks MapRenderer::scriptCallbacks() {
 		me->_selected.clear(), me->_selectedBuilds.clear();
 		me->selectionChanged();
 	};
+	cb.select_objects = [weakSelf](int who, const std::vector<int>& ids) {
+		MapRenderer* me = weakSelf;
+		if (!me || !me->_game) return;
+		me->_selected.clear(), me->_selectedBuilds.clear();
+		for (int o : ids) {
+			if (o < 0) continue;
+			if (o < ron::sim::kUnitLimit) me->_selected.push_back({who, o});
+			else me->_selectedBuilds.push_back({who, o});
+		}
+		if (!me->_selected.empty()) me->_selectedBuilds.clear();  // never mixed
+		me->selectionChanged();
+	};
+	cb.show_score = [weakSelf](bool shown) {
+		MapRenderer* me = weakSelf;
+		if (!me) return;
+		me->_statShown = shown;
+		if (shown) me->_statMode = 0;
+	};
 	cb.pause = [weakSelf](bool on) {
 		MapRenderer* me = weakSelf;
 		if (me && !me->_headless) me->_paused = on;

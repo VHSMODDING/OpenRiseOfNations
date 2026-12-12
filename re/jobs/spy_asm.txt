@@ -1,0 +1,3 @@
+re/decomp/misc_sf2
+ScenarioFuncSet::spy_bribe.*
+ScenarioFuncSet::spy_pilfer.*

@@ -1,0 +1,4 @@
+re/decomp/misc_sf2
+RunTimeEnv::get_curr_filename.*
+ScenarioFuncSet::file_exists.*
+^file_exist$

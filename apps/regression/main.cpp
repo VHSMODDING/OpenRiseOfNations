@@ -106,6 +106,23 @@ int main(int argc, char** argv) {
   g->scripts = std::make_unique<ScriptHost>(*g); g->scripts->rt.files.push_back(std::move(file));
   before = checksum(); g->scripts->rt.files[0]->scripts[0].static_vars[0]->i = 2;
   check(checksum() != before, "checksum detects script variables");
+  {
+    ScriptHost& sh = *g->scripts;
+    auto I = [&](const char* n, std::initializer_list<int> v) { return bhs::value_int(call(sh, n, v).get()); };
+    const Leader& l0 = g->leaders[0];
+    check(I("at_least_pop", {1, l0.control}) == 1 && I("less_than_pop", {1, l0.control}) == 0 &&
+          I("at_least_age", {9, 0}) == -1 && I("get_current_age", {1}) == l0.age + 1,
+          "threshold and age builtins read the leader");
+    check(I("num_human_players", {}) + I("num_ai_players", {}) > 0, "player counts");
+    call(sh, "set_msg_time", {5}); call(sh, "scrolling_lock_manual", {}); call(sh, "zooming_lock_shortcuts", {});
+    check(g->scen.msg_time == 100 && (sh.pres.scroll_lock_flags & 1) && (sh.pres.zoom_lock_flags & 2),
+          "message time and camera lock builtins");
+    call(sh, "start_screen_arrow", {10, 10}); call(sh, "add_arrow_point", {50, 40});
+    const size_t arrows = sh.pres.arrows.size();
+    check(I("draw_arrow_curve", {0}) == 0 && sh.pres.arrows.size() == arrows + 1 && sh.pres.arrows.back().pts.size() == 2,
+          "curved arrow builtins");
+    check(I("was_attacked", {1, 2, 0}) == 0 && I("get_percent_explored", {1}) >= 0, "attack stamps and exploration");
+  }
   g = make();
   leader_set_diplo(*g, 0, 1, 2);
   check(g->game_over, "last alliance triggers victory");

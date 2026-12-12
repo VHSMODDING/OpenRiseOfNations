@@ -1,0 +1,2 @@
+re/decomp/misc_sf2
+^get_color_by_name.*

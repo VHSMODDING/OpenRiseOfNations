@@ -399,6 +399,91 @@ void install_order_funcs(ScriptHost& h) {
 		if (!u) return make_int(-1);
 		return make_int(int32_t(u->unit_masks & umask::kMarchRunning));
 	});
+
+	// ---- queued group moves: group_waypoint_order @9fb020 (MOVE_TO), group_explore_order @9fb0b0 (EXPLORE_TO),
+	// group_patrol_order_queue @9fb250 (Group::action_patrol), all QUEUE_LAST.
+	auto queued_move = [&g](int32_t orders) {
+		return [&g, orders](NativeCall& c, Group& gr) {
+			const int32_t x = c.arg_int(1), y = c.arg_int(2);
+			if (!tile_ok(g, x, y)) return make_int(-1);
+			if (gr.num != 0)
+				group_action_move_to(g, gr, tile_centre(x), tile_centre(y), kQueueLast, false, 0, orders, 1, -1, -1, 0);
+			return make_int(gr.num);
+		};
+	};
+	families("group_waypoint_order", queued_move(kMoveTo));
+	families("group_explore_order", queued_move(kExploreTo));
+	families("group_patrol_order_queue", [&g](NativeCall& c, Group& gr) {
+		const int32_t x = c.arg_int(1), y = c.arg_int(2);
+		if (!tile_ok(g, x, y)) return make_int(-1);
+		if (gr.num != 0) group_action_patrol(g, gr, tile_centre(x), tile_centre(y), kQueueLast);
+		return make_int(gr.num);
+	});
+	// group_garrison_order: the Group body @9fb380 takes the target leader as a player number; the named @9fa780 and
+	// default-group @4cdf30 / @4cdfa0 bodies pass it already minus one, so their target is the player number minus
+	// two (kept: the original's behaviour). (who, building_o) targets the group owner's own player number.
+	auto garrison_body = [&g](Group& gr, int32_t tw_number, int32_t to) {
+		const int32_t tw = tw_number - 1;
+		if (!live_leader(g, tw) || !valid_object(g, tw, to)) return make_int(-1);
+		if (gr.num != 0) group_action_garrison(g, gr, to, tw, kQueueNew, 0);
+		return make_int(gr.num);
+	};
+	auto named_group = [&g](const U16& name) -> Group* {
+		const int32_t gi = g.scen.find_group(name);
+		if (gi < 0) return nullptr;
+		ScenarioData::Group& sg = g.scen.groups[size_t(gi)];
+		return create_game_group(g, sg.who, sg.ids);
+	};
+	def("group_garrison_order", [named_group, garrison_body](NativeCall& c) {  // (int who, int building_o)
+		Group* gr = named_group(unnamed(c.arg_int(0)));
+		return gr ? garrison_body(*gr, c.arg_int(0) - 1, c.arg_int(1)) : make_int(-1);
+	}, 0);
+	def("group_garrison_order", [named_group, garrison_body](NativeCall& c) {  // (int who, int building_who, int building_o)
+		Group* gr = named_group(unnamed(c.arg_int(0)));
+		return gr ? garrison_body(*gr, c.arg_int(1) - 1, c.arg_int(2)) : make_int(-1);
+	}, 1);
+	def("group_garrison_order", [named_group, garrison_body](NativeCall& c) {  // (string name, int who, int object_o)
+		Group* gr = named_group(c.arg_str(0));
+		return gr ? garrison_body(*gr, c.arg_int(1) - 1, c.arg_int(2)) : make_int(-1);
+	}, 2);
+	def("group_garrison_order", [&g, garrison_body](NativeCall& c) {  // (UnitGroup, int who, int object_o)
+		int32_t who;
+		std::vector<int32_t> ids;
+		if (!unit_group_arg(c, 0, &who, &ids)) return make_int(-1);
+		Group* gr = create_game_group(g, who, ids);
+		return gr ? garrison_body(*gr, c.arg_int(1), c.arg_int(2)) : make_int(-1);
+	}, 3);
+
+	def("unit_explore_order", [move_one](NativeCall& c) { return move_one(c, kExploreTo, true); });  // @9f74c0
+
+	// air_unit_return_order @9f88d0: a valid plane, set_group(-1), pushed alone, Group::action_return (the planes
+	// in the air fly back to their base).
+	def("air_unit_return_order", [&g, one](NativeCall& c) {
+		const int32_t w = c.arg_int(0) - 1, o = c.arg_int(1);
+		Unit* u = valid_unit(g, w, o);
+		if (!u || !is_plane_unit(*u)) return make_int(-1);
+		one(w, o);
+		if (u->on_map()) add_return_order(g, *u);
+		return make_int(1);
+	});
+	// air_base_recall_order @9f89e0: a valid building that carries aircraft; Group::action_recall @6fa7e0 sends home
+	// the airborne planes whose order belongs to it (home base oxx / whose).
+	def("air_base_recall_order", [&g](NativeCall& c) {
+		const int32_t w = c.arg_int(0) - 1, o = c.arg_int(1);
+		Build* b = valid_build(g, w, o);
+		if (!b || !carries_air(g, *b)) return make_int(-1);
+		push_one(g, w, o);
+		const int32_t mark = g.objects[size_t(w)].unit_mark;
+		for (int32_t k = 0; k < mark; k++) {
+			Unit* u = unit_at(g, w, k);
+			if (!u || !(u->flags & objflag::kValid) || !u->on_map() || !is_plane_unit(*u) || u->orders.empty()) continue;
+			const Order& ord = u->orders.front();
+			if ((ord.type == kStrafe || ord.type == kAirPatrol || ord.type == kAirAttackGround) && ord.oxx == o &&
+			    ord.whose == w)
+				add_return_order(g, *u);
+		}
+		return make_int(1);
+	});
 }
 
 }  // namespace sf
