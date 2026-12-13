@@ -673,7 +673,8 @@ void objects_process_all(Game& g) {
 }
 
 void objects_inc_time(Game& g) {
-	// TODO(frame-spec 7): Nuke::do_damage, goods, Farms, Doober, Surf.
+	// Objects::inc_time @65db70 (frame-spec 7): units, buildings, ammo, Nuke::do_damage, corpses, Farms (Doober and Surf
+	// are presentation).
 	for (int32_t who = 0; who < kNumLeaders; who++) {
 		if (!(g.leaders[size_t(who)].flags & leaderflag::kValid)) continue;
 		for (int32_t o = 0; o < g.objects[size_t(who)].unit_mark; o++) {

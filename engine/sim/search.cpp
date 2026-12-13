@@ -7,6 +7,7 @@
 #include "sim/search.hpp"
 
 #include "sim/compass.hpp"
+#include "sim/ai.hpp"
 #include "sim/game.hpp"
 #include "sim/movement.hpp"
 #include "sim/placement.hpp"
@@ -22,17 +23,9 @@ bool valid_on_map_unit(const Object* ob) {
 	return ob && ob->is_unit && ob->alive() && static_cast<const Unit*>(ob)->on_map();
 }
 
-// Search::valid_filter: only the filters the movement code passes are ported.
+// Search::valid_filter @67dbb0: the full port (ai_setup.cpp, every case of the jump table @67e57c).
 bool valid_filter(const Game& g, int32_t cand_who, int32_t cand_o, int32_t o, int32_t who, int32_t filter) {
-	(void)g;
-	switch (filter) {
-	case kFilterNotMe:
-		return !(cand_o == o && cand_who == who);
-	default:
-		// TODO(search.obj): FILTER_TYPE .. FILTER_GOV_HERO (Search::valid_filter jump table @0067e57c). The movement
-		// callers only use FILTER_ALL and FILTER_NOT_ME.
-		return true;
-	}
+	return search_valid_filter(g, cand_who, cand_o, o, who, filter);
 }
 
 // The filter step of the searches: FILTER_ALL and indices outside 1..23 pass.

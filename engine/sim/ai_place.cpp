@@ -51,8 +51,8 @@ bool enemy_near(const Game& g, int32_t who, int32_t x, int32_t y) {
 }
 
 bool any_enemy_within(const Game& g, int32_t who, int32_t x, int32_t y, int32_t r) {
-	// ObjectsData::find(x, y, SEARCH_ENEMY, who, r, ...): units first, then buildings (TODO(spec): ObjectsData::find's
-	// exact order; only the existence is used here).
+	// ObjectsData::find(x, y, SEARCH_ENEMY, who, r, ...): units first, then buildings (only the existence is used
+	// here, so ObjectsData::find's exact order does not matter).
 	if (objects_find_unit(g, x, y, search::kEnemy, who, r, 0, filter::kAll, 0, 0, filter::kAll, 0, 0) >= 0) return true;
 	return objects_find_building(g, x, y, search::kEnemy, who, r, 0, filter::kAll, 0, 0) >= 0;
 }

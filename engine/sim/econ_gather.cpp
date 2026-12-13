@@ -55,7 +55,7 @@ int32_t count_inside_type(const Game& g, const Object& ob, int32_t t, bool no_de
 
 // Doober::add_hold_doober / remove_hold_doobers: the hold slot index stored in the unit (+0x86). The doober itself is
 // presentation; the slot is the first free one (the original frees a slot after its fade-out, a render-side timer:
-// here at once, TODO(doobers)).
+// here at once; Doober objects are presentation).
 void add_hold_doober(Game& g, Unit& u) {
 	size_t i = 0;
 	while (i < g.hold_doobers.size() && g.hold_doobers[i]) i++;
@@ -1229,7 +1229,7 @@ void farms_add_animals(Game& g, int32_t farm) {
 		a->animal_ox = int16_t(f.o);
 		a->animal_whom = int16_t(f.who);
 		a->animal_aid = int8_t(i);
-		// TODO(animals): Animal::think_farm_animal (farm animals wander in their pen).
+		// (The pen animal then wanders: Animal::think_farm_animal, animals.cpp.)
 	}
 }
 

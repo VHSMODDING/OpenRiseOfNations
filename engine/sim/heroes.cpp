@@ -58,7 +58,7 @@ int32_t heroes_init(Game& g, int32_t who, int32_t o) {
 	return slot;
 }
 
-// Heroes::close_hero @73a480: the hero's running spells end (Caster::process_spells with `all`: TODO(spells)), the
+// Heroes::close_hero @73a480: the hero's running spells end (Caster::process_spells with `all`), the
 // slot is freed and the mark drops over trailing free slots.
 void heroes_close(Game& g, int32_t who, int32_t slot) {
 	auto& v = g.heroes[size_t(who)];

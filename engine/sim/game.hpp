@@ -76,7 +76,7 @@ struct Leader {
 	std::array<uint8_t, 3> ctw_wonders_started{};     // +0x6d84: CtW wonders (bit type - 0x20e) laid out in the battle
 	int32_t science = 0;   // LeaderDataEncrypt.epoch[3]: the science epoch (techs 551..557 held)
 	int32_t city_num = 0;  // cities owned (has_tribe_bonus: a nomad without a city has no bonuses)
-	// +0x125e reg_cities / +0x12de reg_forts: allied cities and forts per land region (was_seen). TODO(territory).
+	// +0x125e reg_cities / +0x12de reg_forts: allied cities and forts per land region (was_seen), counted by the AI strategy pass (ai_strategy.cpp).
 	std::array<int16_t, 64> reg_cities{}, reg_forts{};
 	std::array<int16_t, kEndUnits - kUnits> num_units{};  // +0x56fe..: alive units per type (FOUCHE, PTOLEMY, THECEO)
 	std::vector<int32_t> oil_patches;  // +0x6e88: goods found on OIL wcoords (World::reveal_fog)
@@ -569,8 +569,8 @@ public:
 		int32_t tx = 0, ty = 0, radius = 0;  // tcoords
 	};
 	std::array<uint8_t, 8> scen_ally_mask{};                  // ScenarioData::ally_mask (add_visibility)
-	// ScenarioData::diplomacy_setting (Leader::diplomacy: 1 no AI diplomacy, 2 accept, 3 refuse). TODO(script): the
-	// scenario natives that set it are not ported (always 0).
+	// ScenarioData::diplomacy_setting (Leader::diplomacy: 1 no AI diplomacy, 2 accept, 3 refuse). Set by the
+	// scenario natives diplomacy_set_* (script_funcs_more.cpp / script_funcs_mutate.cpp).
 	std::array<uint8_t, 8> scen_diplomacy_setting{};
 	std::array<std::vector<RevealPoint>, 8> reveal_points{};  // ScenarioData::reveal_points (add_reveal_point)
 

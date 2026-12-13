@@ -2384,3 +2384,19 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   Large Town, faute de bibliothèque placée par le générateur ; à revoir quand `mapgen` placera les bâtiments de départ).
 - #2 (capacité de l'université) et #4 (bâtisseurs hors du chantier) étaient déjà corrigés sur `main` : fermées.
 - `ron-regression` 60/60, `ron-prod-check` identique à `main`.
+
+### 2026-12-13 — Tri des TODO de la simulation (lot 0)
+
+- Release v1.0.1 publiée (dmg universel et zip Windows). Auteur des commits réécrit en VHSMODDING (main et v1.0.0
+  poussés en force, le commit d'origine de Ben Wright inchangé).
+- `engine/sim` : 117 TODO, puis 86 après le tri. Liste par lot dans `docs/sim-todo.md` (sorts ciblés, aviation,
+  transports, armées IA, combat, économie, monde / CtW).
+- Bug corrigé : la posture d'un groupe de bâtiments ne changeait jamais, car `object_stance_type` rendait NONE pour un
+  bâtiment. `groups.cpp` utilise maintenant `build_stance_type` (BuildTypeData::get_stance_type @6396c0).
+- `search.cpp` : le `valid_filter` partiel de la recherche de mouvement délègue au port complet (`ai_setup.cpp`).
+  Comportement identique, car les appelants passent ALL / NOT_ME.
+- Une quinzaine de TODO périmés sont réécrits (soins, territoire, plafond des caravanes, scripts de diplomatie,
+  `reg_cities`, état des scripts sauvegardé, compteurs de garnison, sorts d'un héros qui meurt, inc_time). Une
+  douzaine deviennent des notes (mode d'équilibrage `semaphore`, `ai_speed`, tables non relevées, présentation).
+- Vrais défauts trouvés en passant, à traiter dans leurs lots : les entiers stockés de CtW ne passent pas entre la
+  campagne et ses batailles (lot 7), l'embargo nucléaire est toujours désactivé (lot 6).

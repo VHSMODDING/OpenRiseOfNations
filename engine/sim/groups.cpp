@@ -1,10 +1,9 @@
 // Groups and group moves (docs/orders-spec.md sections 1-2, docs/movement-spec.md section 11).
 //
-// Status (see the TODO markers): the Group / Groups slot logic (clear, add, kill, get_num, get_num_cap, normalize,
-// find_leader, find_role, compute_speed, sort, push_group, get_open_slot, copy_group, process), FormData::type_cat,
-// update_positions, HALT, the unit side of group moves (add_group_move_order, ungroup_move_order,
-// Unit::kill_group_move with the original's iterator behaviour) are ports. Formation layout (compute_form), the full
-// action_move_near (split, insert pattern, group path), STANCE, FORM and do_group_move are reduced stubs for now.
+// Ported: the Group / Groups slot logic (clear, add, kill, get_num, get_num_cap, normalize, find_leader, find_role,
+// compute_speed, sort, push_group, get_open_slot, copy_group, process), FormData::type_cat, update_positions, HALT,
+// STANCE, FORM, action_move_near (split, group path) with Group::compute_form (forms.cpp), do_group_move and the unit
+// side of group moves (add_group_move_order, ungroup_move_order, Unit::kill_group_move).
 #include "sim/groups.hpp"
 #include "sim/spells.hpp"
 #include "sim/garrison.hpp"
@@ -578,11 +577,11 @@ int32_t unit_type_stance_type(const Type& t) {
 	if (t.type == 0x32 || t.type == 0x33 || t.type == 0x34 || t.type == 0x35) return kStanceWorker;
 	return (t.unit_flags2 & 6) == 2 ? kStanceCaster : kStanceNone;
 }
-// ObjectData vtable +0x108 get_stance_type. Buildings: BuildTypeData::get_stance_type @6396c0 needs
-// is_training_building / is_city / is_fort (TODO(buildings)); NONE for now.
-int32_t object_stance_type(const Object* ob) {
+// ObjectData vtable +0x108 get_stance_type: UnitTypeData::get_stance_type @61d350 for units,
+// BuildTypeData::get_stance_type @6396c0 for buildings (production.hpp).
+int32_t object_stance_type(const Game& g, const Object* ob) {
 	if (!ob || !ob->ptype) return kStanceNone;
-	return ob->is_unit ? unit_type_stance_type(*ob->ptype) : kStanceNone;
+	return ob->is_unit ? unit_type_stance_type(*ob->ptype) : build_stance_type(g, ob->type);
 }
 
 // GroupData::get_stance_type @70d370.
@@ -590,11 +589,11 @@ int32_t group_stance_type(Game& g, const Group& gr) {
 	if (gr.num <= 0) return kStanceNone;
 	int32_t lo = gr.buildings ? gr.list[0] : find_leader_o(g, gr, nullptr);
 	if (lo < 0) return kStanceNone;
-	int32_t st = object_stance_type(obj_at(g, gr.who, lo));
+	int32_t st = object_stance_type(g, obj_at(g, gr.who, lo));
 	if (st == kStanceNone || st == kStanceCaster) {
 		bool caster = false;
 		for (int32_t i = 0; i < gr.num; i++) {
-			st = object_stance_type(obj_at(g, gr.who, gr.list[size_t(i)]));  // no validity test in the original
+			st = object_stance_type(g, obj_at(g, gr.who, gr.list[size_t(i)]));  // no validity test in the original
 			if (st != kStanceNone) {
 				if (st != kStanceCaster) return st;
 				caster = true;
@@ -623,7 +622,7 @@ int32_t group_stance_option(Game& g, const Group& gr) {
 	std::array<int32_t, 8> cnt{};
 	for (int32_t i = 0; i < gr.num; i++) {
 		const Object* ob = obj_at(g, gr.who, gr.list[size_t(i)]);
-		if (!ob || !ob->alive() || object_stance_type(ob) != st) continue;
+		if (!ob || !ob->alive() || object_stance_type(g, ob) != st) continue;
 		const int32_t v = gr.buildings ? static_cast<const Build*>(ob)->stance : static_cast<const Unit*>(ob)->stance;
 		if (v >= 0 && v < int32_t(cnt.size())) cnt[size_t(v)]++;  // (the original indexes unchecked)
 	}
@@ -882,12 +881,12 @@ void group_action_stance(Game& g, Group& gr, int32_t s) {
 		Object* ob = obj_at(g, gr.who, gr.list[size_t(i)]);
 		if (!ob || !ob->alive()) continue;
 		if (!ob->is_unit) {
-			if (object_stance_type(ob) != st) continue;
+			if (object_stance_type(g, ob) != st) continue;
 			static_cast<Build*>(ob)->stance = int8_t(s);
 			continue;
 		}
 		Unit& u = *static_cast<Unit*>(ob);
-		if (object_stance_type(ob) != st || is_plane(u)) continue;
+		if (object_stance_type(g, ob) != st || is_plane(u)) continue;
 		u.stance = int8_t(s);
 		u.flags |= objflag::kNewThink;
 		if (st != kStanceCombat) continue;

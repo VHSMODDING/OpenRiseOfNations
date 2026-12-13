@@ -26,7 +26,7 @@ void unit_action_come_out(Game& g, Unit& u);                                    
 // (a building then ejects one per frame); clear = orders cleared (else kept: back to work).
 void object_eject_contents(Game& g, Object& ob, int32_t kill, int32_t only_type, int32_t clear);
 // Object::remove_from_inside @6480f0: unlinks a carried unit from its container's chain and puts it back on the map
-// (queues.cpp; the gatherer counts of Leader +0xa28.. for gather buildings are not kept: TODO).
+// (queues.cpp; the Leader +0xa28.. in-building counters: count_in_building).
 void remove_from_inside(Game& g, Unit& u);
 // ObjectData::can_carry(AIR): airbases, missile silos and carriers.
 bool carries_air(const Game& g, const Object& ob);

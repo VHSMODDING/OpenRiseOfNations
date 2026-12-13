@@ -28,7 +28,8 @@ bool has_market(const Game& g, int32_t who) {
 	return false;
 }
 
-// LeaderData::get_nuke_embargo @6d52c0 (waived by SPACEPROGRAM). TODO(nukes): no nukes are simulated.
+// LeaderData::get_nuke_embargo @6d52c0 (waived by SPACEPROGRAM). TODO(nukes): nukes are simulated now, but the embargo is
+// not ported (always off).
 bool nuke_embargo(const Game& g, int32_t who) {
 	(void)g;
 	(void)who;

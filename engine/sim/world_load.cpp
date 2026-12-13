@@ -341,7 +341,7 @@ ObjectStats place_objects(World& w, const Scenario& s, const Rules& rules) {
 		st.unit_cells += unit_footprint(w, rules.types[size_t(ti)], u.cx, u.cy, true);
 	}
 	// Buildings first, then cities (the order re/tools/worlddump.mjs uses; Scenario::buildings is in file order, cities
-	// first). TODO(world-spec): the original reads chunk 7 (cities) before chunk 5; the grid result is the same unless
+	// first). Note: the original reads chunk 7 (cities) before chunk 5; the grid result is the same unless
 	// footprints overlap.
 	for (int pass = 0; pass < 2; pass++)
 	for (const ScenarioBuilding& b : s.buildings) {

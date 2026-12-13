@@ -339,7 +339,7 @@ void leader_action_attack(Game& g, int32_t who, int32_t b, int32_t k, int32_t v)
 
 void leader_diplomacy(Game& g, int32_t who) {
 	Leader& L = LD(g, who);
-	// 10.1.1: co-op seats (flags & 4 | 8) included. TODO(victory): semaphore byte1 & 2 (not modelled).
+	// 10.1.1: co-op seats (flags & 4 | 8) included. Note: semaphore byte1 & 2 (balance-test mode) is never set.
 	if ((L.flags & leaderflag::kHuman) || g.ai_off) return;
 	int32_t topScorer = -1, best = 0, nAbove = 0, nNonAllied = 0;
 	for (int32_t k = 0; k < 8; k++) {

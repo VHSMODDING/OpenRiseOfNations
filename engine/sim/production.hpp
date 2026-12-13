@@ -109,7 +109,7 @@ int32_t get_ships_speed_upgrade(const Game& g, int32_t who);     // 748..750
 int32_t get_vehicle_speed_upgrade(const Game& g, int32_t who);   // 760..762
 int32_t get_building_hp_upgrade(const Game& g, int32_t who);     // 757..759
 bool check_population(const Game& g, int32_t who, int32_t t);    // LeaderData::check_population @6e1330
-int32_t get_caravan_limit(const Game& g, int32_t who, int32_t p);  // @6dca50 (TODO: bonuses)
+int32_t get_caravan_limit(const Game& g, int32_t who, int32_t p);  // @6dca50
 int32_t get_units(const Game& g, int32_t who, int32_t t, int32_t p);  // LeaderData::get_units @6e07d0
 // Leader bookkeeping (production-spec 6.10).
 void track_unit_type(Game& g, int32_t who, int32_t t, int32_t d, int32_t o);  // Leader::track_unit_type @6e0dd0

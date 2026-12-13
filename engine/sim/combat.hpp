@@ -150,7 +150,7 @@ int32_t sum_rules_cost(const Game& g, int32_t type);
 void object_die(Game& g, Object& ob, int32_t death, int32_t gpiece, float deg);
 // Unit::close @60ee50 with Object::close @647160 (death animation draws, uber-chain relink, corpses).
 void unit_close(Game& g, Unit& u, int32_t death, int32_t gpiece, float deg);
-// Building death (Build::close / Wall::close / Object::close; queues, cities and contents: TODO).
+// Building death (Build::close / Wall::close / Object::close; queues, cities, wonders: build_close_production).
 void build_close(Game& g, Build& b, int32_t death);
 // Object::close @647160 (the alive part: leave the world, lower the slot marks, hold the slot; flags = 0).
 void object_close(Game& g, Object& ob, int32_t death);
@@ -222,7 +222,7 @@ void do_group_attack_to_scan(Game& g, Unit& u, Order& m);  // the combat half of
 void group_action_attack(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t mandatory, QueuePos q, int32_t ignore);
 void group_distribute_attack(Game& g, Group& gr, int32_t ox, int32_t whom);
 bool group_is_attacking_near(Game& g, Group& gr, int32_t x, int32_t y);
-bool group_is_attacking_to(Game& g, Group& gr);  // Group::is_attacking_to (TODO: spec; see combat_orders.cpp)
+bool group_is_attacking_to(Game& g, Group& gr);  // Group::is_attacking_to @70ea70 (combat_orders.cpp)
 bool group_member(const Game& g, const Group& gr, int32_t o, int32_t who);  // GroupData::member(o, who, 1)
 
 // ---------------------------------------------------------------- firing (combat-spec 4)
@@ -250,6 +250,6 @@ int32_t get_garrison_arrows(const Game& g, const Build& b);  // BuildData::get_g
 int32_t get_shot(const Game& g, const Object& b);     // BuildData::get_shot @62dd90
 
 // ---------------------------------------------------------------- per-frame unit counters (combat-spec 7.1)
-void process_healing(Game& g, Unit& u);                    // Unit::process_healing @5e0670 (TODO: most branches)
+void process_healing(Game& g, Unit& u);                    // Unit::process_healing @5e0670 (combat_fight.cpp)
 
 }  // namespace ron::sim

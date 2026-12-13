@@ -75,7 +75,7 @@ bool invalid(const Game& g, const Unit& u, int32_t tx, int32_t ty, bool wlevel =
 // ObjectData::num_inside(0) != 0 (decoys count 0, governor heroes 1, other captains their control cost).
 static bool has_passengers(Game& g, const Unit& u) { return num_inside(g, u, 0) != 0; }
 
-// GameAccess::ai_speed (a game-speed multiplier for AI testing). TODO(game options): always 1 here.
+// GameAccess::ai_speed (a game-speed multiplier for AI testing). Note: an AI test option, always 1 in a game.
 constexpr int32_t kAiSpeed = 1;
 
 }  // namespace

@@ -43,9 +43,9 @@ namespace {
 
 // Constants byte offsets (struct Constants; GuyData::turn_speed @5de340 reads +0x8/+0xc, set_anim +0x4).
 constexpr uint32_t kCUnitMoveSpeed = 0x4, kCUnitTurnSpeed = 0x8, kCUnitPackTurnBonus = 0xc;
-// TODO: GameAccess::ai_speed (game option; Guy::move multiplies crew steps by it when > 1). 1 = normal.
+// Note: GameAccess::ai_speed (AI test option, never set in a game; Guy::move multiplies crew steps by it when > 1). 1 = normal.
 constexpr int32_t kAiSpeed = 1;
-// TODO: global land_height (#NEW_TERRAIN_CONST, stock 10) used when the terrain has no height grid.
+// Note: global land_height (#NEW_TERRAIN_CONST, stock 10) used when the terrain has no height grid.
 constexpr float kLandHeight = 10.0f;
 // TerrainOut +0x4b7c: tiles per wcoord.
 constexpr int32_t kTilesPerW = 4;
@@ -165,7 +165,7 @@ int32_t curr_uber_size(const Game& g, const Unit& u) {
 
 // ObjectsData::find(x, y, SEARCH_NON_ALLIED, who, range, FILTER_ALL, ...) == -1 @65c6b0, as used by the group idle:
 // no alive object of players 0..7 that the searcher is not allied with, linked in the wcoord lists, within
-// vector_dist `range`. Approximation (TODO): the original only scans the wcoords of circle_x/circle_y (radius table
+// vector_dist `range`. Approximation (note): the original only scans the wcoords of circle_x/circle_y (radius table
 // not dumped, movement-spec open question 7), uses Search::valid_search for the diplomacy test, and also writes
 // objects+0x1fc / +0x200 (the latter is read by invalid_loc).
 bool no_non_allied_near(const Game& g, const Unit& u, int32_t range) {
@@ -1078,7 +1078,7 @@ void guy_set_anim(Game& g, Unit& u, Guy& gy, int32_t anim, int32_t p2, int32_t p
 					chosen += 4;
 					if (chosen == kAnimWalkToOre && c->inside_down != -1) {
 						// Someone else in the chain already plays 32: use 29.
-						// TODO: Object has no inside_down_who (+0x3e); the container's who is used for the chain.
+						// Note: Object has no inside_down_who (+0x3e); the container's who is used for the chain.
 						const Object* cur = c;
 						while (cur && cur->inside_down != -1) {
 							const Object* y = g.object(cur->who, cur->inside_down);

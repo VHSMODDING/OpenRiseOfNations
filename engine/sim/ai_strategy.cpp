@@ -62,7 +62,7 @@ void leaders_strategy_all(Game& g) {
 		if (g.frame == 0 || (who + g.frame) % 10 == 0) leader_compute_score(g, who, 0);
 		leader_diplomacy(g, who);
 	}
-	// TODO(victory): semaphore byte1 & 2 -> Game::check_victory.
+	// Note: semaphore byte1 & 2 (balance-test mode, never set in a game) -> Game::check_victory.
 }
 
 // ---------------------------------------------------------------- Leader::plan_strategy

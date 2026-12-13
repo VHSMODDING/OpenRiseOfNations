@@ -555,7 +555,7 @@ void game_daemon_process_all(Game& g) {
 			r.flags |= 0x10;
 		}
 	}
-	check_borders(g);  // territory cursors (production-spec 5.10; the influence algorithm is TODO)
+	check_borders(g);  // territory cursors (production-spec 5.10; compute_reg_territory, territory.hpp)
 	g.world.process_coll_blocks();
 	groups_process(g);
 }
@@ -636,7 +636,7 @@ void Game::do_frame() {
 	if (!editor) armies_process_all(*this);  // 12 (sim/ai.hpp)
 	objects_process_all(*this);  // 13
 	objects_inc_time(*this);     // 14
-	// 15 TODO: GraphicEvents::process.
+	// 15 GraphicEvents::process: taken as presentation (render-side events), not simulated.
 	// 16 Leaders::end_process_all @6ed070 (presentation flags only): per ACTIVE leader without population issues the
 	// once-a-game population line is re-armed (GameInfo player flag 0x800); with issues, at most every 450 frames while
 	// the cap is under the game's limit, 2566 "You are at your population limit! Research Military at the Library"

@@ -770,7 +770,7 @@ int32_t think_attack(Game& g, Unit& u) {
 		}
 		if (region_flag) R = -1;
 	}
-	// TODO: game.semaphore byte1 & 2 forces R = 0x2d00.
+	// Note: game.semaphore byte1 & 2 (balance-test mode, never set in a game) forces R = 0x2d00.
 	const bool mar = (u.ptype->unit_flags & utflag::kMeleeAndRanged) != 0;
 	const int32_t save_type = g.range_swap_type, save_val = g.range_swap_value;
 	if (mar) {

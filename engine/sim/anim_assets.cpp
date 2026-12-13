@@ -240,7 +240,7 @@ bool AssetAnimSource::piece_exists(int32_t piece) const {
 	return a && a->model_ok;
 }
 
-// TODO(anim-spec open question 1): taken as "every unit piece whose model loads has an AnimationPacket"
+// Note (anim-spec open question 1): taken as "every unit piece whose model loads has an AnimationPacket"
 // (RData::load builds packets[0x13] for the skinned unit models; not traced).
 bool AssetAnimSource::has_packet(int32_t piece) const { return piece_exists(piece); }
 

@@ -413,7 +413,7 @@ int32_t get_town(const Game& g, int32_t type, int32_t tx, int32_t ty, int32_t wh
 	}
 	int32_t c;
 	if (!(bt.build_flags & 0x10) && (bt.build_flags & 0x800)) {
-		// ObjectsData::find_town_at @658190: only cities that are(TOWN). TODO(spec 5.2): exact tie rules (unused by
+		// ObjectsData::find_town_at @658190: only cities that are(TOWN). Note: exact tie rules not traced (unused by
 		// the stock data, which has no 'l' building).
 		c = find_city_at(g, cx, cy, who, type, 0);
 		if (c >= 0) {

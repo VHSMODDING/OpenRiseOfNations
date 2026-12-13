@@ -56,7 +56,7 @@ public:
 	// GameInfo.scenario_script and ScenarioData::general_powers_script: the names run every frame ("" = none).
 	bhs::U16 scenario_script, general_powers_script;
 
-	// ScenarioData script state (saved with ScenarioData, state-walk.md; save/load: TODO).
+	// ScenarioData script state (saved with ScenarioData, state-walk.md; snapshot.cpp).
 	ScriptTimers timers;
 	std::array<int32_t, 31> find_counters{};
 	int32_t involved_cursor = 0;  // the LinkList cursor of ScenarioData::involved_objects (involved_id)  // ScenarioData::find_counters (the find_* builtins' resume slots)
@@ -93,7 +93,8 @@ public:
 	std::map<std::string, std::shared_ptr<XmlNode>> xml_files;
 	// ConquestGame::stored_ints / stored_strs (NamedArray, exact-name lookup): get_/set_ctw_int, get_/set_ctw_str,
 	// clear_ctw_val. They outlive a battle in the original (the campaign keeps them); here they live as long as the
-	// host. TODO(ctw): move to the conquest state once the strategic layer is ported.
+	// host. TODO(ctw): the strategic layer keeps its own ConquestGame::stored_ints (ctw_script.cpp); a battle does not
+	// see them, nor hand back what it sets.
 	std::map<bhs::U16, int32_t> ctw_ints;
 	std::map<bhs::U16, bhs::U16> ctw_strs;
 	std::shared_ptr<XmlNode> xml_root, xml_curr, xml_parent;

@@ -255,7 +255,7 @@ struct Unit : Object {
 	int8_t stance = 0, safe = 0, collide_who = -1, inside_up_who = -1, guy_mark = 0, play = 0;
 	// Economy (economy-spec 0): +0x54 rare (union: the good a merchant / fisherman collects, the previous type of a
 	// scholar militia; Unit::init writes 0), +0x86 held doober (>= 0 while a woodcutter / miner holds wood or ore; the
-	// Doober objects themselves are presentation, TODO) / caravan slot of a caravan (cara).
+	// Doober objects themselves are presentation) / caravan slot of a caravan (cara).
 	int32_t rare = 0;
 	int16_t doober = -1, cara = -1;
 	int16_t special = -1;  // +0x86 for special units (unit_flags2 0x10): the Specials slot
