@@ -2375,3 +2375,12 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Régression sur Great Sahara (graine 42, ressources normales, Small Town et Large Town) : après 2 000 images,
   l'IA dispose d'une bibliothèque active et de citoyens à la collecte. Sur Mac arm64, 59 contrôles réussis.
   Les départs Nomad et City Center Only gardent les mêmes empreintes sur 5 000 images pour cette graine.
+
+### 2026-12-13 — Contributions intégrées (PR #3, #5, #6 de mickeyc17)
+
+- Reprises par cherry-pick sur `main` (leurs branches partaient de l'historique d'avant la réécriture des auteurs) :
+  #3 (la file de recherche d'une bibliothèque détruite passe à la suivante ou est remboursée), #5 (Maj + clic pour
+  mettre construction et réparation en file), #6 (ouverture « ville seule » de l'IA sur les cartes générées Small /
+  Large Town, faute de bibliothèque placée par le générateur ; à revoir quand `mapgen` placera les bâtiments de départ).
+- #2 (capacité de l'université) et #4 (bâtisseurs hors du chantier) étaient déjà corrigés sur `main` : fermées.
+- `ron-regression` 60/60, `ron-prod-check` identique à `main`.
