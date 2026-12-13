@@ -83,7 +83,10 @@ void apply_game_options(sim::Game& g, const Setup& st, bool multiplayer) {
 	if (o.reveal >= 0) g.info.reveal_map = uint8_t(o.reveal);
 	mapgen::Params mp;
 	if (mapgen::decode(st.scenario, mp)) {
-		g.info.starting_town = uint8_t(mp.start_town);
+		// Generated Small/Large Town starts change the city and citizen count, but place no supporting
+		// buildings. Use the city-only opening so the AI builds a library before trying to research.
+		// Keep the requested preset in the map path for generation, saves and LAN peers.
+		g.info.starting_town = uint8_t(g.ctw ? mp.start_town : std::min(mp.start_town, 1));
 		const int players = std::clamp(mp.players, 1, 8);
 		std::stable_sort(g.info.start_order.begin(), g.info.start_order.begin() + players, [&](int a, int b) {
 			const int ta = size_t(a) < mp.teams.size() && mp.teams[size_t(a)] >= 0 ? mp.teams[size_t(a)] : 100 + a;

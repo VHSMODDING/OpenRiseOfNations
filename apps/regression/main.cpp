@@ -9,6 +9,7 @@
 #include "assets/files.hpp"
 #include "assets/scenario.hpp"
 #include "assets/scenario_write.hpp"
+#include "mapgen/mapgen.hpp"
 #include "net/setup.hpp"
 #include "sim/movement.hpp"
 #include "sim/heroes.hpp"
@@ -357,6 +358,31 @@ int main(int argc, char** argv) {
       same = a.players[i].name == b.players[i].name && a.players[i].tribe == b.players[i].tribe && a.players[i].techs == b.players[i].techs &&
              a.players[i].types == b.players[i].types && a.players[i].color == b.players[i].color;
     check(same, "a scenario written by the editor reads back with the same players, objects and edited heights");
+  }
+  // Quick Battle. The generated town has a city but no library. With the wrong opening the AI
+  // waits for research, leaving every citizen idle. Run the real production script with an idle opponent.
+  for (int town : {2, 3}) {
+    mapgen::Params params;
+    params.style = "SAHARA"; params.seed = 42; params.start_town = town;
+    net::Setup st;
+    st.scenario = mapgen::encode(params); st.seed = params.seed; st.difficulty = 2;
+    st.options.resources = 1; st.options.victory = 0;
+    for (int who = 0; who < 2; ++who) {
+      net::Setup::Player player;
+      player.who = who; player.team = who; player.peer = who == 0 ? 0 : -1;
+      st.players.push_back(player);
+    }
+    Scenario sc = mapgen::load_scenario(files, st.scenario);
+    net::apply_setup(sc, st, 1);
+    auto match = std::make_unique<Game>();
+    match->anims = art.get();
+    net::apply_game_options(*match, st);
+    match->load(files, sc, rules, st.seed);
+    const auto report = script_host_load(*match, files, st.scenario, sc);
+    check(report.errors.empty() && !report.production_scripts.empty(), "generated map loads the computer's production script");
+    for (int frame = 0; frame < 2000 && !match->game_over; ++frame) match->do_frame();
+    check(get_first_library(*match, 1) >= 0 && match->leaders[1].gatherers > 0,
+          town == 2 ? "Small Town AI builds a library and gathers" : "Large Town AI builds a library and gathers");
   }
   std::printf("%d regressions passed\n", tests);
   return 0;
