@@ -6471,8 +6471,8 @@ void MapRenderer::replayScriptInput() {
 	MapRenderer* weakSelf = this;
 	in->on_screen = [weakSelf](int32_t, int32_t) {
 		MapRenderer* me = weakSelf;
-		const auto& looks = me->_replaySave ? me->_replaySave->looks : std::vector<savegame::Save::Look>();
-		const bool v = me->_replayLookNext < looks.size() && looks[me->_replayLookNext++].value != 0;
+		const auto* save = me->_replaySave;
+		const bool v = save && me->_replayLookNext < save->looks.size() && save->looks[me->_replayLookNext++].value != 0;
 		me->_lookLog.push_back({me->_game->frame, uint8_t(v)});
 		return v;
 	};
@@ -7257,7 +7257,12 @@ savegame::Save MapRenderer::makeSave(bool snapshot) {
 	s.frame = _game->frame;
 	s.commands = _cm.recorded;
 	s.popups = _popupLog;
-	s.inputs = _inputLog;
+	// Playback reads the recording directly. A save made while watching needs just the
+	// input changes already consumed, so replay can reconstruct the same script state.
+	if (_playback && !_playback->inputs.empty())
+		s.inputs.assign(_playback->inputs.begin(), _playback->inputs.begin() + _replayInputNext);
+	else
+		s.inputs = _inputLog;
 	s.looks = _lookLog;
 	if (snapshot) {
 		s.snapshot = ron::sim::snapshot_save(*_game);
