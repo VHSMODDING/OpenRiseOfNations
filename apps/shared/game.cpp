@@ -4135,6 +4135,16 @@ void MapRenderer::fillStatLines(std::vector<hud::StatLine>& out) {
 }
 
 hud::State MapRenderer::makeHudState() {
+	// A merchant probes nearby resources before unpacking, and can retain the previous
+	// good while moving. Only label an idle, deployed collector after an income update.
+	auto collectionLabel = [this](const ron::sim::UnitView& u) -> std::string {
+		if (!_game || u.who != localPlayer() || u.who < 0 || u.who >= int(_game->leaders.size())) return {};
+		if (!u.alive || !u.on_map || u.packed || u.order != ron::sim::kOrderNone || u.collecting < 6 || u.collecting >= 50)
+			return {};
+		if (!_game->leaders[size_t(u.who)].rares_collected[size_t(u.collecting - 6)]) return {};
+		const std::string name = typeName(u.collecting);
+		return name.empty() ? std::string{} : " (" + name + ")";
+	};
 	hud::State s;
 	s.world_w = std::max(1.0f, _mesh.width);
 	s.world_h = std::max(1.0f, _mesh.height);
@@ -4195,7 +4205,7 @@ hud::State MapRenderer::makeHudState() {
 		ob.who = who, ob.o = o, ob.type = u->type, ob.hp = u->hit_points, ob.max_hp = u->max_hit_points, ob.own = who == me;
 		const uint8_t* tc = kUnitTeamColors[std::clamp(u->color, 0, 8)];
 		ob.rgb[0] = tc[0], ob.rgb[1] = tc[1], ob.rgb[2] = tc[2];
-		ob.name = typeName(u->type);
+		ob.name = typeName(u->type) + collectionLabel(*u);
 		unitIcon_who_o_into_col_row_x_y(u->type, who, o, ob.tex_id, ob.tex_col, ob.tex_row, ob.tex_x, ob.tex_y);
 		const ron::sim::Type& T = _game->type(u->type);
 		ob.attack = T.attack > 0 ? T.attack / 10 : -1;  // draw_stat: base / 10 (+ bonus / 10, no bonuses yet)
@@ -4270,7 +4280,7 @@ hud::State MapRenderer::makeHudState() {
 			s.options = keep;
 		}
 	}
-	s.object_tip = [this](int x, int y, hud::Tip& tip, int& id) -> bool {
+	s.object_tip = [this, collectionLabel](int x, int y, hud::Tip& tip, int& id) -> bool {
 		// OPTION_MOUSEOVER_OBJECT: name, owner, hit points of the visible unit or building under the mouse.
 		if (!_game || _placeType >= 0) return false;
 		int32_t who = -1, o = -1, type = -1;
@@ -4288,8 +4298,10 @@ hud::State MapRenderer::makeHudState() {
 		if (who >= 0 && who < int(_game->leaders.size()) && !_game->leaders[size_t(who)].name.empty())
 			tip.title += " (" + _game->leaders[size_t(who)].name + ")";
 		int hp = 0, mhp = 0;
-		if (const ron::sim::UnitView* u = unitView_o(who, o)) hp = u->hit_points, mhp = u->max_hit_points;
-		else if (const ron::sim::BuildView* b = buildView_o(who, o)) hp = b->hit_points, mhp = b->max_hit_points;
+		if (const ron::sim::UnitView* u = unitView_o(who, o)) {
+			hp = u->hit_points, mhp = u->max_hit_points;
+			tip.title += collectionLabel(*u);
+		} else if (const ron::sim::BuildView* b = buildView_o(who, o)) hp = b->hit_points, mhp = b->max_hit_points;
 		if (mhp > 0) tip.lines.push_back(strf("Hit Points: %d/%d", hp, mhp));
 		id = who * 65536 + o;
 		return true;

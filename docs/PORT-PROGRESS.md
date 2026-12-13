@@ -166,6 +166,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   au pixel près sur le menu, 36 pixels sur 1 024 000 différents en jeu. Les options de test Mac (`--select`, `--option`,
   `--move`, …) marchent maintenant aussi sous Windows. Préférences : fichier `settings.txt` partout (Mac :
   `~/Library/Application Support/OpenRiseOfNations/`, réglages NSUserDefaults importés au premier lancement).
+- Sélection et survol (Mac + SDL) : ressource des marchands et pêcheurs locaux en cours de collecte.
 - Bouton DISBAND (dissoudre) dans la carte de commandes, unités et bâtiments (Mac + SDL).
 - Carte de commandes (2026-12-01, `UnitOut::make_options` relu) : ATTACK_TO (attaque-déplacement : MOVE_TO avec
   `orders = 2`, ou attaque si on clique un ennemi), REPAIR (citoyens, SWARM_AROUND ordre 13 ; clic droit d'un citoyen
@@ -2400,6 +2401,15 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   douzaine deviennent des notes (mode d'équilibrage `semaphore`, `ai_speed`, tables non relevées, présentation).
 - Vrais défauts trouvés en passant, à traiter dans leurs lots : les entiers stockés de CtW ne passent pas entre la
   campagne et ses batailles (lot 7), l'embargo nucléaire est toujours désactivé (lot 6).
+
+### 2026-12-13 — Ressource du marchand dans l'interface
+
+- Le nom de l'unité indique le bien dans la langue du jeu si elle est déballée, sans ordre et si la dernière
+  collecte du joueur inclut ce bien. Le repérage d'une ressource pendant le trajet ne suffit pas.
+- Test local de la sélection et de l'infobulle sans affichage sur huit instants d'une partie enregistrée :
+  la ressource apparaît après installation, disparaît au remballage et revient après la seconde installation.
+  Vérification manuelle : envoyer un marchand sur une ressource, le sélectionner et le survoler, puis le déplacer.
+- Compilation Mac arm64 et 64 tests de régression réussis. Aucun changement de simulation.
 
 ### 2026-12-13 — Lot 1 des TODO : sorts
 
