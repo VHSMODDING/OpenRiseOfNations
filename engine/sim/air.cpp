@@ -1113,6 +1113,72 @@ void carrier_full_wing(Game& g, Unit& carrier) {
 	}
 }
 
+// Group::action_spell @6fe1a0, the branch for a unit type of domain 2 (the carrier's "build aircraft" button).
+void carrier_queue_aircraft(Game& g, Group& gr) {
+	const int32_t who = gr.who;
+	for (int32_t i = 0; i < gr.num; i++) {
+		Unit* c = g.unit(who, gr.list[size_t(i)]);
+		if (!c || !c->alive() || !c->on_map()) continue;
+		if (spell_is_castable(g, 0x295, c->o, who, false) == 0) continue;
+		if (c->num_queued >= 10) {
+			game_message(g, who, 0x8598, kMsgFeedback, "INVALID_ORDER");
+			continue;
+		}
+		if (num_aircraft_here(g, *c) >= num_aircraft_limit(g, *c)) {
+			game_message(g, who, 0x85ac, kMsgFeedback, "INVALID_ORDER");
+			continue;
+		}
+		const int32_t t = current_upgrade(g, who, ptype::kFighterBomber);
+		if (t < 0 || can_pay_cost(g, t, who, -1, -1, 0) == 0) return;  // (the whole command ends, no feedback)
+		if (!g.editor) pay_cost(g, t, who, -1, -1, 0, nullptr);
+		c->num_queued++;
+		track_queued(g, who, t, 1);
+	}
+}
+
+// Unit::process @610bc0: a carrier with queued planes trains the current fighter-bomber at accel_train per frame
+// (times ai_speed) and puts it aboard; at the population limit the frame's progress is undone (pop_issues, and the
+// first time in the game the RED "population limit" line).
+void carrier_process_queue(Game& g, Unit& u) {
+	if (u.num_queued == 0 || !(g.leaders[size_t(u.who)].flags & leaderflag::kActive)) return;
+	const int32_t who = u.who;
+	const int32_t t = current_upgrade(g, who, ptype::kFighterBomber);
+	const int32_t tt = train_time(g, u.o, who, t);
+	int32_t acc = C(g, "accel_train");
+	if (g.ai_speed > 1) acc *= g.ai_speed;
+	u.carrier_time += acc;
+	if (u.carrier_time < tt) return;
+	Leader& l = g.leaders[size_t(who)];
+	if (check_population(g, who, t)) {
+		l.pop_issues++;
+		const uint8_t bit = uint8_t(1u << who);
+		if (!(g.pop_warned & bit)) {
+			g.pop_warned = uint8_t(g.pop_warned | bit);
+			g.pop_cap_frame[size_t(who)] = g.frame;
+			game_message(g, who, l.pop_cap < game_pop_limit(g) ? 0x121b0 : 0x1219c, kMsgFeedback, "POP_LIMIT");
+		}
+		u.carrier_time -= acc;
+		return;
+	}
+	u.num_queued--;
+	u.carrier_time = 0;
+	track_queued(g, who, t, -1);
+	const int32_t o = init_unit(g, who, t, u.x, u.y, -1, -1, -1);
+	if (o < 0) return;
+	if (Unit* p = g.unit(who, o)) unit_go_inside(g, *p, u.o, who);
+}
+
+// Unit::action_unqueue @5e1f20 (process_unqueue on a unit: refund 1). The original decrements even at 0; a queue
+// that is already empty is left alone here (the button is only offered with planes queued).
+void unit_action_unqueue(Game& g, Unit& u, bool refund) {
+	if (u.num_queued <= 0) return;
+	if (--u.num_queued == 0) u.carrier_time = 0;
+	const int32_t t = current_upgrade(g, u.who, ptype::kFighterBomber);
+	if (t < 0) return;
+	track_queued(g, u.who, t, -1);
+	if (refund) unpay_cost(g, t, u.who, -1, -1);
+}
+
 // Build::train @62f9b0: a new aircraft follows the base's rally points. Planes: every valid one becomes a waypoint
 // of an air patrol. The first one on an enemy building: a strafe (a missile is refused by a missile shield, 0x99c
 // RED + S_INVALID_ORDER); on another base of ours that takes it: a rebase.

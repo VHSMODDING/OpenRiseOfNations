@@ -384,8 +384,11 @@ int32_t detect_unit_collision(Game& g, Unit& u, int32_t x, int32_t y, bool test_
 				}
 				const OrderType bt = b->orders.front().type;
 				if (bt == kCastSpell) {
-					// TODO(spells): soft when the cast order's spell type is 0x28b/0x28d/0x28f/0x291 (or a SpellType
-					// subclass whose vtable +0x50 says so).
+					// A packing group member (PACK spells 0x28b/0x28d/0x28f/0x291, SpellType vtable +0x50) is soft.
+					if (spell_is_pack(b->orders.front().spell)) {
+						soft = true;
+						continue;
+					}
 				} else if (bt == kOrderNone || bt == kGuard || (is_move_type(bt) && b_act != kAttack)) {
 					soft = true;
 					continue;
@@ -537,9 +540,8 @@ void resolve_unit_collision(Game& g, Unit& u, int32_t x, int32_t y) {
 		if (bt == kMoveTo || bt == kAttackTo || bt == kExploreTo || bt == kChangeForm || bt == kGroupMove ||
 		    bt == kGroupAttackTo)
 			wait_case = true;
-		else if (bt == kCastSpell) {
-			// TODO(spells): wait_case when B's cast order is spell 0x28a (the boat transform).
-		}
+		else if (bt == kCastSpell)
+			wait_case = b && !b->orders.empty() && b->orders.front().spell == 0x28a;  // the boat transform
 	}
 	if (wait_case && b) {
 		const int16_t lim = repaths_of(g, u.who) > 3 ? 0x80 : 0x20;

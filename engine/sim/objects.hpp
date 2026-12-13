@@ -239,6 +239,7 @@ struct Unit : Object {
 	int32_t air_alt = 0;
 	uint32_t dest_angle = 0, trench_angle = 0;
 	int32_t tolerance = 0, queue_time = 0;
+	int32_t carrier_time = 0;  // +0x64: a carrier's fighter-bomber training progress (num_queued planes)
 	uint32_t unit_masks = 0, unit_masks2 = 0;
 	int32_t orders_x = 0, orders_y = 0, los_x = 0, los_y = 0;
 	int16_t group = -1, inside_up = -1, supply = -1, hero = -1;

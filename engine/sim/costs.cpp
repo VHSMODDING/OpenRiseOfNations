@@ -19,8 +19,12 @@ namespace {
 const Leader& LD(const Game& g, int32_t who) { return g.leaders[size_t(who)]; }
 
 bool has_spell(const Game& g, int32_t who, int32_t t) {
-	// LeaderData::has_spell @6e0bc0: the spell's tech bit (TODO: confirm the decompile's extra conditions).
-	return who >= 0 && who < kNumLeaders && is_spell_type(t) && LD(g, who).has_tech_bit(t);
+	// LeaderData::has_spell @6e0bc0: a spell that must be researched (spell_flags & 1) needs its tech bit and
+	// type_avail(t, 1); any other type only type_avail(t, 1) (same as spells.cpp leader_has_spell).
+	if (who < 0 || who >= kNumLeaders) return false;
+	if (is_spell_type(t) && (g.type(t).spell_flags & 1))
+		return LD(g, who).has_tech_bit(t) && type_avail(g, who, t, 1) != 0;
+	return type_avail(g, who, t, 1) != 0;
 }
 
 bool teams_locked(const Game& g) { return g.info.team_style != 0 && g.info.team_style != 8 && g.info.team_style != 11; }

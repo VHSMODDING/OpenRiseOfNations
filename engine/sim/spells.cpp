@@ -17,6 +17,7 @@
 #include "sim/guys.hpp"
 #include "sim/heroes.hpp"
 #include "sim/orders.hpp"
+#include "sim/air.hpp"
 #include "sim/production.hpp"
 #include "sim/rules.hpp"
 #include "sim/attrition.hpp"
@@ -104,13 +105,19 @@ void cast_march(Game& g, int32_t t, Unit& u) {
 // within its radius, with no enemy combat unit within 0x600 and (unless the general is ANTIPATER 0x169) standing on
 // allied territory, dig in: each member of the uber chain keeps its attack target, clears its orders, re-adds the
 // attack, gets unit_masks 0x2000000 (ANTIPATER: unit_masks2 0x1000) and trench_angle = angle.
-// Approximations: the candidates come from a slot-order scan of the leader's captains instead of Objects::find_units
-// (radius r * 192, same region flag 0x200: the region test is TODO); semaphore byte2 bit 0x10 is taken as clear.
+// The candidates come from a slot-order scan of the leader's captains instead of Objects::find_units (radius r * 192,
+// same region flag 0x200): each one is handled on its own, so the order does not matter. Semaphore byte2 bit 0x10
+// (balance-test mode) is never set.
 void cast_entrench(Game& g, Unit& gen) {
 	if (gen.hero < 0) return;
 	const int32_t who = gen.who;
 	const int32_t r = hero_radius(g, who, gen.hero) * 0xc0;
 	const bool antipater = unit_is(g, gen, 0x169);
+	auto region_of = [&](int32_t x, int32_t y) {
+		const int32_t wx = wcoord_of(x), wy = wcoord_of(y);
+		return g.world.in_w(wx, wy) ? g.world.w(wx, wy).region : int16_t(-1);
+	};
+	const int16_t reg = region_of(gen.x, gen.y);
 	const int32_t mark = g.objects[size_t(who)].unit_mark;
 	for (int32_t o = 0; o < mark; o++) {
 		Unit* c = g.unit(who, o);
@@ -118,6 +125,7 @@ void cast_entrench(Game& g, Unit& gen) {
 		const Type& t = *c->ptype;
 		if (!(t.obj_masks & 0x20) || t.attack == 0 || !(t.role & 0x10000)) continue;
 		if (attack_dist(g, gen, o, who, gen.x, gen.y) > r) continue;
+		if (region_of(c->x, c->y) != reg) continue;  // find_units flag 0x200
 		if (!c->orders.empty()) continue;  // UnitData::is_idle
 		if (objects_find_unit(g, c->x, c->y, search::kEnemy, who, 0x600, 0x2000, filter::kCombat, 0, 0, filter::kAll, 0,
 		                      0) >= 0)
@@ -227,7 +235,8 @@ int32_t unit_mana(const Game& g, const Unit& u) {
 		if (!has_wonder(g, u.who, 0x21e)) return m;  // SPACE_PROGRAM
 		pct = konst(g, "space_air_range");
 	} else {
-		// Supply wagons: x (supply upgrade + 1). TODO(supplies): LeaderData::get_supply_upgrade.
+		// Supply wagons (UnitData::is_supply, unit_flags2 0x40): x (supply upgrade + 1).
+		if (t.unit_flags2 & 0x40) m *= supply_upgrade(g, u.who) + 1;
 		if (!has_tribe_bonus(g, u.who, 10) || !unit_is(g, u, 0x36, true)) return m;  // French GENERAL
 		pct = konst(g, "french_special_craft");
 	}
@@ -771,6 +780,32 @@ void cast_bribe(Game& g, int32_t t, int32_t o, int32_t who, int32_t ox, int32_t 
 
 }  // namespace
 
+// SpellType::cast_pack @670be0 / cast_unpack @6709c0 on a valid map unit: the PACKED mask, the graphic piece (packed
+// art), and set_new_location to refresh the guys. A merchant unpacks onto a good spot (else the cast does nothing)
+// snapped to a tile corner and blocks the 2x2 tiles around it (its stall); packing frees them.
+void cast_pack_unpack(Game& g, Unit& unit, bool pack) {
+	if (!unit.alive() || !unit.on_map()) return;
+	Unit* u = &unit;
+	const int32_t who = u->who, o = u->o;
+	if (unit_is_merchant(*u)) {
+		int32_t tx = tcoord_of(u->x), ty = tcoord_of(u->y);
+		if (!pack) {
+			if (!good_merchant_spot(g, *u, tx, ty)) return;
+			u->cavarch_o = -1;
+			unit_set_new_location(g, *u, tx * 0xc0, ty * 0xc0, true, true);
+		}
+		for (int32_t k = 0; k < 4; k++) g.world.set_blocked_at(tx - (k & 1), ty - (k >> 1), !pack);
+		g.leaders[size_t(who)].flags |= leaderflag::kRecompute;
+		static const bool trace = std::getenv("RON_MERCHANT_TRACE") != nullptr;
+		if (trace) std::printf("f%d MERCHANT %d:%d %s at tile %d,%d\n", g.frame, who, o, pack ? "packs" : "unpacks", tx, ty);
+	}
+	if (pack) u->unit_masks |= umask::kPacked;
+	else u->unit_masks &= ~umask::kPacked;
+	u->cavarch_o = -1;  // +0x14c
+	unit_update_gpiece(g, *u);
+	unit_set_new_location(g, *u, u->x, u->y, true, true);
+}
+
 void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y) {
 	if (spell_is_castable(g, t, o, who, true) != 3) return;
 	Unit* u = g.unit(who, o);
@@ -789,30 +824,9 @@ void spell_cast(Game& g, int32_t t, int32_t o, int32_t who, int32_t x, int32_t y
 	case spell::kDecoy: cast_decoy(g, t, *u); return;
 	case kSpellTransport: cast_transport(g, o, who); return;  // SpellType::cast_transport @670db0
 	case 0x28b: case 0x28d: case 0x28f: case 0x291:
-	case 0x28c: case 0x28e: case 0x290: case 0x292: {
-		// SpellType::cast_pack @670be0 / cast_unpack @6709c0: the PACKED mask, the graphic piece (packed art), and
-		// set_new_location to refresh the guys. A merchant unpacks onto a good spot (else the cast does nothing)
-		// snapped to a tile corner and blocks the 2x2 tiles around it (its stall); packing frees them.
-		if (unit_is_merchant(*u)) {
-			int32_t tx = tcoord_of(u->x), ty = tcoord_of(u->y);
-			const bool pack = spell_is_pack(t);
-			if (!pack) {
-				if (!good_merchant_spot(g, *u, tx, ty)) return;
-				u->cavarch_o = -1;
-				unit_set_new_location(g, *u, tx * 0xc0, ty * 0xc0, true, true);
-			}
-			for (int32_t k = 0; k < 4; k++) g.world.set_blocked_at(tx - (k & 1), ty - (k >> 1), !pack);
-			g.leaders[size_t(who)].flags |= leaderflag::kRecompute;
-			static const bool trace = std::getenv("RON_MERCHANT_TRACE") != nullptr;
-			if (trace) std::printf("f%d MERCHANT %d:%d %s at tile %d,%d\n", g.frame, who, o, pack ? "packs" : "unpacks", tx, ty);
-		}
-		if (spell_is_pack(t)) u->unit_masks |= umask::kPacked;
-		else u->unit_masks &= ~umask::kPacked;
-		u->cavarch_o = -1;  // +0x14c
-		unit_update_gpiece(g, *u);
-		unit_set_new_location(g, *u, u->x, u->y, true, true);
+	case 0x28c: case 0x28e: case 0x290: case 0x292:
+		cast_pack_unpack(g, *u, spell_is_pack(t));
 		return;
-	}
 	case 659: cast_civilian(g, o, who); return;  // etype::kCivilianSpell
 	case 0x294: cast_retype(g, *u, ptype::kMilitia, 0); return;  // SpellType::cast_to_arms @670880
 	case 0x297:  // cast_immortal_arch @670740: IMMORTALS (162) take up bows (184)
@@ -913,11 +927,57 @@ void cast_civilian(Game& g, int32_t o, int32_t who) {
 	u->form = 9;
 }
 
+// Group::action_spell @6fe1a0, the TRANSPORT branch: ground units (not ships or aircraft) that are not busy, may
+// cast the boat transform and have its mana cast it QUEUE_NEW when a transport barge (type 0x140) fits within
+// unit_board_distance; one already casting it keeps its cast. Feedback for the console player when nobody casts:
+// no shore spot 0x85c0 (S_UNIT_PLACEMENT_BLOCKED), then LeaderOut::warn_resources, then 0x85e8 (NOT_ENOUGH_CRAFT).
+static void group_action_transport_spell(Game& g, Group& gr, int32_t ox, int32_t whom, int32_t x, int32_t y) {
+	const int32_t who = gr.who, t = kSpellTransport;
+	const Type& st = T(g, t);
+	int32_t tried = 0, cast = 0, no_spot = 0, cant_pay = 0, no_mana = 0;
+	for (int32_t i = 0; i < gr.num; i++) {
+		Unit* u = g.unit(who, gr.list[size_t(i)]);
+		if (!u || !u->alive() || !u->on_map()) continue;
+		if (u->ptype->domain == 1 || u->ptype->domain == 2 || unit_is_busy(*u)) continue;
+		if (spell_is_castable(g, t, u->o, who, false) != 3 || !leader_has_spell(g, who, t)) continue;
+		tried++;
+		if (st.mana != 0 && unit_mana_left(g, *u) < st.mana) {
+			no_mana++;
+			continue;
+		}
+		if (can_pay_cast(g, t, who) == 0) {
+			cant_pay++;
+			continue;
+		}
+		int32_t sx = 0, sy = 0;
+		if (find_nearby_spot(g, g.type(ptype::kTransportBarge), u->x, u->y, &sx, &sy, 0, RON_K(g, "unit_board_distance"), 0,
+		                     0x55555555u, kFilterNotMe, -1, -1, 0, 0, -1, 0, -1) != 0) {
+			no_spot++;
+			continue;
+		}
+		const Order* act = get_action(*u);
+		if (u->order_type() == kCastSpell && act && act->spell == t) continue;
+		cast++;
+		u->spell_time = 0;
+		add_cast_order(g, *u, ox, whom, x, y, t, kQueueNew, true);
+	}
+	if (tried == 0 || cast != 0) return;
+	if (no_spot) game_message(g, who, 0x85c0, kMsgFeedback, "UNIT_PLACEMENT_BLOCKED");
+	else if (cant_pay) game_message(g, who, -2, kMsgFeedback, "", -1, -1, t);
+	else if (no_mana) game_message(g, who, 0x85e8, kMsgFeedback, "NOT_ENOUGH_CRAFT");
+}
+
 // Group::action_spell @6fe1a0, the self-targeted path: pick the casters, check mana and costs, add CAST_SPELL.
 void group_action_spell(Game& g, Group& gr, int32_t t, int32_t ox, int32_t whom, int32_t x, int32_t y) {
 	group_drop_ignoring(g, gr);
 	gr.disband = 0;  // action_begin
-	if (t < 0 || !in_spells(t)) return;  // (unit-type "spells" (aircraft, transport): TODO)
+	if (t < 0) return;
+	// A unit type of domain 2 (an aircraft): the carriers queue a fighter-bomber (air.cpp).
+	if (!in_spells(t)) {
+		if (is_unit_type(t) && T(g, t).domain == 2) carrier_queue_aircraft(g, gr);
+		return;
+	}
+	if (t == kSpellTransport) return group_action_transport_spell(g, gr, ox, whom, x, y);
 	const int32_t who = gr.who;
 	// GroupOut::validate_spell @7095e0, its BRIBE / DOUBLE_AGENT prelude: the order is refused with a RED feedback +
 	// S_INVALID_ORDER for the issuer. Bribe: own targets (city 0x8110, building 0x814c, unit 0x8188); an ally's only

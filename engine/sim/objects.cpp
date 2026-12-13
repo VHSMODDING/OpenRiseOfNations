@@ -574,10 +574,12 @@ void unit_process(Game& g, Unit& u) {
 	if (u.full) u.full--;
 	if (u.waiting) u.waiting--;
 	if (u.healing) u.healing--;
-	// 2./3. spell casters: running spells and mana (sim/spells.cpp). TODO(frame-spec 9): decoys, carried production.
+	// 2./3. spell casters: decoys, running spells and mana (sim/spells.cpp). The original runs Caster::process_spells
+	// for special units too; only heroes ever hold running spells (ambush, march), so nothing is lost.
 	unit_process_caster(g, u);
 	air_unit_process(g, u);  // aircraft fuel and refuelling (sim/air.cpp)
 	if (!u.alive()) return;
+	carrier_process_queue(g, u);  // a carrier's queued fighter-bombers (sim/air.cpp)
 	// 4.
 	process_healing(g, u);
 	if (u.on_map()) {

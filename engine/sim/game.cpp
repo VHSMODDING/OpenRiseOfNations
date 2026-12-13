@@ -1,4 +1,5 @@
 // Game: loading a scenario into the simulation and Game::do_frame (docs/frame-spec.md sections 1-5).
+#include "sim/spells.hpp"
 #include "sim/taunts.hpp"
 #include "sim/game.hpp"
 
@@ -409,8 +410,10 @@ void Game::load(const GameFiles& files, const Scenario& s, const Rules& r, uint3
 			if (su.masks & 1) u.unit_masks |= umask::kAiOff;
 			if (su.masks & 2) u.unit_masks |= umask::kDecoy;
 			if (su.masks & 4) u.unit_masks |= umask::kUnderCover;
+			// load_unit_chunk @9aadc0: file bit 0x10 keeps UNIT_PACKED; every other unit gets SpellType::cast_unpack
+			// (a merchant sets up its stall on a good spot).
 			if (su.masks & 0x10) u.unit_masks |= umask::kPacked;
-			// TODO(scenario-objects 4.1): unpacked packers get SpellType::cast_unpack.
+			else cast_pack_unpack(*this, u, false);
 			unit_set_angle(*this, u, u.angle, true);
 			if (su.inside >= 0) inside.push_back({su.who, o, su.inside, su.inside_who});
 			continue;

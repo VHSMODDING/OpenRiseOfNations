@@ -2400,3 +2400,25 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   douzaine deviennent des notes (mode d'équilibrage `semaphore`, `ai_speed`, tables non relevées, présentation).
 - Vrais défauts trouvés en passant, à traiter dans leurs lots : les entiers stockés de CtW ne passent pas entre la
   campagne et ses batailles (lot 7), l'embargo nucléaire est toujours désactivé (lot 6).
+
+### 2026-12-13 — Lot 1 des TODO : sorts
+
+- Porte-avions : le bouton « construire un avion » (Group::action_spell avec un type d'unité aérien) met en file un
+  chasseur-bombardier payé tout de suite, si le porte-avions a moins de 10 avions en file et de la place à bord.
+  Unit::process @610bc0 l'entraîne (accel_train, limite de population) et le met à bord. Unit::action_unqueue
+  @5e1f20 (process_unqueue sur une unité) rembourse. Nouveau champ `Unit::carrier_time` (+0x64). 4 nouveaux tests.
+- Group::action_spell, branche TRANSPORT : unités terrestres non occupées, place pour une barge (type 0x140) à
+  unit_board_distance ; sinon message 0x85c0.
+- target_opportunity @5fffc0 : un SABOTAGE en cours perd la moitié de sa progression quand l'attaquant n'est pas sa
+  cible ; un espion inactif corrompt son attaquant terrestre, un commando le sabote.
+- `has_spell` (LeaderData::has_spell @6e0bc0) : type_avail en plus du bit de technologie, qui ne compte que pour un
+  sort à rechercher. Avant, un sort sans recherche pouvait coûter son prix de recherche.
+- Mana des chariots d'approvisionnement multiplié par (amélioration + 1) (UnitData::mana @609a50) ; retranchement
+  limité à la région du général ; collisions : membre qui s'emballe « souple », attente d'une unité qui se transforme
+  en barge.
+- Sort civil (659) : une milice compte comme récolteur (COUNT_CAN_GATHER) et lance le sort avant (QUEUE_LAST) ou
+  après (QUEUE_FIRST) l'ordre de récolte (Group::action_gather @700b90).
+- Chargement d'un scénario : toute unité non emballée reçoit cast_unpack (load_unit_chunk @9aadc0), donc un marchand
+  placé installe son étal.
+- Déjà faits ou redondants : chemin ciblé d'action_spell, test 666 de DISBAND, leurres, sorts en cours des spéciaux.
+- TODO de la simulation : 86, puis 70.

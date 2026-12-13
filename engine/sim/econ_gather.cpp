@@ -12,9 +12,12 @@
 #include "sim/orders.hpp"
 #include "sim/production_internal.hpp"
 #include "sim/search.hpp"
+#include "sim/spells.hpp"
 #include "sim/trig.hpp"
 
 namespace ron::sim {
+
+constexpr int32_t kSpellCivilian = 0x293;  // CIVILIANSPELL (SpellType::cast_civilian)
 
 using prod::tb;
 
@@ -837,8 +840,8 @@ void think_economy(Game& g, Unit& u) {
 
 int32_t group_count(const Game& g, const Group& gr, int32_t kind, int32_t p2) {
 	// GroupData::count @711720 for COUNT_TYPE (17), COUNT_GATHER_WORKERS (12), COUNT_GATHER_SCHOLARS (13),
-	// COUNT_CAN_GATHER (15), COUNT_CAN_BE_SCHOLARS (31). TODO(spells, transports): the civilian spell
-	// (SpellTypeData::is_castable 659) and carried citizens of transports.
+	// COUNT_CAN_GATHER (15), COUNT_CAN_BE_SCHOLARS (31). COUNT_CAN_GATHER counts citizens and units that
+	// may cast the civilian spell (659), and for a map unit carrying others, the first one carried too.
 	int32_t n = 0;
 	for (int32_t i = 0; i < gr.num; i++) {
 		const Object* ob = g.object(gr.who, gr.list[size_t(i)]);
@@ -853,9 +856,17 @@ int32_t group_count(const Game& g, const Group& gr, int32_t kind, int32_t p2) {
 		case 13:
 			if (ob->is_unit && is_scholar_t(ob->type) && action_type(*static_cast<const Unit*>(ob)) == kGather) n++;
 			break;
-		case 15:
-			n += is_peasant_t(ob->type) ? 1 : 0;
+		case 15: {
+			auto can_gather = [&](const Object& o) {
+				return is_peasant_t(o.type) || (o.is_unit && spell_is_castable(g, kSpellCivilian, o.o, gr.who, false) != 0);
+			};
+			n += can_gather(*ob) ? 1 : 0;
+			if (ob->is_unit && static_cast<const Unit*>(ob)->on_map() && ob->inside_down >= 0) {
+				// (the container's leader stands in for the carried object's own, +0x3e)
+				if (const Object* c = g.object(ob->who, ob->inside_down); c && can_gather(*c)) n++;
+			}
 			break;
+		}
 		case 31:
 			if (is_scholar_t(ob->type)) n++;
 			if (ob->is_unit && type_is(*ob->ptype, ptype::kMilitia) && is_scholar_t(static_cast<const Unit*>(ob)->rare)) n++;
@@ -913,7 +924,8 @@ void group_action_gather(Game& g, Group& gr, int32_t ox, QueuePos q) {
 				i--;
 				continue;
 			}
-			worker = is_peasant_t(u->type) || (transport && count_inside_type(g, *u, ptype::kPeasants, false) != 0);
+			worker = is_peasant_t(u->type) || spell_is_castable(g, kSpellCivilian, mo, who, false) != 0 ||
+			         (transport && count_inside_type(g, *u, ptype::kPeasants, false) != 0);
 		} else {
 			worker = sch;
 		}
@@ -955,12 +967,15 @@ void group_action_gather(Game& g, Group& gr, int32_t ox, QueuePos q) {
 				const int32_t no = ob->down, nw = ob->down_who;
 				if (lw == who && !ob->is_unit && (ob->flags & objflag::kActive) && is_gather_type(*ob->ptype)) {
 					u->group = -1;
+					// A militia that may cast the civilian spell turns back into a citizen first.
+					const bool civ = spell_is_castable(g, kSpellCivilian, mo, who, false) != 0;
 					if (q2 == kQueueLast) {
-						// (the civilian spell cast QUEUE_LAST first: TODO(spells))
+						if (civ) add_cast_order(g, *u, -1, -1, u->x, u->y, kSpellCivilian, kQueueLast, true);
 						add_gather_order(g, *u, lo, kQueueLast, true);
 					} else {
 						add_gather_order(g, *u, lo, kQueueNew, true);
-						// (editor-only oil-platform boarding; the civilian spell QUEUE_FIRST: TODO(spells))
+						if (civ) add_cast_order(g, *u, -1, -1, u->x, u->y, kSpellCivilian, kQueueFirst, true);
+						// (otherwise: the editor-only oil-platform boarding, semaphore byte1 & 8)
 					}
 					group_kill(g, gr, mo, who, 0, 0);
 					assigned = true;

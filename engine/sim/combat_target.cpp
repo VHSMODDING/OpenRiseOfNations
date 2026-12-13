@@ -16,6 +16,7 @@
 #include "sim/guys.hpp"
 #include "sim/movement.hpp"
 #include "sim/orders.hpp"
+#include "sim/production.hpp"
 #include "sim/search.hpp"
 #include "sim/trig.hpp"
 
@@ -962,12 +963,25 @@ void target_opportunity(Game& g, Unit& u0, int32_t ox, int32_t whom, bool from_g
 		switched = true;
 		a = update_action(g, u);
 	} else if (a && a->type == kCastSpell) {
-		// TODO(spells): SABOTAGE casts halve spell_time when the attacker is neither the cast's target.
+		// A SABOTAGE cast loses half its progress when the attacker is neither the cast's target object nor its leader.
+		if (a->spell == spell::kSabotage && a->ox != ox && a->whom != whom) u.spell_time = int16_t(u.spell_time / 2);
 		return;
 	}
 	if (!switched && !moving) {
 		if (!a) {
-			// TODO(spells): spies cast BRIBE, commandos SABOTAGE on their attacker.
+			// An idle spy (is 0x3a) bribes, an idle commando (is 0x49) sabotages a ground unit attacking it, when the
+			// spell can be paid (can_pay_cost(who, -1, o, total 1)), the target is valid and the mana suffices.
+			auto counter = [&](int32_t spell_t) {
+				if (!T.is_unit || T.ptype->domain != kDomainGround) return false;
+				if (can_pay_cost(g, spell_t, u.who, -1, u.o, 1) == 0) return false;
+				if (!spell_is_valid_target(g, spell_t, u.who, ox, whom)) return false;
+				const int32_t mana = g.type(spell_t).mana;
+				if (mana != 0 && unit_mana_left(g, u) < mana) return false;
+				add_cast_order(g, u, ox, whom, u.x, u.y, spell_t, kQueueNew, true);
+				return true;
+			};
+			if (unit_is(g, u, 0x3a) && counter(spell::kBribe)) return;
+			if (unit_is(g, u, 0x49) && counter(spell::kSabotage)) return;
 		}
 		const bool worker_or_idle = is_worker_type(u.type) || u.orders.empty();
 		if (((has_objmask(u, objmask::kCivilian) && raw_max_range(g, *u.ptype) == 0) || u.ptype->attack == 0 || pk) &&

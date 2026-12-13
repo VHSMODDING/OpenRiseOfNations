@@ -998,8 +998,9 @@ void group_action_disband(Game& g, Group& gr, int32_t all) {
 	// GroupOut::validate_disband @70a4a0: building groups of more than one
 	// member are refused (0x8098); a finished building already razing (0x80ac), a city building while another of its
 	// city is razing (0x80fc), the capital (0x80c0), a former capital of a living player (0x80d4) and a city with
-	// buildings left (0x80e8) too: RED feedback + S_INVALID_ORDER for the issuer. TODO(spells): the castable test of
-	// DISBAND (SpellTypeData::is_castable 666) is not ported.
+	// buildings left (0x80e8) too: RED feedback + S_INVALID_ORDER for the issuer. Its last test,
+	// SpellTypeData::is_castable(666) on an active building, repeats these (queued disband, razing city, capital,
+	// former capital), so it refuses nothing more.
 	const int32_t who = gr.who;
 	auto refuse = [&](int32_t off) { game_message(g, who, off, kMsgFeedback, "INVALID_ORDER"); };
 	if (gr.buildings && gr.num > 1) return refuse(0x8098);

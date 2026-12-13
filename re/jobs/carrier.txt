@@ -1,0 +1,3 @@
+re/decomp/carrier
+CommandPackage::process_unqueue.*
+SpellTypeData::is_castable

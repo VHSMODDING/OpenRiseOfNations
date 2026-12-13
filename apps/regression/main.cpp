@@ -195,6 +195,34 @@ int main(int argc, char** argv) {
   const int counter = g->ammo_counter;
   for (int i = 0; i < 100; i++) wall_inc_time(*g, *b);
   check(g->ammo_counter > counter, "anti-air animation emits projectiles");
+  {  // carriers: the "build aircraft" command queues a paid fighter-bomber, unqueue refunds, Unit::process trains it
+    auto cg = make();
+    Leader& l0 = cg->leaders[0];
+    for (int32_t t : {int32_t(ptype::kCarrier), int32_t(ptype::kFighterBomber), 0x295}) l0.set_tech_bit(t, true);
+    for (int k = 0; k < 6; k++) l0.bucket[size_t(k)] = 100000;
+    const int co = init_unit(*cg, 0, ptype::kCarrier, 12000, 12000);
+    Unit* carrier = co >= 0 ? cg->unit(0, co) : nullptr;
+    check(carrier != nullptr && num_aircraft_here(*cg, *carrier) == 0, "carrier test unit created empty");
+    Group gr; gr.who = 0; gr.num = 1; gr.list[0] = int16_t(co);
+    const int fb = current_upgrade(*cg, 0, ptype::kFighterBomber);
+    std::array<int32_t, 6> start{};
+    for (int k = 0; k < 6; k++) start[size_t(k)] = l0.bucket[size_t(k)];
+    carrier_queue_aircraft(*cg, gr);
+    carrier_queue_aircraft(*cg, gr);
+    bool paid = false;
+    for (int k = 0; k < 6; k++) paid = paid || l0.bucket[size_t(k)] < start[size_t(k)];
+    check(carrier->num_queued == 2 && l0.num_queued[size_t(fb)] == 2 && paid, "carrier queues two paid fighter-bombers");
+    std::array<int32_t, 6> two{};
+    for (int k = 0; k < 6; k++) two[size_t(k)] = l0.bucket[size_t(k)];
+    unit_action_unqueue(*cg, *carrier, true);
+    bool refunded = false;
+    for (int k = 0; k < 6; k++) refunded = refunded || l0.bucket[size_t(k)] > two[size_t(k)];
+    check(carrier->num_queued == 1 && l0.num_queued[size_t(fb)] == 1 && refunded, "unqueueing a carrier plane refunds it");
+    l0.pop_cap = 1000;
+    for (int i = 0; i < 20000 && carrier->num_queued != 0; i++) carrier_process_queue(*cg, *carrier);
+    check(carrier->num_queued == 0 && num_aircraft_here(*cg, *carrier) == 1 && l0.num_queued[size_t(fb)] == 0,
+          "the carrier trains the queued fighter-bomber aboard");
+  }
   {  // squad regeneration: healing overflow re-creates a dead uber member (Unit::repair_damage)
     auto r = make();
     int ut = -1;

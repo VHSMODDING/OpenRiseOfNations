@@ -338,9 +338,10 @@ void CommandPackage::process(Game& g, const Command& c, int32_t play, int32_t pl
 		return;
 	case Verb::Unqueue: {
 		// process_unqueue @9466f0: object (who, o) alive with the matching uid; buildings -> Build::action_unqueue.
-		// TODO(air): units -> Unit::action_unqueue (carrier aircraft).
+		// Units -> Unit::action_unqueue(1) (a carrier's queued plane, refunded).
 		Object* ob = g.object(c.who, c.ox);
-		if (!ob || !ob->alive() || ob->uid != c.uid || ob->is_unit) return;
+		if (!ob || !ob->alive() || ob->uid != c.uid) return;
+		if (ob->is_unit) return unit_action_unqueue(g, static_cast<Unit&>(*ob), true);
 		build_action_unqueue(g, static_cast<Build&>(*ob), c.num);
 		return;
 	}

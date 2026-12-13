@@ -45,6 +45,11 @@ void do_missile_launch(Game& g, Build& silo);       // Build::do_missile_launch 
 void air_unit_process(Game& g, Unit& u);            // Unit::process: fuel burn in the air, refuel / heal inside
 void action_scramble(Game& g, Object& carrier);     // Group::action_scramble @7111c0 (a patrolling carrier)
 void carrier_full_wing(Game& g, Unit& carrier);     // Build::train: a new carrier's fighter-bombers
+// Group::action_spell @6fe1a0 with an aircraft unit type: every member that may cast 0x295 queues one current
+// fighter-bomber (paid now) while it has fewer than 10 queued and room aboard.
+void carrier_queue_aircraft(Game& g, Group& gr);
+void carrier_process_queue(Game& g, Unit& u);        // Unit::process @610bc0: trains the queued planes
+void unit_action_unqueue(Game& g, Unit& u, bool refund);  // Unit::action_unqueue @5e1f20
 void air_rally(Game& g, Build& b, Unit& u);         // Build::train: a new aircraft and the base's rally points
 bool is_flying_low(const Game& g, const Unit& u);   // UnitData::is_flying_low @60a140
 void air_idle(Game& g, Unit& u);                    // an airborne plane without an order heads home

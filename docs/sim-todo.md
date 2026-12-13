@@ -12,21 +12,17 @@
 Each remaining marker is in one of the lots below. Line numbers change, so look for the marker text. Lots are listed in
 the order they will be worked on.
 
-## Lot 1: targeted spells (15)
-- `spells.hpp` Group::action_spell: the targeted path (only self-targeted spells are ported).
-- `combat_target.cpp`: SABOTAGE halves spell_time; spies cast BRIBE and commandos cast SABOTAGE on their attacker.
-- `construct.cpp`: SpellTypeData::is_castable for DISBAND (666).
-- `costs.cpp` has_spell: confirm the decompile's extra conditions.
-- `spells.cpp`: the region test of the radius (0x200), LeaderData::get_supply_upgrade, unit-type "spells" (aircraft,
-  transport).
-- `collision.cpp`: soft collisions during casts 0x28b..0x291, and wait_case for 0x28a (boat transform).
-- `econ_gather.cpp`: the civilian spell (COUNT, QUEUE_LAST / QUEUE_FIRST casts).
-- `objects.cpp`: decoys and carried production, process_cloak and detected marks.
-- `game.cpp`: packers placed unpacked get SpellType::cast_unpack.
+## Lot 1: spells (done 2026-12-13, 1 left)
+- Done: the TRANSPORT branch of Group::action_spell, the carrier "build aircraft" queue (queue, unqueue with refund,
+  training in Unit::process), SABOTAGE losing half its progress, spies and commandos countering their attacker,
+  LeaderData::has_spell, the supply-wagon mana factor, entrench's same-region test, soft collisions and waiting for
+  pack and transport casts, the civilian spell in gathering, and cast_unpack for scenario units.
+- Found already done or redundant: the targeted path of action_spell, DISBAND's is_castable test, decoys, and specials'
+  running spells (only heroes hold any).
+- Left: `objects.cpp` process_cloak and detected marks.
 
 ## Lot 2: aircraft (11)
 - `ai_diplo.cpp` eject_units: strafe order for ejected aircraft (`add_strafe_order` exists in air.hpp).
-- `commands.cpp`: Unit::action_unqueue (carrier aircraft).
 - `guys.cpp`: carrier launch sequence (trench_angle as a launch counter).
 - `script_funcs_mutate.cpp` create_unit: strafe order, flying height, carrier aircraft.
 - `combat_orders.cpp`: carriers launch strafes.
