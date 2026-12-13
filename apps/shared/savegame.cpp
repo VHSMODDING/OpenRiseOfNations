@@ -154,18 +154,28 @@ bool write(const std::string& path, const Save& s, std::string* error) {
 	w.u32(packed.empty() ? 0 : s.snapshot_layout);
 	w.u32(packed.empty() ? 0 : uint32_t(s.snapshot.size()));
 	w.bytes(packed);
+	return write_atomic(path, {reinterpret_cast<const char*>(b.data()), b.size()}, error);
+}
+
+bool write_atomic(const std::string& path, std::string_view data, std::string* error) {
 	const std::string tmp = path + ".tmp";
-	{
-		std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-		if (!f.write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()))) {
-			if (error) *error = "cannot write " + tmp;
-			return false;
-		}
+	std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+	if (!f) {
+		if (error) *error = "cannot open " + tmp;
+		return false;
 	}
+	f.write(data.data(), std::streamsize(data.size()));
+	f.close();  // The last buffered write can fail here, e.g. on a full disk.
 	std::error_code ec;
+	if (!f) {
+		if (error) *error = "cannot write " + tmp;
+		fs::remove(tmp, ec);
+		return false;
+	}
 	fs::rename(tmp, path, ec);
 	if (ec) {
 		if (error) *error = "cannot write " + path + ": " + ec.message();
+		fs::remove(tmp, ec);
 		return false;
 	}
 	return true;

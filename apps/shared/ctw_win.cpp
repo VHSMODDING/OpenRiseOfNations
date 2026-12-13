@@ -97,8 +97,9 @@ void CtwSession::autosave() {
 	if (save_path.empty() || !game) return;
 	journal.round = game->cur_round;
 	journal.help_pointers_shown = game->help_pointers_shown;
-	std::ofstream out(save_path, std::ios::binary);
-	out << ctw_journal_write(journal);
+	std::string error;
+	if (!savegame::write_atomic(save_path, ctw_journal_write(journal), &error))
+		std::fprintf(stderr, "ctw: autosave: %s\n", error.c_str());
 }
 
 // ---------------------------------------------------------------- set up
@@ -657,9 +658,7 @@ void CtwWin::saveCampaign(bool quiet) {
 			if (c == '/' || c == '\\' || c == ':') c = '_';
 		s_->save_path = (std::filesystem::path(savegame::folder()) / (name + ".ronctw")).string();
 	}
-	std::ofstream out(s_->save_path, std::ios::binary);
-	out << ctw_journal_write(j);
-	const bool ok = bool(out);
+	const bool ok = savegame::write_atomic(s_->save_path, ctw_journal_write(j));
 	if (!quiet || !ok) modal(ok ? "The campaign is saved." : "The campaign could not be saved to " + s_->save_path, {"OK"});
 }
 
