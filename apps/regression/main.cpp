@@ -20,6 +20,7 @@
 #include "sim/capture.hpp"
 #include "sim/checksum.hpp"
 #include "sim/combat.hpp"
+#include "sim/ctw_journal.hpp"
 #include "sim/economy.hpp"
 #include "sim/garrison.hpp"
 #include "sim/orders.hpp"
@@ -77,6 +78,29 @@ int main(int argc, char** argv) {
   check(get_team_score(*configured, 0) == 200, "team score averages teammates");
   auto multi = make(setup, true);
   check(multi->multiplayer && get_diff(*multi, 1) == 5, "multiplayer mode is applied before loading");
+  { // Campaign journals may omit older optional fields, but declared entries must be complete.
+    CtwJournal j, loaded;
+    j.map_file = "test.xml";
+    CtwOp battle;
+    battle.kind = CtwOpKind::Battle;
+    battle.has_state = true;
+    battle.stored_ints = {{"turn counter", 9}};
+    battle.stored_strs = {{"city", "New York"}};
+    j.ops.push_back(battle);
+    const std::string save = ctw_journal_write(j);
+    std::string err;
+    check(ctw_journal_read(save, loaded, &err) && loaded.ops.size() == 1 &&
+          loaded.ops[0].stored_ints == battle.stored_ints && loaded.ops[0].stored_strs == battle.stored_strs,
+          "battle script values survive a campaign save");
+    const std::string prefix = save.substr(0, save.find("state "));
+    check(ctw_journal_read(prefix + "state 15 0 0 0 \r\nprefs 0\r\nop 1 0 0", loaded, &err),
+          "older campaign records without optional fields still load");
+    for (const char* record : {"state 15 1 counter", "state 15 0 1 city", "state 15 0 0 1 2 1",
+                               "state 15 0 0 0 2 6", "op 2 1 3 7", "battle 0 1 98",
+                               "prefs", "opts 1 2 3 0 0"})
+      check(!ctw_journal_read(prefix + record, loaded, &err),
+            (std::string("reject incomplete campaign record: ") + record).c_str());
+  }
   auto g = make();
   g->leaders[2].flags = 3;
   g->info.start_order = {0, 2, 1, 3, 4, 5, 6, 7};
