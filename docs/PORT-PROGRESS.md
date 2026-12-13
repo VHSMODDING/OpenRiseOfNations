@@ -153,6 +153,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   décompilé), animation d'atterrissage (spec anim), oiseaux gaia.
 
 ### Interface
+- **Ordres des citoyens** : Maj + clic droit sur un chantier ou un bâtiment endommagé ajoute le travail à la file.
+  Le bouton Réparer accepte aussi Maj au clic sur la cible. La règle de simulation pour la collecte reste inchangée.
 - **Une seule application pour tous les OS** (2026-12-01) : toute l'appli est dans `apps/shared/` (options de la ligne
   de commande, menus, vue de jeu, HUD, UI des scripts, carte de commandes, LAN) et `platform/common/` (moteur d'UI +
   polices stb_truetype, rendu des unités, quad du logo), écrits contre l'API `ron::gfx`. Par OS il ne reste que le
@@ -2355,3 +2357,11 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   Leader +0x290 `invaders`, offset vérifié), raid IA sur une ferme : bit `ever_seen` (+0x62). Les TODO qui décrivaient
   des lectures hors tableau de l'original (repaths[8+], circle_radius, liste de villes) ou des falaises (aucune carte
   d'origine n'en a) deviennent des notes.
+
+### 2026-12-12 — File de construction et de réparation
+
+- `commandRepairAt` transmet désormais Maj à `issue_swarm_around` depuis le clic droit et le bouton Réparer.
+  Sans Maj, le nouvel ordre remplace toujours le précédent.
+- Test local sans fenêtre sur Mac arm64 (tutoriels 3 et 6, Italie multijoueur, Perse 2 et Corée) : donner un ordre
+  de déplacement, puis viser un chantier ou un bâtiment endommagé. Vérifier la destination initiale et la cible
+  dans la file. Avec Maj, 0/13 avant et 13/13 après. Sans Maj, 13/13 dans les deux cas. Rendu Metal non vérifié.

@@ -270,7 +270,7 @@ public:
 	void commandAttackGroundAt(float x, float y, uint32_t m);
 	void commandAdvance(uint32_t m);
 	// Citizens on an own or allied building: SWARM_AROUND, BUILD_AT for an unfinished site, REPAIR when damaged.
-	bool commandRepairAt(Pt p, bool repair_only);
+	bool commandRepairAt(Pt p, uint32_t m, bool repair_only);
 	bool commandSpellAt(Pt p);                    // Options::picked_spot -> target_spell: the pending targeted spell
 	bool commandAirstrikeAt(Pt p);                // FLIGHT at the enemy under the cursor (planes / their bases)
 	void commandAirPatrolAt(Pt p);                // LAUNCH_PATROL at the ground point

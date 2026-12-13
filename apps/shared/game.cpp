@@ -1512,7 +1512,7 @@ void MapRenderer::commandAdvance(uint32_t m) {
 	issueAs_block(me, [&]() -> bool { return _cm.issue_move_to(*_game, objs, px, py, q, -1, true, a, ron::sim::kAttackTo); });
 }
 
-bool MapRenderer::commandRepairAt(Pt p, bool repair_only) {
+bool MapRenderer::commandRepairAt(Pt p, uint32_t m, bool repair_only) {
 	if (!_game) return false;
 	const int me = localPlayer();
 	std::vector<int32_t> objs;
@@ -1554,7 +1554,8 @@ bool MapRenderer::commandRepairAt(Pt p, bool repair_only) {
 			return true;
 		}
 	}
-	issueAs_block(me, [&]() -> bool { return _cm.issue_swarm_around(*_game, objs, to, tw, order); });
+	const ron::sim::QueuePos q = (m & NSEventModifierFlagShift) ? ron::sim::kQueueLast : ron::sim::kQueueNew;
+	issueAs_block(me, [&]() -> bool { return _cm.issue_swarm_around(*_game, objs, to, tw, order, q); });
 	return true;
 }
 
@@ -1631,7 +1632,7 @@ void MapRenderer::commandAirPatrolAt(Pt p) {
 
 void MapRenderer::commandMoveAt(Pt p, uint32_t m) {
 	if (!_game || _selected.empty()) return;
-	if (commandRepairAt(p, false)) return;
+	if (commandRepairAt(p, m, false)) return;
 	if (commandGatherAt(p, m)) return;
 	if (commandTradeAt(p, m)) return;
 	if (commandGarrisonAt(p)) return;
@@ -5810,7 +5811,7 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 		if (_targeting == hud::kOptMoveTo) orderAtWorldX_y_modifiers(g.x, g.y, m);
 		if (_targeting == hud::kOptAttackTo && !commandAttackAt(toDrawable(p))) orderAtWorldX_y_modifiers(g.x, g.y, m, 2);
 		if (_targeting == hud::kOptPatrol) orderAtWorldX_y_modifiers(g.x, g.y, m, 0);
-		if (_targeting == hud::kOptRepair) commandRepairAt(toDrawable(p), true);
+		if (_targeting == hud::kOptRepair) commandRepairAt(toDrawable(p), m, true);
 		if (_targeting == hud::kOptGuard) commandGuardAt(p, m);
 		if (_targeting == hud::kOptDisembark) commandDisembarkAt(p, m);
 		if (_targeting == hud::kOptAttackGround) commandAttackGroundAt(g.x, g.y, m);

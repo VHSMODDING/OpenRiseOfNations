@@ -93,6 +93,7 @@ The engine never modifies these files.
 |---|---|
 | Select | Left-click; drag a box (Shift adds, Ctrl/⌘ toggles, double-click selects all of that type on screen) |
 | Move, attack, set rally point | Right-click |
+| Queue construction or repairs | Select citizens and Shift + right-click an unfinished site or damaged building. With Repair selected, Shift + left-click the target. |
 | Scroll | Move the mouse to the screen edge, use the arrow keys, two-finger scroll, or right-drag |
 | Zoom | Mouse wheel / pinch, or `+` / `-` |
 | Control groups | Ctrl+0…9 to store, 0…9 to recall (twice to centre) |
