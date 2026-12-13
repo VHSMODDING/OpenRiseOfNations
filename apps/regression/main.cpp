@@ -374,6 +374,31 @@ int main(int argc, char** argv) {
     }
     check(all, "every AI of a 4-player random map researches within 3000 frames (builders leave unstarted sites)");
   }
+  // Quick Battle. The generated town has a city but no library. With the wrong opening the AI
+  // waits for research, leaving every citizen idle. Run the real production script with an idle opponent.
+  for (int town : {2, 3}) {
+    mapgen::Params params;
+    params.style = "SAHARA"; params.seed = 42; params.start_town = town;
+    net::Setup st;
+    st.scenario = mapgen::encode(params); st.seed = params.seed; st.difficulty = 2;
+    st.options.resources = 1; st.options.victory = 0;
+    for (int who = 0; who < 2; ++who) {
+      net::Setup::Player player;
+      player.who = who; player.team = who; player.peer = who == 0 ? 0 : -1;
+      st.players.push_back(player);
+    }
+    Scenario sc = mapgen::load_scenario(files, st.scenario);
+    net::apply_setup(sc, st, 1);
+    auto match = std::make_unique<Game>();
+    match->anims = art.get();
+    net::apply_game_options(*match, st);
+    match->load(files, sc, rules, st.seed);
+    const auto report = script_host_load(*match, files, st.scenario, sc);
+    check(report.errors.empty() && !report.production_scripts.empty(), "generated map loads the computer's production script");
+    for (int frame = 0; frame < 2000 && !match->game_over; ++frame) match->do_frame();
+    check(get_first_library(*match, 1) >= 0 && match->leaders[1].gatherers > 0,
+          town == 2 ? "Small Town AI builds a library and gathers" : "Large Town AI builds a library and gathers");
+  }
   std::printf("%d regressions passed\n", tests);
   return 0;
  } catch (const std::exception& e) { std::fprintf(stderr, "FAIL %s\n", e.what()); return 1; }

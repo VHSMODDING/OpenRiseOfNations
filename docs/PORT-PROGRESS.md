@@ -75,6 +75,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 
 ### Générateur de cartes aléatoires (`engine/mapgen/`)
 - Notre propre générateur avec les assets du jeu (mapstyles, tilesets, eau, ressources).
+- En escarmouche, les départs Small Town et Large Town conservent la ville et les citoyens du préréglage.
+  L'IA suit l'ouverture City Center Only pour construire les bâtiments que le générateur ne place pas encore.
 - Résultat identique au bit près entre architectures.
 - **Corrigé le 2026-12-01** (artefacts en marches d'escalier) : les rivages étaient encodés en `land 3`, ce que le jeu
   n'utilise jamais. Maintenant c'est de la terre normale avec le drapeau côte et le sous-type `COAST_BASE` du tileset ;
@@ -2365,3 +2367,11 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Test local sans fenêtre sur Mac arm64 (tutoriels 3 et 6, Italie multijoueur, Perse 2 et Corée) : donner un ordre
   de déplacement, puis viser un chantier ou un bâtiment endommagé. Vérifier la destination initiale et la cible
   dans la file. Avec Maj, 0/13 avant et 13/13 après. Sans Maj, 13/13 dans les deux cas. Rendu Metal non vérifié.
+
+### 2026-12-12 — Démarrage de l'IA sur les cartes générées
+
+- Sans bibliothèque initiale, l'IA pouvait attendre indéfiniment sa première recherche. Pour les cartes générées
+  hors CtW, `apply_game_options` indique à la simulation les bâtiments réellement présents au départ.
+- Régression sur Great Sahara (graine 42, ressources normales, Small Town et Large Town) : après 2 000 images,
+  l'IA dispose d'une bibliothèque active et de citoyens à la collecte. Sur Mac arm64, 59 contrôles réussis.
+  Les départs Nomad et City Center Only gardent les mêmes empreintes sur 5 000 images pour cette graine.
