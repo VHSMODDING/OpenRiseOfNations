@@ -230,7 +230,18 @@ inline void apply_game_rules(std::vector<SetupRow>& rows) {
 
 // A cell changed (row index into rows).
 inline void changed(std::vector<SetupRow>& rows, size_t row) {
-	if (row < rows.size() && rows[row].rule == 6) apply_game_rules(rows);
+	const int rule = row < rows.size() ? rows[row].rule : -1;
+	if (rule == 6) apply_game_rules(rows);
+	if (rule == 16 || rule == 18) {
+		// Keep the age just chosen. End values start at Classical (age 1), and both
+		// Information and Early Info end at age 7 (net::apply_setup).
+		const int start = value_of(rows, 16, 0);
+		const int end = std::min(value_of(rows, 18, 6) + 1, 7);
+		if (start > end) {
+			if (rule == 16) set_value(rows, 18, start - 1);
+			else set_value(rows, 16, end);
+		}
+	}
 	update(rows);
 }
 
