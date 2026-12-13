@@ -40,6 +40,7 @@ struct Object {
 	// Buildings: construction progress of an unfinished site (0..100, -1 none), the production queue ([0] in progress).
 	int progress = -1;
 	bool building_site = false;
+	std::string staffing;  // assigned / capacity for an owned gather building
 	std::vector<QueueItem> queue;
 	bool repeat = false;
 };
@@ -222,6 +223,7 @@ class Hud {
 public:
 	void set_verbosity(int v) { verbosity_ = v; }
 	int verbosity() const { return verbosity_; }
+	void type_help(const std::string& key, Tip& tip, int number = -1) const;
 	// Scene::load_help_key for `key` (a "CATEGORY/NAME" key uses NAME) with $NUMBER0 / $NUMBER1 = numbers[0..1].
 	bool help_key(const std::string& key, Tip& tip, const int* numbers) const;
 	void set_hotkey_text(const std::string& s) const { hotkey_ = s; }

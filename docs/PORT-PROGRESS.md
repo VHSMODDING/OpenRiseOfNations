@@ -155,6 +155,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   décompilé), animation d'atterrissage (spec anim), oiseaux gaia.
 
 ### Interface
+- **Infobulles et effectifs** : la carte de commandes affiche les descriptions disponibles des bâtiments et unités.
+  La sélection et le survol indiquent les places occupées et la capacité de nos bâtiments de collecte en activité.
 - **Ordres des citoyens** : Maj + clic droit sur un chantier ou un bâtiment endommagé ajoute le travail à la file.
   Le bouton Réparer accepte aussi Maj au clic sur la cible. La règle de simulation pour la collecte reste inchangée.
 - **Une seule application pour tous les OS** (2026-12-01) : toute l'appli est dans `apps/shared/` (options de la ligne
@@ -2422,3 +2424,12 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   placé installe son étal.
 - Déjà faits ou redondants : chemin ciblé d'action_spell, test 666 de DISBAND, leurres, sorts en cours des spéciaux.
 - TODO de la simulation : 86, puis 70.
+
+### 2026-12-13 — Descriptions des bâtiments et des unités, places de collecte
+
+- Les infobulles de construction, de formation et d'amélioration utilisent les rubriques BUILDINGS et UNITS de
+  `help.xml` pour éviter les homonymes des menus. Les lignes dont les paramètres restent inconnus sont omises.
+- En partie rapide, survoler Mine puis Université dans le menu de construction. Sélectionner ensuite sa propre
+  université et y affecter un érudit. Le compteur doit passer de 0/7 à 1/7, sans révéler les effectifs adverses.
+- Vérification locale sans affichage sur macOS : huit langues, niveaux de détail, compteurs de mines, camps,
+  fermes et universités, sélection et survol. Compilation de ronmap et 64 tests de régression réussis.

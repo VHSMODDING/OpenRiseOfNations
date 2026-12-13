@@ -333,6 +333,8 @@ public:
 	const ron::sim::UnitView* unitView_o(int32_t who, int32_t o);
 	const ron::sim::BuildView* buildView_o(int32_t who, int32_t o);
 	std::string typeName(int32_t t);
+	std::string staffing(int who, int o);
+	void describeType(int type, hud::Tip& tip);
 	void unitIcon_who_o_into_col_row_x_y(int32_t type, int32_t who, int32_t o, std::string& tex, int& col, int& row, int& tx, int& ty);
 	int localPlayer();
 	std::vector<hud::Option> hudOptions();
