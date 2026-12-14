@@ -2537,3 +2537,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Vérifié ensemble : build complet, `ron-regression` 83/83, `ron-prod-check` identique à `main`, `ron-ctw-check --play 3`
   identique. Rendu à l'écran non vérifié (infobulles, poissons, barres de vie).
 - Écran d'accueil : mickeyc17 ajouté à la ligne de crédits.
+
+### 2026-12-14 — Contributions intégrées (PR #16 à #18 de mickeyc17), #19 refusée
+
+- Fusionnées sur `main` : #16 (marque rouge et barre de vie temporaires sur une unité locale qui perd des points de vie,
+  même non sélectionnée), #17 (le dessin d'un bâtiment suit ses améliorations et l'âge de son propriétaire, sans rien
+  révéler sous le brouillard), #18 (aide de la bibliothèque, des capacités spéciales, de la ville, du marché et de la
+  raffinerie dans les infobulles). Interface seulement, simulation inchangée. Build complet, `ron-regression` 83/83.
+  Rendu à l'écran non vérifié.
+- #19 (routes des caravanes dessinées) refusée : approximation (routes effacées à l'abandon, seulement celles du joueur
+  local, sans croisements). À faire plutôt d'après l'original : routes persistantes, visibles par tous sous le
+  brouillard, croisements et rues (ordre de rendu dans `farms-spec.md`, tracé dans `economy-spec.md`).
