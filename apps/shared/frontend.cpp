@@ -958,7 +958,7 @@ void FrontEnd::drawMain(const Layout& L) {
 		_ui.text_centered(f14, updateBarText(), R, kWhite, kBlack);
 	}
 	// The project's credit line, at the foot of the screen.
-	const std::string credit = "Open Rise Of Nations by VHSModding & ben-wright-1";
+	const std::string credit = "Open Rise Of Nations by VHSModding, ben-wright-1 & mickeyc17";
 	textAt_text_x_y_color(f14, credit, float((kW - _ui.text_width(f14, credit)) / 2), float(kH - 30), kSecondary);
 }
 

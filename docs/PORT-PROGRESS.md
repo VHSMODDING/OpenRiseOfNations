@@ -2496,3 +2496,15 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   université et y affecter un érudit. Le compteur doit passer de 0/7 à 1/7, sans révéler les effectifs adverses.
 - Vérification locale sans affichage sur macOS : huit langues, niveaux de détail, compteurs de mines, camps,
   fermes et universités, sélection et survol. Compilation de ronmap et 64 tests de régression réussis.
+
+### 2026-12-14 — Contributions intégrées (PR #7 à #15 de mickeyc17)
+
+- Fusionnées sur `main` (commits de fusion, les PR apparaissent « Merged ») : #7 (journaux de campagne incomplets
+  refusés), #8 (sauvegarde atomique, l'ancienne est gardée si l'écriture échoue), #9 (entrées des scripts conservées
+  dans une sauvegarde faite pendant une rediffusion), #10 (caravanes : plus de nouvel essai sans fin d'une route
+  étrangère impossible, villes non vues ignorées), #11 (âges de départ et de fin cohérents en partie rapide),
+  #12 (description des bâtiments et unités, ouvriers / capacité dans le HUD), #13 (poissons dessinés), #14 (ressource
+  collectée par un marchand), #15 (barre de vie des cibles ennemies visibles de la sélection).
+- Vérifié ensemble : build complet, `ron-regression` 83/83, `ron-prod-check` identique à `main`, `ron-ctw-check --play 3`
+  identique. Rendu à l'écran non vérifié (infobulles, poissons, barres de vie).
+- Écran d'accueil : mickeyc17 ajouté à la ligne de crédits.
