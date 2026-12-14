@@ -93,6 +93,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   valides comme dans Game::init_rules_and_teams.
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
+- Tracé des portions terrestres des routes commerciales actives du joueur local (Mac + SDL).
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
 - Transports : les unités terrestres embarquent, traversent l'eau et débarquent (propagation du flag de chemin 4 à
   chaque arrivée sur un point, comme `Unit::do_move`). Déterminisme vérifié (Europe 6000 frames, arm64 = x86_64).
@@ -2440,6 +2441,15 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   douzaine deviennent des notes (mode d'équilibrage `semaphore`, `ai_speed`, tables non relevées, présentation).
 - Vrais défauts trouvés en passant, à traiter dans leurs lots : les entiers stockés de CtW ne passent pas entre la
   campagne et ses batailles (lot 7), l'embargo nucléaire est toujours désactivé (lot 6).
+
+### 2026-12-14 — Affichage des routes des caravanes
+
+- Tracer les points terrestres des itinéraires du joueur local entre le sol des fermes et les rivières.
+  Le ruban suit la hauteur du terrain et utilise les textures de route de l'installation. Le rendu est approximatif :
+  pas encore de pièces de carrefour, de rues des villes ou de persistance après abandon de la route.
+- Relecture locale sans affichage : 195 points de contrôle, trois itinéraires et 113 segments au troisième départ.
+  Vérifications de la géométrie, du cache, des coupures sur l'eau et du retrait de l'itinéraire. Compilation Mac
+  et 83 tests du moteur réussis. À vérifier à l'écran : établir une route entre deux villes et suivre la caravane.
 
 ### 2026-12-13 — Routes commerciales automatiques
 

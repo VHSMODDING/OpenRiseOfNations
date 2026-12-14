@@ -503,6 +503,12 @@ private:
 	};
 	std::vector<MeshDraw> _mountainDraws, _dooberDraws;
 	MeshDraw _snowcapDraw;
+	MeshDraw _roadDraw{};
+	rg::TexRef _roadTex[3];
+	using RoadPath = std::vector<std::pair<int32_t, int32_t>>;
+	std::vector<RoadPath> _roadPaths;
+	void updateCaravanRoads();
+	void buildRoadMesh(std::vector<ron::ColorVertex>& vertices, std::vector<uint32_t>& indices) const;
 	MeshDraw _farmUnderlays[2];  // "wheatfarm" and "pigfarm" ground (Weathering Underlay)
 	std::vector<ron::Farm> _farms;
 	ron::FarmParams _farmParams;

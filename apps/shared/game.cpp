@@ -513,6 +513,12 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 			patches += b.vertices.size() / 25;
 		}
 		if (!ts.coral.empty()) _coral = tex(ts.coral);
+		// The road surface tiles from the player's installation. Missing art is optional.
+		static const char* const road_tiles[] = {"early_road", "middle_road", "late_road"};
+		for (int i = 0; i < 3; ++i) {
+			const std::string path = std::string("terrain art/roads/") + road_tiles[i] + ".tga";
+			if (!files.resolve(path).empty()) _roadTex[i] = tex(path);
+		}
 		const ron::Dressing dressing = ron::build_dressing(files, ron::load_graphics_txt(files), sc.terrain, ts);
 		auto buffer = [&](const void* data, size_t bytes) { return rg::make_buffer(data, bytes); };
 		if (!ts.mountain_base.empty() && !ts.mountain_alpha.empty()) {
@@ -942,6 +948,8 @@ void MapRenderer::indexPrevView() {
 // vertices (heights and normals; the land colours keep their load-time shading) and upload them again.
 void MapRenderer::refreshTerrainHeights() {
 	_heightsSeen = _game->heights_changes;
+	_roadPaths.clear();
+	_roadDraw = {};
 	if (_game->heights.h.size() != _terrain.heights.size()) return;
 	_terrain.heights = _game->heights.h;
 	const int vx = _terrain.vxs(), vy = _terrain.vys();
@@ -2106,6 +2114,65 @@ void MapRenderer::buildFigures() {
 	}
 }
 
+// A terrain-following strip for each land run of an assigned local trade route.
+// Fade the outer edges with vertex alpha. Shared cross sections keep bends closed.
+void MapRenderer::buildRoadMesh(std::vector<ron::ColorVertex>& vertices, std::vector<uint32_t>& indices) const {
+	for (const RoadPath& path : _roadPaths) {
+		if (path.size() < 2) continue;
+		for (size_t i = 0; i < path.size(); ++i) {
+			const auto& a = path[i ? i - 1 : i];
+			const auto& b = path[std::min(i + 1, path.size() - 1)];
+			float dx = float(b.first - a.first), dy = float(b.second - a.second);
+			if (dx == 0 && dy == 0) {  // turn back
+				dx = float(path[i].first - a.first);
+				dy = float(path[i].second - a.second);
+			}
+			const float len = std::max(1.0f, std::hypot(dx, dy));
+			const uint32_t base = uint32_t(vertices.size());
+			for (float side : {-0.48f, -0.30f, 0.30f, 0.48f}) {
+				const float offset = side * ron::kTCoordSize / len;
+				const float x = float(path[i].first) - dy * offset, y = float(path[i].second) + dx * offset;
+				const uint8_t alpha = std::abs(side) > 0.4f ? 0 : 230;
+				vertices.push_back({x, y, _terrain.sample_height(x, y), 0, 0, 1, x / 768, y / 768, 255, 255, 255, alpha});
+			}
+			if (i == 0) continue;
+			for (uint32_t j = base; j < base + 3; ++j)
+				indices.insert(indices.end(), {j - 4, j - 3, j, j, j - 3, j + 1});
+		}
+	}
+}
+
+void MapRenderer::updateCaravanRoads() {
+	const int me = localPlayer();
+	std::vector<RoadPath> paths;
+	if (_game && me >= 0 && me < int(_game->caravans.size())) {
+		for (const auto& c : _game->caravans[size_t(me)]) {
+			if ((c.caravan_flags & 3) != 3) continue;
+			RoadPath path;
+			for (const auto& p : c.road) {
+				if (!(p.flags & ron::sim::pathflag::kRoad)) {
+					// Water waypoints can be several tiles apart. Never bridge them.
+					if (path.size() >= 2) paths.push_back(std::move(path));
+					path.clear();
+				} else if (path.empty() || path.back().first != p.x || path.back().second != p.y) {
+					path.emplace_back(p.x, p.y);
+				}
+			}
+			if (path.size() >= 2) paths.push_back(std::move(path));
+		}
+	}
+	if (paths == _roadPaths) return;
+	_roadPaths = std::move(paths);
+	_roadDraw = {};
+	if (_roadPaths.empty()) return;
+	std::vector<ron::ColorVertex> vertices;
+	std::vector<uint32_t> indices;
+	buildRoadMesh(vertices, indices);
+	_roadDraw.vb = rg::make_buffer(vertices.data(), vertices.size() * sizeof(ron::ColorVertex));
+	_roadDraw.ib = rg::make_buffer(indices.data(), indices.size() * sizeof(uint32_t));
+	_roadDraw.count = indices.size();
+}
+
 // The farm ground meshes (wheat field / animal pen underlays) for the current _farms.
 void MapRenderer::rebuildFarmUnderlays() {
 	for (int k = 0; k < 2; k++) {
@@ -3148,6 +3215,17 @@ void MapRenderer::renderInto(int w, int h, const rg::Output& output) {
 	for (int k = 1; k >= 0; k--) {
 		if (_farmUnderlays[k].vb) draw_mesh(snow_rs, rg::VertexKind::Colored2, _farmUnderlays[k], _farmUnderlays[k].tex0, _farmUnderlays[k].tex1);
 	}
+	if (_roadDraw.vb && _game && !debug_skip("roads")) {
+		const int age = _game->leaders[size_t(localPlayer())].age;
+		const auto& tile = _roadTex[age < 3 ? 0 : age < 5 ? 1 : 2];
+		if (tile) {
+			ron::RenderState road = land_state();
+			road.name = "Caravan Roads";
+			road.enables = ron::rs_enable::kAlphaBlend | ron::rs_enable::kLighting;
+			road.cull = ron::CullMode::None;
+			draw_mesh(road, rg::VertexKind::Colored, _roadDraw, tile, nullptr);
+		}
+	}
 	for (const MeshDraw& m : _troughDraws) draw_mesh(trough_rs, rg::VertexKind::Colored, m, m.tex0, nullptr);
 	for (const MeshDraw& m : _mountainDraws) {
 		draw_mesh(mtn_rs, rg::VertexKind::Colored2, m, m.tex0, m.tex1);
@@ -3490,6 +3568,7 @@ void MapRenderer::syncSimBuildings() {
 	_selectedBuilds.erase(std::remove_if(_selectedBuilds.begin(), _selectedBuilds.end(), [&](const auto& k) { return !alive.count(k); }),
 	                      _selectedBuilds.end());
 	followTransports();
+	updateCaravanRoads();
 }
 
 // SpellType::cast_transport / Object::eject_contents switch the console selection between a unit and its transport
