@@ -307,7 +307,8 @@ le 2026-12-12 (journal « Fonctions de script restantes »).
    l'état de la simulation (`engine/sim/snapshot.*`, compressé zlib, 0,7 Mo pour europe à f3000) en plus des
    commandes ; le chargement l'applique sur une partie neuve du même départ (≈ 2 ms au lieu du rejeu). Les commandes
    restent le repli (autre build : empreinte de disposition `snapshot_layout` différente, fichiers v1 / v2) et
-   l'historique des sauvegardes suivantes. Reste hors périmètre : le format natif `.rsv` de l'original (non lu).
+   l'historique des sauvegardes suivantes. Pendant une rediffusion, la sauvegarde conserve les entrées
+   d'interface déjà rejouées, sans les entrées à venir. Reste hors périmètre : le format natif `.rsv` de l'original (non lu).
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
@@ -2429,3 +2430,11 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   placé installe son étal.
 - Déjà faits ou redondants : chemin ciblé d'action_spell, test 666 de DISBAND, leurres, sorts en cours des spéciaux.
 - TODO de la simulation : 86, puis 70.
+
+### 2026-12-13 — Entrées des scripts pendant une rediffusion
+
+- Dans `apps/shared/game.cpp`, une sauvegarde en cours de rediffusion reprend les entrées déjà lues.
+  Test sans affichage sur tut1 à l'image 450 sur 600 (une entrée par image) : 450 entrées conservées au lieu
+  de zéro. Sans instantané, le rejeu retrouve les mêmes empreintes de simulation et de script.
+- `is_on_screen` lit la réponse en place au lieu de copier toute la liste à chaque appel. Test synthétique
+  sur 40 000 réponses : mêmes valeurs, dans le même ordre et aux mêmes images.
