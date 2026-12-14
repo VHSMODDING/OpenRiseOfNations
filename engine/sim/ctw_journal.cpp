@@ -107,7 +107,13 @@ bool ctw_journal_read(const std::string& text, CtwJournal& j, std::string* err) 
 	while (std::getline(in, line)) {
 		std::istringstream l(line);
 		std::string tag, s;
-		l >> tag;
+		if (!(l >> tag)) continue;
+		// A legacy record can end before an optional field. Never clear a failure from
+		// a required field just because the incomplete read also reached end of line.
+		auto more = [&]() {
+			if (l.good()) l >> std::ws;
+			return l.good();
+		};
 		if (tag == "map") {
 			l >> s;
 			j.map_file = unesc(s);
@@ -124,7 +130,7 @@ bool ctw_journal_read(const std::string& text, CtwJournal& j, std::string* err) 
 			l >> sk;
 			j.skip_attack = sk != 0;
 			uint32_t help = 0;
-			if (l >> help) j.help_pointers_shown = help;  // absent from the first saves
+			if (more() && (l >> help)) j.help_pointers_shown = help;  // absent from the first saves
 		} else if (tag == "state") {
 			if (j.ops.empty() || j.ops.back().kind != CtwOpKind::Battle) {
 				if (err) *err = "a battle state without its battle";
@@ -159,7 +165,7 @@ bool ctw_journal_read(const std::string& text, CtwJournal& j, std::string* err) 
 				op.selected.push_back(std::move(sel));
 			}
 			// (Journals written before 2026-12-11 end here.)
-			if (l >> n)
+			if (more() && (l >> n))
 				for (size_t i = 0; i < n && l; ++i) {
 					int32_t v = 0;
 					l >> v;
@@ -177,13 +183,11 @@ bool ctw_journal_read(const std::string& text, CtwJournal& j, std::string* err) 
 				op.v.push_back(x);
 			}
 			size_t ns = 0;
-			if (l >> ns) {
+			if (more() && (l >> ns)) {
 				for (size_t i = 0; i < ns && l; ++i) {
 					l >> s;
 					op.s.push_back(unesc(s));
 				}
-			} else if (l.eof()) {
-				l.clear(std::ios::eofbit);
 			}
 			j.ops.push_back(std::move(op));
 		} else if (tag == "battle") {
@@ -209,7 +213,7 @@ bool ctw_journal_read(const std::string& text, CtwJournal& j, std::string* err) 
 			}
 			j.ops.push_back(std::move(op));
 		}
-		if (!l && !l.eof()) {
+		if (l.fail()) {
 			if (err) *err = "bad line: " + line;
 			return false;
 		}

@@ -1510,6 +1510,8 @@ Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / 
   `ctw_replay` rejoue le tout, avec l'IA pas à pas entre deux décisions.
   - Fichier texte `RONCTW 1` dans le dossier des sauvegardes, en `.ronctw`.
   - Écrit par le bouton, puis après chaque bataille.
+  - 2026-12-13 : le chargement refuse les lignes incomplètes du journal, tout en acceptant les anciens
+    enregistrements sans les champs facultatifs (aide, compteurs de noms de ville, chaînes des ordres).
   - Le format de ConquestSaveGame de l'original n'est pas lu.
 - `ron-ctw-check --play` enregistre son journal, l'écrit, le relit, le rejoue et compare les deux campagnes. Son
   IA avance maintenant pas à pas, s'arrêtant aux mêmes points de décision que l'interface.
