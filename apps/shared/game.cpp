@@ -4134,6 +4134,41 @@ void MapRenderer::fillStatLines(std::vector<hud::StatLine>& out) {
 	}
 }
 
+// Match the gather order's slot check, including assigned citizens on their way and scholars
+// inside the university. Never read live staffing for another player's buildings through fog.
+std::string MapRenderer::staffing(int who, int o) {
+	namespace sim = ron::sim;
+	if (!_game || who < 0 || who != localPlayer()) return {};
+	const sim::Build* b = _game->build(who, o);
+	if (!b || !b->alive() || !(b->flags & sim::objflag::kActive) || !sim::is_gather_type(*b->ptype)) return {};
+	const bool university = sim::type_is(*b->ptype, sim::ptype::kUniversity);
+	const int assigned = sim::build_num_gatherers(*_game, *b, false, false);
+	return typeName(university ? sim::ptype::kScholars : sim::ptype::kPeasants) + " " + std::to_string(assigned) + "/" +
+	       std::to_string(b->gather_max);
+}
+
+void MapRenderer::describeType(int type, hud::Tip& tip) {
+	namespace sim = ron::sim;
+	const sim::Type& t = _game->type(type);
+	if (t.help_name.empty() || _hud.verbosity() <= 0) return;
+	const std::string key = sim::to_utf8(t.help_name);
+	if (t.kind == sim::Kind::Unit) {
+		_hud.type_help("UNITS/" + key, tip);
+	} else if (t.kind == sim::Kind::Build) {
+		// Use the same level-dependent percentages as City::calc_gather.
+		const int me = localPlayer();
+		auto bonus = [&](const char* name, int level) {
+			const int off = sim::constant_offset(name);
+			return off < 0 ? -1 : _game->rules->constants.at(uint32_t(off + 4 * (level - 1)));
+		};
+		int number = -1;
+		if (type == sim::ptype::kGranary) number = bonus("granary_bonus", sim::get_granary(*_game, me));
+		else if (type == sim::ptype::kLumberMill) number = bonus("lumbermill_bonus", sim::get_lumbermill(*_game, me));
+		else if (type == sim::ptype::kSmelter) number = bonus("smelter_bonus", sim::get_smelter(*_game, me));
+		_hud.type_help("BUILDINGS/" + key, tip, number);
+	}
+}
+
 hud::State MapRenderer::makeHudState() {
 	hud::State s;
 	s.world_w = std::max(1.0f, _mesh.width);
@@ -4212,6 +4247,7 @@ hud::State MapRenderer::makeHudState() {
 		const uint8_t* tc = kUnitTeamColors[std::clamp(v->color, 0, 8)];
 		ob.rgb[0] = tc[0], ob.rgb[1] = tc[1], ob.rgb[2] = tc[2];
 		ob.name = typeName(v->type);
+		if (_selectedBuilds.size() == 1 && _selected.empty()) ob.staffing = staffing(who, o);
 		const ron::sim::Type& T = _game->type(v->type);
 		ob.tex_id = ron::sim::to_utf8(T.tex.id), ob.tex_col = T.tex.col, ob.tex_row = T.tex.row;
 		ob.tex_x = T.tex.x > 0 ? T.tex.x : -1, ob.tex_y = T.tex.y > 0 ? T.tex.y : -1;
@@ -4291,6 +4327,11 @@ hud::State MapRenderer::makeHudState() {
 		if (const ron::sim::UnitView* u = unitView_o(who, o)) hp = u->hit_points, mhp = u->max_hit_points;
 		else if (const ron::sim::BuildView* b = buildView_o(who, o)) hp = b->hit_points, mhp = b->max_hit_points;
 		if (mhp > 0) tip.lines.push_back(strf("Hit Points: %d/%d", hp, mhp));
+		if (_game->type(type).kind == ron::sim::Kind::Build) {
+			const std::string slots = staffing(who, o);
+			if (!slots.empty()) tip.lines.push_back(slots);
+			if (who == localPlayer()) describeType(type, tip);
+		}
 		id = who * 65536 + o;
 		return true;
 	};
@@ -4363,6 +4404,8 @@ hud::State MapRenderer::makeHudState() {
 		const std::string hk = keymap::hotkey_for(kopt, o.object);
 		if (!hk.empty() && !tip.title.empty()) tip.title += " [[" + hk + "]]";
 		_hud.set_hotkey_text(hk);
+		if (o.option == cmdcard::kOptPlaceBuild || o.option == hud::kOptTrain || o.option == hud::kOptResearch)
+			describeType(o.object, tip);
 	};
 	s.res = hud_resources(_game.get(), me);
 	s.minilib = hud_mini_library(_game.get(), me);

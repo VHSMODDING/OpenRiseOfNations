@@ -87,6 +87,9 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 	// help.xml: ENTRY name -> STRING, mixed content kept in order (<BULLET/> starts a bulleted line).
 	{
 		const std::string t = ron::read_localised(files, "help.xml", ron::current_language());
+		// Keep scoped copies for type tips: later interface entries reuse MARKET, LIBRARY and TRANSPORT.
+		const size_t buildings = t.find("<BUILDINGS>"), buildings_end = t.find("</BUILDINGS>");
+		const size_t units = t.find("<UNITS>"), units_end = t.find("</UNITS>");
 		size_t i = 0;
 		while ((i = t.find("<ENTRY name=\"", i)) != std::string::npos) {
 			const size_t n0 = i + 13, n1 = t.find('"', n0);
@@ -119,7 +122,10 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 				space = false;
 				out += c;
 			}
-			help_[t.substr(n0, n1 - n0)] = out;
+			const std::string key = t.substr(n0, n1 - n0);
+			help_[key] = out;
+			if (i > buildings && i < buildings_end) help_["BUILDINGS/" + key] = out;
+			if (i > units && i < units_end) help_["UNITS/" + key] = out;
 			i = s1;
 		}
 	}
@@ -352,6 +358,19 @@ bool Hud::help_key(const std::string& key, Tip& tip, const int* numbers) const {
 		}
 	}
 	return any;
+}
+
+// Reuse the normal detail levels and markup. Some bullets (e.g. wonder effects) need
+// additional values from the simulation. Keep the other bullets, never show raw tokens.
+void Hud::type_help(const std::string& key, Tip& tip, int number) const {
+	Tip body;
+	if (!help_key(key, body)) return;
+	for (std::string& line : body.lines) {
+		if (number >= 0) {
+			for (size_t p; (p = line.find("$NUMBER0")) != std::string::npos;) line.replace(p, 8, std::to_string(number));
+		}
+		if (line.find('$') == std::string::npos) tip.lines.push_back(std::move(line));
+	}
 }
 
 bool Hud::help_key(const std::string& key, Tip& tip) const {
@@ -1402,6 +1421,10 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 	};
 	std::vector<Stat> stats;
 	if (!opened_) return;
+	if (o.building && !o.staffing.empty()) {
+		const IfaceRect cell = rect_in(e, "IFACERECT", "stat_long", pw, ph).offset(ox, oy);
+		ui.text_centered(ui.font(10, ron::kFontBold), o.staffing, cell, kWhite, kBlack);
+	}
 	if (o.attack >= 0) stats.push_back({"stat_attack", o.attack, 1});
 	if (o.armor >= 0) stats.push_back({"stat_armor", o.armor, 0});
 	if (o.range >= 0) stats.push_back({"stat_range", o.range, 3});
