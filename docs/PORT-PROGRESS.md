@@ -90,6 +90,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   dérive Herd::process), Animal::process / work / do_idle (pâture, retour vers le troupeau, animaux de ferme), oiseaux
   (patrouille + Animal::think_bird), volées `Objects::add_flock`, visibilité AnimalData::is_seen. Joueurs 8 et 9
   valides comme dans Game::init_rules_and_teams.
+- Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
 - Transports : les unités terrestres embarquent, traversent l'eau et débarquent (propagation du flag de chemin 4 à
@@ -2404,6 +2405,15 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   limites « Information » et « Information précoce » correspondent au même âge et restent distinctes.
 - Trois tests dans `ron-regression`. Vérification locale des 64 couples dans les deux ordres de sélection,
   en solo et avec les messages du salon LAN entre hôte et client dans le même processus.
+
+### 2026-12-13 — Visibilité des bancs de poissons
+
+- Dans `buildFigures`, les troupeaux peuvent utiliser la pièce de chaque animal même sans modèle par défaut.
+  Les variantes absentes restent ignorées. Le brouillard reste appliqué et le clic vise la ressource.
+- Relecture locale sans affichage : pour 41 bancs, 0 puis 123 poissons dans la liste de rendu sans brouillard.
+  Avec brouillard, 0, 9 puis 15 aux trois points de contrôle, tous conformes aux bits de visibilité.
+  Vérification manuelle : explorer un banc, puis y envoyer un bateau de pêche.
+- Compilation Mac arm64 et 64 tests de régression réussis.
 
 ### 2026-12-13 — Tri des TODO de la simulation (lot 0)
 

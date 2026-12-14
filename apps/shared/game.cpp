@@ -5,6 +5,7 @@
 #include <ctime>
 #include "assets/strings.hpp"
 #include "sim/taunts.hpp"
+#include "sim/animals.hpp"
 #include "sim/capture.hpp"
 #include "sim/ai.hpp"
 #include "sim/economy.hpp"
@@ -2005,8 +2006,11 @@ void MapRenderer::buildFigures() {
 	for (const ron::sim::UnitView& u : _curView.units) {
 		if (!u.alive || !u.on_map) continue;
 		if (_fogOn && !(u.seen_by & (1u << (_game->local_play & 7)))) continue;  // GraphicPieces::draw_unit: is_seen
+		// Herd animals use -TYPE0/1/2 rather than age variants. Their simulation piece
+		// selects the graphic even when graphicForUnit has no default for the type.
+		const bool herd = u.who == ron::sim::kHerdWho;
 		const int g = graphicForUnit(u);
-		if (g < 0) continue;
+		if (g < 0 && !herd) continue;
 		auto pi = _prevIndex.find(sim_key(u.who, u.o));
 		const ron::sim::UnitView& p = pi != _prevIndex.end() ? _prevView.units[pi->second] : u;
 		SimUnitDrawn d{u.who, u.o, mix(p.x, u.x), mix(p.y, u.y), u.hit_points, u.max_hit_points, _figures.size(), 0, u.type};
@@ -2017,6 +2021,7 @@ void MapRenderer::buildFigures() {
 			prev = k < p.guys.size() ? p.guys[k] : cur;
 			SimFigure f;
 			f.graphic = graphicForPiece_fallback(cur.gpiece, g);
+			if (f.graphic < 0) continue;
 			f.x = mix(prev.x, cur.x);
 			f.y = mix(prev.y, cur.y);
 			f.angle_deg = angle(prev.angle, cur.angle);
@@ -2045,7 +2050,8 @@ void MapRenderer::buildFigures() {
 			_figures.push_back(f);
 		}
 		d.count = _figures.size() - d.first;
-		_drawnUnits.push_back(d);
+		// The fish are scenery. Picking them as units would intercept a right-click on the resource.
+		if (!herd) _drawnUnits.push_back(d);
 	}
 	// Corpses: the death animation, then its last pose until the corpse expires (combat-spec 6). Hidden where the
 	// player does not see the cell now (deaths are skipped by is_seen of their cell, fog-spec 9.3).
