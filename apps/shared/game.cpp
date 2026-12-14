@@ -615,6 +615,7 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 					_ctwPointerPending = true;
 				}
 				_curView = ron::sim::make_view(*_game);
+				_damageFlashes.clear();
 				_prevView = _curView;
 				indexPrevView();
 			} catch (const std::exception& e) {
@@ -888,25 +889,55 @@ std::set<std::pair<int32_t, int32_t>> MapRenderer::healthBarUnits() {
 	return bars;
 }
 
+// Compare consecutive simulation frames, including intermediate steps at fast speed.
+// A hit or an attrition tick can hurt an unselected unit. Territory alone is not damage.
+void MapRenderer::trackUnitDamage() {
+	const int me = localPlayer(), frame = _game->frame;
+	for (auto it = _damageFlashes.begin(); it != _damageFlashes.end();) {
+		if (frame >= it->second.until) it = _damageFlashes.erase(it);
+		else ++it;
+	}
+	for (const auto& u : _curView.units) {
+		if (u.who != me || !u.alive || !u.on_map) continue;
+		const auto key = sim_key(me, u.o);
+		const auto it = _prevIndex.find(key);
+		if (it == _prevIndex.end()) continue;
+		const auto& prev = _prevView.units[it->second];
+		if (prev.uid == u.uid && prev.alive && prev.on_map && prev.max_hit_points == u.max_hit_points &&
+		    prev.hit_points > u.hit_points)
+			_damageFlashes[key] = {u.uid, frame + 15};
+	}
+}
+
 // Health bars over the selected units and their targets (ObjectsOut::draw_overlays, after tone mapping):
 // a camera-facing strip above the unit, green for the remaining hit points over dark red.
 void MapRenderer::encodeHealthBars(rg::Encoder& enc) {
-	if (_selected.empty()) return;
+	if (_selected.empty() && _damageFlashes.empty()) return;
 	const auto bars = healthBarUnits();
 	static const ron::RenderState& bar_rs = *ron::find_render_state("Circle Blend");
 	std::vector<ron::ColorVertex> verts;
 	for (const SimUnitDrawn& u : _drawnUnits) {
-		if (u.max_hp <= 0 || !bars.count({u.who, u.o})) continue;
+		if (u.max_hp <= 0) continue;
+		const auto flash = _damageFlashes.find(sim_key(u.who, u.o));
+		const bool hurt = flash != _damageFlashes.end() && u.who == localPlayer() && u.uid == flash->second.uid;
+		if (!hurt && !bars.count({u.who, u.o})) continue;
 		const float frac = std::clamp(float(u.hp) / float(u.max_hp), 0.0f, 1.0f);
 		// A fixed on-screen size (28 x 4 pixels), 34 pixels above the unit's feet.
 		const float upp = units_per_pixel(_zoom, float(_targets.width()));
 		const simd_float3 c = simd_make_float3(u.x, u.y, std::max(0.0f, _terrain.sample_height(u.x, u.y))) + kUp * (34.0f * upp);
 		const float w = 28 * upp, h = 4 * upp;
+		auto vertex = [&](float x, float y, uint8_t r, uint8_t g, uint8_t b) {
+			const simd_float3 p = c + kRight * x + kUp * y;
+			return ron::ColorVertex{p.x, p.y, p.z, 0, 0, 1, 0, 0, r, g, b, 255};
+		};
+		if (hurt) {
+			// A red downward marker just above the bar, independent of camera zoom.
+			verts.push_back(vertex(-6 * upp, 14 * upp, 255, 40, 32));
+			verts.push_back(vertex(6 * upp, 14 * upp, 255, 40, 32));
+			verts.push_back(vertex(0, 6 * upp, 255, 40, 32));
+		}
 		auto quad = [&](float x0, float x1, uint8_t r, uint8_t g, uint8_t b) {
-			auto v = [&](float x, float y) {
-				const simd_float3 p = c + kRight * x + kUp * y;
-				return ron::ColorVertex{p.x, p.y, p.z, 0, 0, 1, 0, 0, r, g, b, 255};
-			};
+			auto v = [&](float x, float y) { return vertex(x, y, r, g, b); };
 			const ron::ColorVertex q[6] = {v(x0, h), v(x1, h), v(x0, 0), v(x0, 0), v(x1, h), v(x1, 0)};
 			verts.insert(verts.end(), q, q + 6);
 		};
@@ -1023,6 +1054,7 @@ void MapRenderer::stepSimulation(int frames) {
 		_prevView = std::move(_curView);
 		indexPrevView();
 		_curView = ron::sim::make_view(*_game);
+		trackUnitDamage();
 		// Test hook (headless): RON_RCLICK_TEST=frame,x,y right-clicks the world point (x, y) with every own citizen
 		// selected, through the execute_at_cursor resource hints (no object under the cursor).
 		static const char* rclick = getenv("RON_RCLICK_TEST");
@@ -2029,7 +2061,7 @@ void MapRenderer::buildFigures() {
 		if (g < 0 && !herd) continue;
 		auto pi = _prevIndex.find(sim_key(u.who, u.o));
 		const ron::sim::UnitView& p = pi != _prevIndex.end() ? _prevView.units[pi->second] : u;
-		SimUnitDrawn d{u.who, u.o, mix(p.x, u.x), mix(p.y, u.y), u.hit_points, u.max_hit_points, _figures.size(), 0, u.type};
+		SimUnitDrawn d{u.who, u.o, mix(p.x, u.x), mix(p.y, u.y), u.hit_points, u.max_hit_points, _figures.size(), 0, u.type, u.uid};
 		const size_t n = std::max<size_t>(1, u.guys.size());
 		for (size_t k = 0; k < n; k++) {
 			ron::sim::GuyView cur{u.x, u.y, u.z, u.angle, 0}, prev{p.x, p.y, p.z, p.angle, 0};
@@ -7458,6 +7490,7 @@ void MapRenderer::finishResume() {
 	if (_game->heights.h != _terrain.heights) refreshTerrainHeights();  // a save made after terraforming
 	if (const ron::sim::ScriptPresentation* p = pres()) _sview.skip_events(*p);
 	_curView = ron::sim::make_view(*_game);
+	_damageFlashes.clear();
 	_prevView = _curView;
 	indexPrevView();
 	syncSimBuildings();
