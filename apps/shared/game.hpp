@@ -144,6 +144,7 @@ struct SimUnitDrawn {
 	int32_t hp = 0, max_hp = 0;
 	size_t first = 0, count = 0;  // its figures in _figures
 	int32_t type = 0;
+	uint16_t uid = 0;
 };
 
 static int64_t sim_key(int32_t who, int32_t o, int32_t guy = 0) { return (int64_t(who) << 40) | (int64_t(o) << 16) | guy; }
@@ -241,6 +242,7 @@ public:
 	void encodeHealthBars(rg::Encoder& enc);
 	bool simulating();
 	void indexPrevView();
+	void trackUnitDamage();
 	void stepSimulation(int frames);
 	uint32_t netChecksum();
 	bool issueMoveWho_objects_x_y(int who, const std::vector<int32_t>& objs, int32_t x, int32_t y);
@@ -584,6 +586,8 @@ private:
 	bool _netWaiting;
 	ron::sim::GameView _prevView, _curView;
 	std::unordered_map<int64_t, size_t> _prevIndex;  // sim_key(who, o) -> index in _prevView.units
+	struct DamageFlash { uint16_t uid; int until; };
+	std::unordered_map<int64_t, DamageFlash> _damageFlashes;
 	std::map<std::pair<int, int>, int> _scenarioGraphic;  // (who, o) -> unit graphic from the scenario resolution
 	std::map<int32_t, int> _typeGraphic;                 // sim type -> fallback graphic (units created in game)
 	std::map<std::pair<int, int>, int> _clipIndex;       // (graphic, CHAR_*) -> clip index

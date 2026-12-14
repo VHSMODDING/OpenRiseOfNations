@@ -92,6 +92,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   (patrouille + Animal::think_bird), volées `Objects::add_flock`, visibilité AnimalData::is_seen. Joueurs 8 et 9
   valides comme dans Game::init_rules_and_teams.
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
+- Pertes de PV des unités locales : repère rouge temporaire et barre de vie, même hors sélection.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
 - Transports : les unités terrestres embarquent, traversent l'eau et débarquent (propagation du flag de chemin 4 à
@@ -2496,6 +2497,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   université et y affecter un érudit. Le compteur doit passer de 0/7 à 1/7, sans révéler les effectifs adverses.
 - Vérification locale sans affichage sur macOS : huit langues, niveaux de détail, compteurs de mines, camps,
   fermes et universités, sélection et survol. Compilation de ronmap et 64 tests de régression réussis.
+
+### 2026-12-14 — Repère de dégâts des unités locales
+
+- Le rendu compare deux vues consécutives de la simulation et signale une baisse des PV pendant 15 images de
+  simulation, même à vitesse rapide. La position en territoire ennemi ne suffit pas à déclencher le repère.
+- Relecture sans affichage : 542 baisses de PV relevées, dont 540 avec attrition active. Contrôle du délai,
+  du changement de capacité et de la réutilisation d'un emplacement. Compilation Mac et 83 tests réussis.
+- À vérifier à l'écran : déplacer un groupe sans ravitaillement dans une zone d'attrition puis le désélectionner.
 
 ### 2026-12-14 — Contributions intégrées (PR #7 à #15 de mickeyc17)
 
