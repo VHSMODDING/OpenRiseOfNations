@@ -3460,20 +3460,37 @@ std::string MapRenderer::buildingGraphicForType_who(int32_t type, int32_t who) {
 	return g && !g->texture.empty() ? g->name : std::string();
 }
 
-// Buildings follow the simulation: sites placed in play appear, destroyed ones disappear. Scenario buildings keep the
-// graphic the scenario resolver gave them while their (who, o) is alive.
+// Keep scenario artwork until the building changes type or its owner advances.
+// Refresh in place to preserve selection, position and painter's order.
 void MapRenderer::syncSimBuildings() {
 	if (!_game) return;
-	std::set<std::pair<int32_t, int32_t>> alive;
+	std::map<std::pair<int32_t, int32_t>, const ron::sim::BuildView*> alive;
 	for (const ron::sim::BuildView& b : _curView.builds) {
-		if (b.alive) alive.insert({b.who, b.o});
+		if (b.alive) alive[{b.who, b.o}] = &b;
 	}
 	_placed.erase(std::remove_if(_placed.begin(), _placed.end(),
 	                             [&](const PlacedBuilding& p) { return p.who >= 0 && !alive.count({p.who, p.o}); }),
 	              _placed.end());
 	std::set<std::pair<int32_t, int32_t>> have;
-	for (const PlacedBuilding& p : _placed) {
-		if (p.who >= 0) have.insert({p.who, p.o});
+	for (PlacedBuilding& p : _placed) {
+		if (p.who < 0) continue;
+		have.insert({p.who, p.o});
+		const auto& b = *alive.at({p.who, p.o});
+		const int age = _game->leaders[size_t(p.who)].age;
+		if (p.sim_type == b.type && p.sim_age == age) continue;
+		if (p.sim_type >= 0) {
+			// A remembered building must not reveal an upgrade through fog.
+			if (_fogOn && p.who != localPlayer() && !(b.now_seen_by & (1u << (localPlayer() & 7)))) continue;
+			const std::string g = buildingGraphicForType_who(b.type, b.who);
+			if (!g.empty() && g != p.name) {
+				if (BuildAsset* asset = buildAsset(g)) {
+					p.name = g;
+					p.asset = asset;
+				}
+			}
+		}
+		p.sim_type = b.type;
+		p.sim_age = age;
 	}
 	for (const ron::sim::BuildView& b : _curView.builds) {
 		if (!b.alive || have.count({b.who, b.o})) continue;
@@ -3482,6 +3499,8 @@ void MapRenderer::syncSimBuildings() {
 		for (PlacedBuilding& p : _placed) {
 			if (p.who < 0 && p.x == float(b.x) && p.y == float(b.y) && p.name == g) {
 				p.who = b.who, p.o = b.o;
+				p.sim_type = b.type;
+				p.sim_age = _game->leaders[size_t(b.who)].age;
 				break;
 			}
 		}

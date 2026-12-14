@@ -91,6 +91,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   dérive Herd::process), Animal::process / work / do_idle (pâture, retour vers le troupeau, animaux de ferme), oiseaux
   (patrouille + Animal::think_bird), volées `Objects::add_flock`, visibilité AnimalData::is_seen. Joueurs 8 et 9
   valides comme dans Game::init_rules_and_teams.
+- Apparence des bâtiments : mise à jour du modèle en place lors des changements d'âge ou de type.
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
@@ -2457,6 +2458,15 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   la ressource apparaît après installation, disparaît au remballage et revient après la seconde installation.
   Vérification manuelle : envoyer un marchand sur une ressource, le sélectionner et le survoler, puis le déplacer.
 - Compilation Mac arm64 et 64 tests de régression réussis. Aucun changement de simulation.
+
+### 2026-12-14 — Apparence des bâtiments après amélioration
+
+- Dans `syncSimBuildings`, conserver le graphisme du scénario au départ, puis changer la ressource graphique
+  en place selon le type, le style et l'âge. Une amélioration adverse hors de vue attend la prochaine observation.
+- Relecture locale sans affichage, toutes les 300 images : 25 transitions parmi les bâtiments du joueur, dont
+  village → ville et tour → donjon. Aucun écart avec le catalogue après correction. Sélection, brouillard,
+  modèle de remplacement indisponible et destruction vérifiés. Compilation Mac et 83 tests de simulation réussis.
+- Contrôle visuel : améliorer une tour puis passer à un âge qui possède une variante graphique différente.
 
 ### 2026-12-13 — Lot 1 des TODO : sorts
 

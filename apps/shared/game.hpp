@@ -108,6 +108,7 @@ struct PlacedBuilding {
 	int team = 1;
 	BuildAsset* asset = nullptr;
 	int who = -1, o = -1;  // the simulation's building (fog visibility), -1 for --build extras
+	int sim_type = -1, sim_age = -1;  // last visible appearance
 };
 
 // UnitAnim (CHAR_*) names by value (the PDB enum; re/analysis/types_unitanim.txt), as unit_graphics.xml spells them.
