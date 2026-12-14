@@ -429,6 +429,11 @@ le 2026-12-12 (journal « Fonctions de script restantes »).
 
 Une ligne par action, la plus récente en haut : `AAAA-MM-JJ : quoi (fichiers / résultat du test)`.
 
+- 2026-12-13 : les sauvegardes de partie et de campagne (y compris automatiques) passent par un fichier
+  temporaire dont on vérifie la fermeture avant de remplacer la sauvegarde précédente. Test sur macOS avec
+  une limite de 12 octets par fichier : les deux sauvegardes restent intactes, puis se rechargent après un
+  nouvel enregistrement sans limite.
+
 - 2026-12-02 : sauvegardes : format « rejeu » (`apps/shared/savegame.{hpp,cpp}`, `.ronsave` : Setup, siège local,
   image, commandes avec image et siège, réponses aux popups de script) rangé dans Application Support /
   %APPDATA% / ~/.local/share `OpenRiseOfNations/Saves`. `CommandManager::Record` garde le siège, `replay()` ;

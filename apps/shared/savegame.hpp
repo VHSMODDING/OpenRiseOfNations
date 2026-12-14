@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "net/lan.hpp"
@@ -68,6 +69,8 @@ std::string folder();
 std::string records_folder(bool multi);
 // A folder of the user's data beside "Saves" (the script editor's "Scripts"), created on demand.
 std::string user_folder(const std::string& name);
+// Replace an existing save only after all bytes, including the final buffered write, reached the file.
+bool write_atomic(const std::string& path, std::string_view data, std::string* error = nullptr);
 bool write(const std::string& path, const Save& s, std::string* error);
 bool read(const std::string& path, Save& s, std::string* error);
 // The same from the file's bytes (a LAN host sends them in Setup.resume).
