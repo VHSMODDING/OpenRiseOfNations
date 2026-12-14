@@ -312,7 +312,8 @@ le 2026-12-12 (journal « Fonctions de script restantes »).
 6. **Test LAN réel Mac ↔ Windows** sur un vrai PC (seulement simulé avec Rosetta jusqu'ici).
 7. **Simulation** : bonus de leader faits le 2026-12-10 (nations, raretés, merveilles, techs dans PV / armure /
    attaque / portée / vitesse, `engine/sim/unit_stats.cpp` ; effets d'achèvement des merveilles ; sorts « Aux armes »,
-   Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10. Terraformation au
+   Raser, Immortels…) ; animaux gaïa le 2026-12-10. Routes des caravanes faites le 2026-12-10.
+   Commerce automatique : visibilité et accès au commerce extérieur corrigés le 2026-12-13. Terraformation au
    placement et victoire par la course aux techs faites le 2026-12-11. Reste : CTW (étapes 1, 2a, 2b, 3a et 3b faites le
    2026-12-11 : données, mise en place, scripts, tours, IA, diplomatie, cartes, échange nucléaire, styles de
    bataille, issue des batailles, carte, joueurs, scripts et résultat du jeu tactique, effets des cartes, barbares, interface 2D (4) et sauvegardes par journal (5) ; renforts, actions du joueur, négociation et barges des armées sur l'eau faits ; avions des armées, conquest_wonders, popup Talleyrand, héros CtW, noms de villes et cartes de grands penseurs faits le même jour ; carte 3D non portée par choix ; bulles d'aide (PointerWin), fenêtre ConquestStartWin et tribut des alliés faits le 2026-12-12). (« Règles CBP » retiré le
@@ -2408,6 +2409,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   douzaine deviennent des notes (mode d'équilibrage `semaphore`, `ai_speed`, tables non relevées, présentation).
 - Vrais défauts trouvés en passant, à traiter dans leurs lots : les entiers stockés de CtW ne passent pas entre la
   campagne et ses batailles (lot 7), l'embargo nucléaire est toujours désactivé (lot 6).
+
+### 2026-12-13 — Routes commerciales automatiques
+
+- Si seul l'allié avait accès au commerce extérieur, une caravane pouvait choisir sa ville en boucle.
+  `think_caravan` vérifie le droit du propriétaire de la caravane et réutilise `city_has_trade_partner`.
+  Le choix automatique des deux villes tient compte de leur visibilité.
+- Test sur Europe avec une caravane près d'une ville alliée : une route intérieure démarre au lieu de répéter
+  l'ordre refusé. Régressions 70/70, production et Europe sur 3 000 images identiques à la référence.
 
 ### 2026-12-13 — Lot 1 des TODO : sorts
 

@@ -179,6 +179,33 @@ int main(int argc, char** argv) {
   g = make();
   leader_set_diplo(*g, 0, 1, 2);
   check(g->game_over, "last alliance triggers victory");
+  { // One city each. Only the ally can trade abroad. Picking its city would fail
+    // at route start and immediately queue the same order again.
+    auto t = make();
+    t->leaders[0].diplo[1] = t->leaders[1].diplo[0] = 2;
+    t->leaders[0].ally_mask = t->leaders[1].ally_mask = 3;
+    const int trade = t->type(etype::kForeignTrade).preq[0];
+    t->leaders[0].set_tech_bit(trade, false);
+    t->leaders[1].set_tech_bit(trade, true);
+    const City& home = t->cities[0][0];
+    const int id = init_unit(*t, 0, 59, home.x + 384, home.y);
+    Unit* van = t->unit(0, id);
+    check(van && van->cara >= 0, "trade test caravan created");
+    check(!think_caravan(*t, *van, true) && van->orders.empty(), "caravan cannot use an ally's trade technology");
+    t->leaders[0].set_tech_bit(trade, true);
+    t->leaders[0].ally_mask = 1;
+    check(!think_caravan(*t, *van, true), "caravan ignores an unseen allied city");
+    add_trade_order(*t, *van, home.o, 0, -1, -1, kQueueNew, false);
+    do_trade(*t, *van, van->orders.front());
+    check(van->orders.empty(), "automatic partner selection also skips unseen cities");
+    t->leaders[0].ally_mask = 3;
+    check(think_caravan(*t, *van, true) && !van->orders.empty() && van->orders.front().whom == 0,
+          "caravan picks the nearer visible city");
+    do_trade(*t, *van, van->orders.front());
+    const Order* route = get_action(*van);
+    check(route && route->type == kTradeRoute && route->started && route->whose == 1,
+          "caravan starts a valid foreign route");
+  }
   g = make(); g->info.victory = 8; g->info.econwin = 0;
   g->leaders[0].income.fill(16000);
   check(get_economic(*g, 0) >= 100, "economic score uses income");

@@ -60,11 +60,11 @@ the order they will be worked on.
 - `objects.cpp`: the MODERN_INFANTRY type index (5/4 speed bonus).
 - `pathfinder.cpp`: is_supply is virtual (only the UnitData default is modelled).
 
-## Lot 6: economy and trade (13)
+## Lot 6: economy and trade (12)
 - `econ_market.cpp`: the nuke embargo. Nukes are simulated now, but the embargo is always off.
 - `construct.cpp`: the city alarm (CITY_ALARM, Group::action_alarm).
 - `movement.cpp`: a trade route without a valid partner ends.
-- `econ_trade.cpp`: find_good_at filters, the find_unit approximations, and CityData::is_seen (obj_is_seen exists).
+- `econ_trade.cpp`: find_good_at filters and the find_unit approximations. City visibility in auto-trade fixed 2026-12-13.
 - `econ_gather.cpp`: find_any_building for farms, and the vslot 0x60 inside test.
 - `guys.cpp`: gatherer bookkeeping in the GATHER walk (@5d9454).
 - `collision.cpp`: the GATHER wall checks (2).

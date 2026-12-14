@@ -453,7 +453,7 @@ bool city_has_trade_partner(const Game& g, int32_t cw, int32_t co) {
 	const int32_t c = bp->city;
 	for (int32_t b = 0; b < kNumLeaders; b++) {
 		if (!(g.leaders[size_t(b)].flags & leaderflag::kValid)) continue;
-		if (b != cw && (!is_ally(g, cw, b) || !has_preq(g, cw, 0x2ac))) continue;
+		if (b != cw && (!is_ally(g, cw, b) || !has_preq(g, cw, etype::kForeignTrade))) continue;
 		for (int32_t i = 0; i < int32_t(g.cities[size_t(b)].size()); i++) {
 			if (i == c && b == cw) continue;
 			const City& ci = g.cities[size_t(b)][size_t(i)];
@@ -674,24 +674,16 @@ int32_t think_caravan(Game& g, Unit& u, bool force) {
 	int32_t bd = 99999999, bw = -1, bc = -1;
 	for (int32_t p = 0; p < 8; p++) {
 		if (!(g.leaders[size_t(p)].flags & leaderflag::kValid) || !mutual_ally_or_self(g, u.who, p)) continue;
+		// do_trade checks the caravan owner's permission. An ally's own routes do not
+		// qualify us to trade abroad, even if its city is the nearest one.
+		if (p != u.who && !has_preq(g, u.who, etype::kForeignTrade)) continue;
 		for (int32_t c = 0; c < g.leaders[size_t(p)].city_mark && size_t(c) < g.cities[size_t(p)].size(); c++) {
 			const City& ct = g.cities[size_t(p)][size_t(c)];
 			if (!ct.valid()) continue;
 			const int32_t d = vector_dist(iabs(u.x - ct.x), iabs(u.y - ct.y));
 			if (d > bd) continue;
-			// FILTER_CAN_TRADE (valid_filter 17): another seen, alive city with an empty route both ways (own, or an
-			// ally's with FOREIGN_TRADE). TODO(spec): city seen tests (CityData::is_seen) are taken as true.
-			bool ok = false;
-			for (int32_t q = 0; q < 8 && !ok; q++) {
-				if (!(g.leaders[size_t(q)].flags & leaderflag::kValid)) continue;
-				if (q != p && !(is_ally(g, p, q) && has_preq(g, p, etype::kForeignTrade))) continue;
-				for (int32_t e = 0; e < g.leaders[size_t(q)].city_mark && size_t(e) < g.cities[size_t(q)].size() && !ok; e++) {
-					if (q == p && e == c) continue;
-					if (!g.cities[size_t(q)][size_t(e)].valid()) continue;
-					ok = city_get_empty_trade_routes(g, p, c, q, e) != 0 && city_get_empty_trade_routes(g, q, e, p, c) != 0;
-				}
-			}
-			if (!ok) continue;
+			const Build* centre = g.build(p, ct.o);
+			if (!centre || !obj_is_seen(g, *centre, u.who, 0) || !city_has_trade_partner(g, p, ct.o)) continue;
 			bd = d;
 			bw = p;
 			bc = c;
@@ -739,7 +731,7 @@ int32_t do_trade(Game& g, Unit& u, Order& ord) {
 				if (!ct.valid()) continue;
 				if (!city_get_empty_trade_routes(g, pa, ca, p, c) || !city_get_empty_trade_routes(g, p, c, pa, ca)) continue;
 				const Build* cb = g.build(p, ct.o);
-				if (!cb) continue;
+				if (!cb || !obj_is_seen(g, *cb, u.who, 0)) continue;
 				if (g.world.get_tregion(tcoord_of(cb->x), tcoord_of(cb->y)) != areg && !unit_can_transport(u)) continue;
 				const int32_t v = u.who == pa ? trade_value(g, c, p, ca, pa) << 2 : trade_value(g, ca, pa, c, p);
 				if (best < v) {
