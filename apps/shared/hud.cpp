@@ -90,6 +90,8 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 		// Keep scoped copies for type tips: later interface entries reuse MARKET, LIBRARY and TRANSPORT.
 		const size_t buildings = t.find("<BUILDINGS>"), buildings_end = t.find("</BUILDINGS>");
 		const size_t units = t.find("<UNITS>"), units_end = t.find("</UNITS>");
+		const size_t spells = t.find("<SPELLS>"), spells_end = t.find("</SPELLS>");
+		const size_t library = t.find("<LIBRARY>"), library_end = t.find("</LIBRARY>");
 		size_t i = 0;
 		while ((i = t.find("<ENTRY name=\"", i)) != std::string::npos) {
 			const size_t n0 = i + 13, n1 = t.find('"', n0);
@@ -126,6 +128,8 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 			help_[key] = out;
 			if (i > buildings && i < buildings_end) help_["BUILDINGS/" + key] = out;
 			if (i > units && i < units_end) help_["UNITS/" + key] = out;
+			if (i > spells && i < spells_end) help_["SPELLS/" + key] = out;
+			if (i > library && i < library_end) help_["LIBRARY/" + key] = out;
 			i = s1;
 		}
 	}
@@ -362,12 +366,15 @@ bool Hud::help_key(const std::string& key, Tip& tip, const int* numbers) const {
 
 // Reuse the normal detail levels and markup. Some bullets (e.g. wonder effects) need
 // additional values from the simulation. Keep the other bullets, never show raw tokens.
-void Hud::type_help(const std::string& key, Tip& tip, int number) const {
+void Hud::type_help(const std::string& key, Tip& tip, int number, int number1) const {
 	Tip body;
 	if (!help_key(key, body)) return;
 	for (std::string& line : body.lines) {
-		if (number >= 0) {
-			for (size_t p; (p = line.find("$NUMBER0")) != std::string::npos;) line.replace(p, 8, std::to_string(number));
+		for (int k = 0; k < 2; ++k) {
+			const int value = k == 0 ? number : number1;
+			if (value < 0) continue;
+			const std::string token = "$NUMBER" + std::to_string(k);
+			for (size_t p; (p = line.find(token)) != std::string::npos;) line.replace(p, token.size(), std::to_string(value));
 		}
 		if (line.find('$') == std::string::npos) tip.lines.push_back(std::move(line));
 	}

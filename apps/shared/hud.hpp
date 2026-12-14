@@ -223,7 +223,7 @@ class Hud {
 public:
 	void set_verbosity(int v) { verbosity_ = v; }
 	int verbosity() const { return verbosity_; }
-	void type_help(const std::string& key, Tip& tip, int number = -1) const;
+	void type_help(const std::string& key, Tip& tip, int number = -1, int number1 = -1) const;
 	// Scene::load_help_key for `key` (a "CATEGORY/NAME" key uses NAME) with $NUMBER0 / $NUMBER1 = numbers[0..1].
 	bool help_key(const std::string& key, Tip& tip, const int* numbers) const;
 	void set_hotkey_text(const std::string& s) const { hotkey_ = s; }

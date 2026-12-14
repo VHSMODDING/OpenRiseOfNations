@@ -161,6 +161,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   décompilé), animation d'atterrissage (spec anim), oiseaux gaia.
 
 ### Interface
+- Aide en jeu : âges, catégories de recherche de la bibliothèque, sorts, survol des unités locales et revenus
+  de la ville, du marché et de la raffinerie.
 - **Infobulles et effectifs** : la carte de commandes affiche les descriptions disponibles des bâtiments et unités.
   La sélection et le survol indiquent les places occupées et la capacité de nos bâtiments de collecte en activité.
 - **Ordres des citoyens** : Maj + clic droit sur un chantier ou un bâtiment endommagé ajoute le travail à la file.
@@ -2498,6 +2500,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   de zéro. Sans instantané, le rejeu retrouve les mêmes empreintes de simulation et de script.
 - `is_on_screen` lit la réponse en place au lieu de copier toute la liste à chaque appel. Test synthétique
   sur 40 000 réponses : mêmes valeurs, dans le même ordre et aux mêmes images.
+
+### 2026-12-14 — Infobulles de recherche et d'actions
+
+- Les technologies de la bibliothèque n'ont pas de clé graphique. Utiliser la rubrique LIBRARY de l'aide selon
+  l'âge visé ou la catégorie de recherche. Utiliser SPELLS pour les pouvoirs et éviter les homonymes du menu.
+- Vérification locale sans affichage dans huit langues : les 35 recherches ordinaires de la bibliothèque aux
+  quatre niveaux de détail, 45 pouvoirs décrits au niveau normal. Effectifs vérifiés séparément.
+  Compilation Mac et 83 tests du moteur réussis. À vérifier à l'écran : recherche de sciences, marché et raffinerie.
 
 ### 2026-12-13 — Descriptions des bâtiments et des unités, places de collecte
 
