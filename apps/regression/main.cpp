@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <memory>
 #include <stdexcept>
+#include "../shared/setup_screen.hpp"
 #include "assets/chunk.hpp"
 #include "assets/files.hpp"
 #include "assets/scenario.hpp"
@@ -437,6 +438,24 @@ int main(int argc, char** argv) {
       same = a.players[i].name == b.players[i].name && a.players[i].tribe == b.players[i].tribe && a.players[i].techs == b.players[i].techs &&
              a.players[i].types == b.players[i].types && a.players[i].color == b.players[i].color;
     check(same, "a scenario written by the editor reads back with the same players, objects and edited heights");
+  }
+  { // Custom skirmish: keep the last age edited, including single-age games.
+    std::vector<int32_t> whos;
+    auto rows = setup_screen::build_random(files, setup_screen::nation_names(rules), &rules, {}, 1, 2, whos);
+    auto choose = [&](int rule, int value) {
+      const SetupRow* r = setup_screen::find_rule(rows, rule);
+      if (!r) throw std::runtime_error("missing skirmish rule");
+      setup_screen::set_value(rows, rule, value);
+      setup_screen::changed(rows, size_t(r - rows.data()));
+    };
+    choose(6, 1);  // Custom rules
+    choose(16, 7); choose(18, 0);
+    check(setup_screen::value_of(rows, 16) == 1 && setup_screen::value_of(rows, 18) == 0,
+          "lowering the end to Classical also lowers an Information start");
+    choose(16, 7);
+    check(setup_screen::value_of(rows, 18) == 6, "raising the start to Information raises an earlier end");
+    choose(18, 7); choose(16, 6);
+    check(setup_screen::value_of(rows, 18) == 7, "a compatible start preserves the Early Info limit");
   }
   {  // AI builders: a random map where a builder used to stand on its unstarted site (find_nearby_spot did not refuse
      // the target building's footprint) and the leader never researched anything

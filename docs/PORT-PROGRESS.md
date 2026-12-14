@@ -66,6 +66,8 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   options grisées sous Standard, masquées sous Scénario), solo et LAN, Mac Metal et SDL (`apps/shared/setup_screen.hpp`,
   `iface_layout_resized`). Manquent : description du scénario, chaîne de version, boutons Options / Inviter, cases
   à cocher des options, observateurs, mods, styles d'équipes autres que Diplomatie / Équipes perso, préréglages 6/7/8/10/11.
+- Partie personnalisée, en solo et en LAN : si les âges se croisent, le dernier choix est conservé et
+  l'autre âge s'aligne sur celui-ci. Les parties sur un seul âge restent possibles.
 - Fenêtre Steam Workshop du jeu (WorkshopWin + PaneModManager, workshopwin.xml) depuis le 2026-12-12 : liste
   des mods installés (priorité, couleurs du jeu), Activer / Désactiver, priorité, fichiers et tags Steam calculés
   comme le jeu, « Recharger les actifs » ; Désinscrire / Publier grisés (Steam). `apps/shared/workshopwin.*`.
@@ -2393,6 +2395,13 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   Large Town, faute de bibliothèque placée par le générateur ; à revoir quand `mapgen` placera les bâtiments de départ).
 - #2 (capacité de l'université) et #4 (bâtisseurs hors du chantier) étaient déjà corrigés sur `main` : fermées.
 - `ron-regression` 60/60, `ron-prod-check` identique à `main`.
+
+### 2026-12-13 — Âges de début et de fin en partie personnalisée
+
+- `setup_screen::changed` empêche de lancer une partie dont l'âge initial dépasse l'âge final. Les deux
+  limites « Information » et « Information précoce » correspondent au même âge et restent distinctes.
+- Trois tests dans `ron-regression`. Vérification locale des 64 couples dans les deux ordres de sélection,
+  en solo et avec les messages du salon LAN entre hôte et client dans le même processus.
 
 ### 2026-12-13 — Tri des TODO de la simulation (lot 0)
 
