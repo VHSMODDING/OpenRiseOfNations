@@ -4172,9 +4172,27 @@ std::string MapRenderer::staffing(int who, int o) {
 void MapRenderer::describeType(int type, hud::Tip& tip) {
 	namespace sim = ron::sim;
 	const sim::Type& t = _game->type(type);
-	if (t.help_name.empty() || _hud.verbosity() <= 0) return;
+	if (_hud.verbosity() <= 0) return;
+	// Library research has no GRAPH/help_name. Age buttons describe the destination
+	// age, and the four repeatable research rows share help by technology category.
+	if (type >= sim::kAges && type < sim::kEndAges) {
+		_hud.type_help("LIBRARY/AGE" + std::to_string(type - sim::kAges + 1), tip);
+		return;
+	}
+	if (type >= sim::kEpochs && type < sim::kEndEpochs) {
+		static const char* const keys[] = {"MILITARY", "CIVIC", "COMMERCE"};
+		if (t.cat == 3) {
+			const auto& c = _game->rules->constants;
+			_hud.type_help("LIBRARY/SCIENCE", tip, c.at(sim::constant_offset("tech_science_discount")),
+			               c.at(sim::constant_offset("tech_science_speedup")));
+		} else if (t.cat >= 0 && t.cat < 3) _hud.type_help(std::string("LIBRARY/") + keys[t.cat], tip);
+		return;
+	}
+	if (t.help_name.empty()) return;
 	const std::string key = sim::to_utf8(t.help_name);
-	if (t.kind == sim::Kind::Unit) {
+	if (t.kind == sim::Kind::Spell) {
+		_hud.type_help("SPELLS/" + key, tip);
+	} else if (t.kind == sim::Kind::Unit) {
 		_hud.type_help("UNITS/" + key, tip);
 	} else if (t.kind == sim::Kind::Build) {
 		// Use the same level-dependent percentages as City::calc_gather.
@@ -4183,11 +4201,18 @@ void MapRenderer::describeType(int type, hud::Tip& tip) {
 			const int off = sim::constant_offset(name);
 			return off < 0 ? -1 : _game->rules->constants.at(uint32_t(off + 4 * (level - 1)));
 		};
-		int number = -1;
-		if (type == sim::ptype::kGranary) number = bonus("granary_bonus", sim::get_granary(*_game, me));
+		int number = -1, number1 = -1;
+		if (type >= sim::ptype::kVillage && type <= sim::ptype::kMetropolis) {
+			number = bonus("city_gather", 1);
+			number1 = bonus("city_gather", 2);
+		} else if (type == sim::ptype::kRefinery) {
+			number = bonus("refinery_bonus", 1);
+			number1 = 2 * number;  // the example in help.xml is for two refineries
+		} else if (type == sim::ptype::kMarket) number = bonus("market_taxes", 1);
+		else if (type == sim::ptype::kGranary) number = bonus("granary_bonus", sim::get_granary(*_game, me));
 		else if (type == sim::ptype::kLumberMill) number = bonus("lumbermill_bonus", sim::get_lumbermill(*_game, me));
 		else if (type == sim::ptype::kSmelter) number = bonus("smelter_bonus", sim::get_smelter(*_game, me));
-		_hud.type_help("BUILDINGS/" + key, tip, number);
+		_hud.type_help("BUILDINGS/" + key, tip, number, number1);
 	}
 }
 
@@ -4364,8 +4389,8 @@ hud::State MapRenderer::makeHudState() {
 		if (_game->type(type).kind == ron::sim::Kind::Build) {
 			const std::string slots = staffing(who, o);
 			if (!slots.empty()) tip.lines.push_back(slots);
-			if (who == localPlayer()) describeType(type, tip);
 		}
+		if (who == localPlayer()) describeType(type, tip);
 		id = who * 65536 + o;
 		return true;
 	};
@@ -4420,7 +4445,10 @@ hud::State MapRenderer::makeHudState() {
 		if (!T.loaded) return;
 		const std::string name = ron::sim::to_utf8(T.display_name);
 		if (!name.empty()) tip.title = "{" + name + "}";
-		if (o.option == cmdcard::kOptSpell) return;  // spells cost mana, not goods
+		if (o.option == cmdcard::kOptSpell) {
+			describeType(o.object, tip);
+			return;  // spells cost mana, not goods
+		}
 		const int me = localPlayer();
 		const int32_t bo = o.option == hud::kOptTrain || o.option == hud::kOptResearch
 		                       ? (_selectedBuilds.empty() ? -1 : _selectedBuilds.front().second) : -1;
