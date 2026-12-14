@@ -237,6 +237,7 @@ public:
 	void drawUnitGraphic_anim_ms_x_y_angle_team_scale_encoder(int graphic, int anim, double ms, float x, float y, float deg, int team, float extra, rg::Encoder& enc,
 	                                                          float z = -1, float roll = 0, float pitch = 0);
 	void encodeUnits(rg::Encoder& enc);
+	std::set<std::pair<int32_t, int32_t>> healthBarUnits();
 	void encodeHealthBars(rg::Encoder& enc);
 	bool simulating();
 	void indexPrevView();

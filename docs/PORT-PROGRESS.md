@@ -27,6 +27,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   IA adverse (ai-spec étapes 1-11), capture / élimination / victoire. Détails et stubs : `docs/sim-implementation.md`.
 - HUD (`ui-port.md`) : barre, ressources, sélection, carte de commandes, minicarte, curseurs ; UI des scripts et
   audio (AVFoundation) ; menu principal avec l'art du jeu.
+- Combat (Mac + SDL) : barre de vie des unités ennemies visibles visées par les unités locales sélectionnées.
 - Méthode : l'ingénierie inverse produit une spec dans `docs/` (fonctions/adresses citées, pas de code décompilé
   commité) + un outil JS de référence dans `re/tools/` ; le C++ est vérifié octet par octet contre ces références.
 - Recherché : des sauvegardes / replays du jeu original (oracle de fidélité, voir `replay-spec.md`).
@@ -2390,6 +2391,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Régression sur Great Sahara (graine 42, ressources normales, Small Town et Large Town) : après 2 000 images,
   l'IA dispose d'une bibliothèque active et de citoyens à la collecte. Sur Mac arm64, 59 contrôles réussis.
   Les départs Nomad et City Center Only gardent les mêmes empreintes sur 5 000 images pour cette graine.
+
+### 2026-12-13 — Suivi des dégâts sur la cible
+
+- L'affichage des barres de vie inclut les cibles des ordres d'attaque de la sélection locale, sans modifier
+  la sélection. Vérification de la visibilité avec camouflage pris en compte. Les bâtiments restent hors de ce rendu.
+- Relecture locale sans affichage : cible visible à 61 puis 40 PV, 66 contrôles sur des cibles cachées.
+  Vérification manuelle : sélectionner un groupe en combat, observer la barre adverse puis désélectionner.
+- Compilation Mac arm64 et 64 tests de régression réussis.
 
 ### 2026-12-13 — Contributions intégrées (PR #3, #5, #6 de mickeyc17)
 

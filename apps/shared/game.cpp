@@ -873,14 +873,30 @@ void MapRenderer::encodeUnits(rg::Encoder& enc) {
 	}
 }
 
-// Health bars over the selected units (ObjectsOut::draw_overlays, after tone mapping):
+// Show damage to the visible unit targets of our selection without selecting them.
+// Use the full visibility check here: the draw list can include undetected cloaked units.
+std::set<std::pair<int32_t, int32_t>> MapRenderer::healthBarUnits() {
+	std::set<std::pair<int32_t, int32_t>> bars(_selected.begin(), _selected.end());
+	const int me = localPlayer();
+	if (!_game || me < 0 || me >= 8) return bars;
+	for (const auto& u : _curView.units) {
+		if (u.who != me || u.target_o < 0 || !u.alive || !u.on_map || !bars.count({me, u.o})) continue;
+		const auto* target = _game->unit(u.target_who, u.target_o);
+		if (!target || !target->alive() || !target->on_map() || !ron::sim::is_enemy(*_game, me, u.target_who)) continue;
+		if (ron::sim::object_is_seen(*_game, *target, me, false)) bars.emplace(u.target_who, u.target_o);
+	}
+	return bars;
+}
+
+// Health bars over the selected units and their targets (ObjectsOut::draw_overlays, after tone mapping):
 // a camera-facing strip above the unit, green for the remaining hit points over dark red.
 void MapRenderer::encodeHealthBars(rg::Encoder& enc) {
 	if (_selected.empty()) return;
+	const auto bars = healthBarUnits();
 	static const ron::RenderState& bar_rs = *ron::find_render_state("Circle Blend");
 	std::vector<ron::ColorVertex> verts;
 	for (const SimUnitDrawn& u : _drawnUnits) {
-		if (u.max_hp <= 0 || std::find(_selected.begin(), _selected.end(), std::make_pair(u.who, u.o)) == _selected.end()) continue;
+		if (u.max_hp <= 0 || !bars.count({u.who, u.o})) continue;
 		const float frac = std::clamp(float(u.hp) / float(u.max_hp), 0.0f, 1.0f);
 		// A fixed on-screen size (28 x 4 pixels), 34 pixels above the unit's feet.
 		const float upp = units_per_pixel(_zoom, float(_targets.width()));
