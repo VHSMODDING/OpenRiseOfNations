@@ -31,6 +31,7 @@ every step.
 - [Building from source](#building-from-source)
 - [Project layout](#project-layout)
 - [Help wanted](#help-wanted)
+- [Contributors](#contributors)
 - [Legal](#legal)
 
 ---
@@ -221,6 +222,12 @@ This is a big project and contributions of every size are welcome. Some ideas:
 Open an issue to discuss what you'd like to work on, or just send a pull request. Please don't commit any files from
 the game, decompiled code or other extracted material: describe behaviour in your own words in `docs/`, as the existing
 specs do.
+
+## Contributors
+
+| [<img src="https://github.com/VHSMODDING.png?size=100" width="80" alt="VHSModding">](https://github.com/VHSMODDING) | [<img src="https://github.com/ben-wright-1.png?size=100" width="80" alt="ben-wright-1">](https://github.com/ben-wright-1) | [<img src="https://github.com/mickeyc17.png?size=100" width="80" alt="mickeyc17">](https://github.com/mickeyc17) |
+|:---:|:---:|:---:|
+| [VHSModding](https://github.com/VHSMODDING) | [ben-wright-1](https://github.com/ben-wright-1) | [mickeyc17](https://github.com/mickeyc17) |
 
 ## Legal
 

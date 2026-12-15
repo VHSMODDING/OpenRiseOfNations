@@ -2548,3 +2548,7 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - #19 (routes des caravanes dessinées) refusée : approximation (routes effacées à l'abandon, seulement celles du joueur
   local, sans croisements). À faire plutôt d'après l'original : routes persistantes, visibles par tous sous le
   brouillard, croisements et rues (ordre de rendu dans `farms-spec.md`, tracé dans `economy-spec.md`).
+
+### 2026-12-15 — README
+
+- Section « Contributors » ajoutée (VHSMODDING, ben-wright-1, mickeyc17).
