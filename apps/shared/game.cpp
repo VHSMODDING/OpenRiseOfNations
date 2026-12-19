@@ -18,6 +18,7 @@
 #include "sim/air.hpp"
 #include "sim/nuke.hpp"
 #include "sim/combat.hpp"
+#include "sim/compass.hpp"
 #include "sim/garrison.hpp"
 #include "sim/snapshot.hpp"
 #include "sim/fog.hpp"
@@ -4267,6 +4268,13 @@ void MapRenderer::describeType(int type, hud::Tip& tip) {
 	}
 }
 
+// A discovered deposit can still be unavailable at the viewer's current age.
+static bool resource_visible(const ron::sim::Game& game, const ron::sim::GoodObj& gd, int me) {
+	namespace sim = ron::sim;
+	return gd.alive() && gd.type >= sim::ptype::kOil && gd.type < sim::kEndGoods && me >= 0 && me < sim::kNumLeaders &&
+	       sim::good_is_seen(game, gd, me) && sim::type_avail(game, me, gd.type, 1);
+}
+
 hud::State MapRenderer::makeHudState() {
 	// A merchant probes nearby resources before unpacking, and can retain the previous
 	// good while moving. Only label an idle, deployed collector after an income update.
@@ -4300,6 +4308,32 @@ hud::State MapRenderer::makeHudState() {
 			       is(pt::kScholarsKorean) || is(pt::kGeneral) || is(pt::kSpy) || is(pt::kScout) || is(pt::kCara) ||
 			       is(pt::kMerchant) || is(pt::kMerchantDutch));
 		};
+		// WorldMap::render_blips (ui-spec 6.6). Keep the static markers underneath buildings and units.
+		if (me >= 0 && me < ron::sim::kNumLeaders) {
+			for (const auto& item : _game->items) {
+				if (item.alive() && ron::sim::item_is_seen(*_game, item, me))
+					s.blips.push_back({float(item.x), float(item.y), {210, 210, 210}, 2});
+			}
+		}
+		for (const auto& gd : _game->goods) {
+			if (!resource_visible(*_game, gd, me)) continue;
+			const float x = float(gd.x), y = float(gd.y);
+			if (gd.type == pt::kOil) s.blips.push_back({x, y, {0, 0, 0}, 3, true});
+			else if (gd.type == ron::sim::etype::kFish || gd.type == ron::sim::etype::kWhales)
+				s.blips.push_back({x, y, {80, 160, 80}, gd.type == ron::sim::etype::kFish ? 2 : 3});
+			else s.blips.push_back({x, y, {160, 160, 255}, 3});
+		}
+		for (const ron::sim::BuildView& v : _curView.builds) {
+			if (!v.alive) continue;
+			if (_fogOn && !(v.seen_by & (1u << (me & 7)))) continue;
+			hud::Blip b;
+			b.x = float(v.x), b.y = float(v.y);
+			const uint8_t* tc = kUnitTeamColors[std::clamp(v.color, 0, 8)];
+			b.rgb[0] = tc[0], b.rgb[1] = tc[1], b.rgb[2] = tc[2];
+			minimapColor_rgb(v.who, v.color, b.rgb);
+			b.size = v.city ? 6 : 3;
+			s.blips.push_back(b);
+		}
 		for (const ron::sim::UnitView& u : _curView.units) {
 			if (!u.alive || !u.on_map || tab == 4) continue;
 			if (_fogOn && !(u.seen_by & (1u << (me & 7)))) continue;
@@ -4314,17 +4348,6 @@ hud::State MapRenderer::makeHudState() {
 			b.rgb[0] = tc[0], b.rgb[1] = tc[1], b.rgb[2] = tc[2];
 			minimapColor_rgb(u.who, u.color, b.rgb);
 			b.size = u.type >= 50 && u.type <= 53 ? 1 : 2;  // citizens and scholars size 1
-			s.blips.push_back(b);
-		}
-		for (const ron::sim::BuildView& v : _curView.builds) {
-			if (!v.alive) continue;
-			if (_fogOn && !(v.seen_by & (1u << (me & 7)))) continue;
-			hud::Blip b;
-			b.x = float(v.x), b.y = float(v.y), b.building = true;
-			const uint8_t* tc = kUnitTeamColors[std::clamp(v.color, 0, 8)];
-			b.rgb[0] = tc[0], b.rgb[1] = tc[1], b.rgb[2] = tc[2];
-			minimapColor_rgb(v.who, v.color, b.rgb);
-			b.size = v.city ? 6 : 3;
 			s.blips.push_back(b);
 		}
 	}
@@ -4419,8 +4442,9 @@ hud::State MapRenderer::makeHudState() {
 		if (!_game || _placeType >= 0) return false;
 		int32_t who = -1, o = -1, type = -1;
 		if (!pickAt_who_o_type(Pt(x, y), who, o, type)) {
-			// No object: the border under the cursor (describe_border_info), else the land (OPTION_LAND).
+			// No unit or building: a resource, then the border or the land.
 			const simd_float2 g = groundAt(toDrawable(Pt(x, y)));
+			if (resourceTip(g, tip, id)) return true;
 			if (borderTip(g, tip) || landTip(g, tip)) {
 				id = 0x20000000 | (int(g.x) / 192) * 4096 + int(g.y) / 192;
 				return true;
@@ -5524,6 +5548,37 @@ bool MapRenderer::panelTip(int option, int index, hud::Tip& tip) {
 		return true;
 	}
 	return false;
+}
+
+// Keep resources out of the unit hit test so they never intercept merchant or fishing orders.
+// Oil retains its land / sea-specific help in landTip.
+bool MapRenderer::resourceTip(simd_float2 g, hud::Tip& tip, int& id) {
+	namespace sim = ron::sim;
+	const int me = localPlayer();
+	size_t best = _game->goods.size();
+	float distance = 450;  // same radius as merchantHintAtGround
+	for (size_t i = 0; i < _game->goods.size(); ++i) {
+		const auto& gd = _game->goods[i];
+		if (gd.type == sim::ptype::kOil) continue;
+		const float d = simd_distance(g, simd_make_float2(float(gd.x), float(gd.y)));
+		if (d < distance && resource_visible(*_game, gd, me)) best = i, distance = d;
+	}
+	if (best == _game->goods.size()) return false;
+	const auto& gd = _game->goods[best];
+	id = 0x10000000 | int(best);
+	tip.title = "{" + typeName(gd.type) + "}";
+	if (_hud.verbosity() >= 2) {
+		// Income for one collector, before crowding. Use the same territory test as calc_gather.
+		const auto& w = _game->world;
+		const int wx = sim::wcoord_of(gd.x), wy = sim::wcoord_of(gd.y);
+		const bool allied = w.in_w(wx, wy) && sim::is_ally(*_game, me, w.w(wx, wy).who);
+		int32_t income[6];
+		sim::calc_rare(*_game, me, gd.type, income, allied);
+		for (int k = 0; k < 6; ++k) {
+			if (income[k] > 0) tip.lines.push_back(strf("#ICON%d +%d ", k + 1, (income[k] + 8) / 16) + typeName(k));
+		}
+	}
+	return true;
 }
 
 // MouseOver::describe_border_info @7d2420: on a seen land wcoord (BordersOut::no_border: not open water), the owners
