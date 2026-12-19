@@ -184,6 +184,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   orange quand active), et avec le **menu avancé** (bouton `advanced_options` de la barre, réglage `AdvancedMenu`) :
   PATROL (4,0), STANCE (2,2) et FORM (3,2) qui montrent la posture / formation la plus fréquente (icônes TEX_ORDERS_0,
   orange si mélangées ; clic = suivante, Maj = précédente). Curseurs Attack To / Repair pendant le ciblage.
+- Minicarte : ruines visibles et gisements disponibles. Survol des ressources rares et des poissons sur le terrain.
 - Alarmes (`sim/alarm.*`, ALARM opcode 27) : bouton ALARM_PEASANT des citoyens (chacun file dans le bâtiment ami le
   plus proche qui a de la place, filtre FILTER_CAN_GARRISON = 21 porté dans `valid_filter`), et ALARM / ALL_CLEAR des
   villes en (4,0) : les citoyens dans le rayon de la ville s'y abritent jusqu'à sa capacité (ville + bâtiments de sa
@@ -2444,6 +2445,16 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   douzaine deviennent des notes (mode d'équilibrage `semaphore`, `ai_speed`, tables non relevées, présentation).
 - Vrais défauts trouvés en passant, à traiter dans leurs lots : les entiers stockés de CtW ne passent pas entre la
   campagne et ses batailles (lot 7), l'embargo nucléaire est toujours désactivé (lot 6).
+
+### 2026-12-18 — Repères des ressources et des ruines
+
+- Ajouter les deux premières couches de repères de la minicarte (ui-spec 6.6) avant les bâtiments et les
+  unités, avec les contrôles de visibilité et de disponibilité du joueur. Sur le terrain, au survol seulement,
+  afficher le nom et le revenu d'un collecteur avant concurrence, via `calc_rare`. Conserver l'aide du terrain
+  pour le pétrole et la priorité des unités et bâtiments. Aucun changement de commande ou de simulation.
+- Deux rediffusions locales sans affichage, 248 et 488 instants vérifiés. Test séparé de neuf gisements
+  de pétrole avant et après déblocage. Compilation Mac arm64. Vérification manuelle : explorer du terrain,
+  survoler la ressource, puis y envoyer un marchand ou un bateau de pêche.
 
 ### 2026-12-13 — Routes commerciales automatiques
 

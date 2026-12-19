@@ -78,7 +78,7 @@ struct Blip {
 	float x = 0, y = 0;  // world units
 	uint8_t rgb[3] = {255, 255, 255};
 	int size = 2;
-	bool building = false;
+	bool white_rim = false;  // oil has a black centre
 };
 
 // A minimap ping (Scene::add_ping / MessageWin::add_event, ui-spec 6.6): world point, the pinging leader's colour, the
