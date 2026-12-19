@@ -161,6 +161,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   décompilé), animation d'atterrissage (spec anim), oiseaux gaia.
 
 ### Interface
+- Textes traduits : alignement des entrées sur les identifiants de la table de base pour les fichiers réordonnés.
 - Aide en jeu : âges, catégories de recherche de la bibliothèque, sorts, survol des unités locales et revenus
   de la ville, du marché et de la raffinerie.
 - **Infobulles et effectifs** : la carte de commandes affiche les descriptions disponibles des bâtiments et unités.
@@ -2500,6 +2501,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   de zéro. Sans instantané, le rejeu retrouve les mêmes empreintes de simulation et de script.
 - `is_on_screen` lit la réponse en place au lieu de copier toute la liste à chaque appel. Test synthétique
   sur 40 000 réponses : mêmes valeurs, dans le même ordre et aux mêmes images.
+
+### 2026-12-18 — Ordre des chaînes traduites
+
+- Les positions des messages dans les fichiers chinois, japonais et coréen diffèrent de celles du fichier
+  de base. Rétablir cet ordre par l'attribut `hash` des entrées, avec repli sur le texte de base si absent.
+  Conserver les espaces et la lecture par position sans identifiants.
+- `ron-ui-check <jeu> check --lang ja` vérifie aussi deux messages à paramètres. Aucune erreur pour les
+  huit langues disponibles. Compilation Mac arm64 et 83 tests de régression réussis.
 
 ### 2026-12-14 — Infobulles de recherche et d'actions
 

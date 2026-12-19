@@ -179,6 +179,12 @@ int main(int argc, char** argv) {
 		std::printf("strings: %zu internal, %zu translated, %zu lookup categories (%zu/%zu keys hash to their text)\n",
 		            st.internal().size(), st.translated().size(), st.category_count(), ok, ok + bad);
 		if (st.lookup("Close", "WINTITLE").empty()) failures++;
+		// Positional lookups must keep their substitution slots even when the language file reorders rows.
+		if (st.translated_at_offset(286 * 0x14).find("$GOODNAME0") == std::string::npos ||
+		    st.translated_at_offset(3671 * 0x14).find("$RESOURCENAME0") == std::string::npos) {
+			failures++;
+			std::printf("  FAIL: caravan / exploration message offsets (%s)\n", language_code(lang));
+		}
 		const std::vector<CursorRow> cursors = load_cursors(files);
 		for (const CursorRow& c : cursors) {
 			if (files.resolve(c.file).empty()) failures++, std::printf("  FAIL: cursor %s missing\n", c.file.c_str());
