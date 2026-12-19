@@ -189,6 +189,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   villes en (4,0) : les citoyens dans le rayon de la ville s'y abritent jusqu'à sa capacité (ville + bâtiments de sa
   liste), puis la fin d'alerte vide les bâtiments. Bâtiments : BACK_TO_WORK (1,3), EJECT_ALL (2,3), DISBAND (4,3)
   remis aux places de la spec.
+- Bulles sur la carte pour les découvertes, les arrivées de caravanes et l’assimilation des villes.
 - Infobulles (ui-spec 6.5) sur la carte de commandes : après 2 ticks immobile, boîte en bas à gauche au-dessus du
   HUD (plaque « scroll » teintée noir, largeur ≤ moitié de l'écran, polices helpbox_size1..5), titre NAME + DESC
   d'options.xml, et pour former / rechercher / construire le nom du type et son coût en icônes (blanc si payable,
@@ -2452,6 +2453,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   Le choix automatique des deux villes tient compte de leur visibilité.
 - Test sur Europe avec une caravane près d'une ville alliée : une route intérieure démarre au lieu de répéter
   l'ordre refusé. Régressions 70/70, production et Europe sur 3 000 images identiques à la référence.
+
+### 2026-12-18 — Bulles de gains sur la carte
+
+- Les événements 13, 16 et 18 utilisent les textes courts de la table traduite et la position de l'événement
+  pour le joueur concerné. Conserver le journal et les sons. Aucune modification des montants.
+- Vérification locale sans affichage : 29 découvertes et 3 arrivées de caravanes donnent 32 bulles contre
+  aucune auparavant. Aucun affichage pour les 74 événements des autres joueurs. Tester en explorant des
+  ruines et en ouvrant une nouvelle route commerciale. Compilation Mac arm64.
 
 ### 2026-12-13 — Ressource du marchand dans l'interface
 
