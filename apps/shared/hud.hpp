@@ -169,6 +169,7 @@ struct State {
 	float view_corners[4] = {0, 0, 0, 0};  // the main view's screen corners (0,0) and (w,h) on z = 0: x0, y0, x1, y1
 	bool has_territory = false;  // the "MINIMAP_TERRITORY" texture (owner border colours) is registered
 	int territory_xs = 0, territory_ys = 0;
+	bool idle_citizen = false;
 	bool has_minimap_bg = false;           // the "MINIMAP_BG" texture is registered with the UiRenderer
 	std::vector<Object> selection;
 	std::vector<Option> options;
@@ -212,7 +213,7 @@ struct State {
 
 // StatSpot: a stats panel line (StatWin::on_spot_*_click): option = spot kind (0 leader, 1 control group, 2 building
 // type), index = its id, object = 1 for a right click.
-enum class ActionKind { None, Option, MinimapLook, MinimapOrder, SelectIndex, QueueItem, MiniLibToggle, MiniLibResearch, StatSpot, Consumed };
+enum class ActionKind { None, Option, GlobalOption, MinimapLook, MinimapOrder, SelectIndex, QueueItem, MiniLibToggle, MiniLibResearch, StatSpot, Consumed };
 struct Action {
 	ActionKind kind = ActionKind::None;
 	int option = -1, object = -1, index = -1;
@@ -324,6 +325,14 @@ private:
 	int res_flags_ = 2;  // bit 0 market open, bit 1 resources open, bit 2 infra open (market and infra collapsed)
 	ron::IfaceRect market_rect_, resource_rect_, infra_rect_;
 	int hover_x_ = -1, hover_y_ = -1;
+	struct MinimapButton {
+		ron::IfaceRect rect;
+		ron::IfacePiece tex;
+		int option;
+	};
+	std::vector<MinimapButton> minimap_buttons_;
+	int minimap_button_at(int x, int y) const;
+	int pressed_minimap_ = -1;
 	bool minimap_drag_ = false;
 	int pressed_slot_ = -1;
 	// StatWin's Spot list, rebuilt each draw: tab 0 / 7 leader lines (kind 0, id = leader), tab 6 groups (1, group),

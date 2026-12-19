@@ -4290,6 +4290,8 @@ hud::State MapRenderer::makeHudState() {
 	s.territory_xs = _fog.fxs, s.territory_ys = _fog.fys;
 	const int me = localPlayer();
 	if (_game) {
+		if (me >= 0 && me < int(_game->leaders.size()))
+			s.idle_citizen = (_game->leaders[size_t(me)].flags & ron::sim::leaderflag::kIdlePeasant) != 0;
 		// Unit filter by the stats tab (render_blips): 1 military only, 2 own and allied economic units (idle ones
 		// blink), 4 none; otherwise all.
 		const int tab = _statShown ? _statMode : 0;
@@ -5364,6 +5366,7 @@ void MapRenderer::handleHudAction_modifiers(const hud::Action& a, uint32_t m) {
 			if (!(pres() && (pres()->scroll_lock_flags & 4))) lookAtX_y(a.wx, a.wy);  // scrolling_lock minimap bit
 			break;
 		case hud::ActionKind::MinimapOrder: orderAtWorldX_y_modifiers(a.wx, a.wy, m); break;
+		case hud::ActionKind::GlobalOption: runGlobalOption_param(a.option, a.object); break;
 		case hud::ActionKind::Option: runOption_object_modifiers(a.option, a.object, m); break;
 		case hud::ActionKind::StatSpot: {
 			// StatWin::on_spot_left_click / on_spot_right_click @7f0cb0 / @7f0db0.
