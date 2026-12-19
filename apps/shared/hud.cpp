@@ -166,6 +166,17 @@ void Hud::layout(int w, int h) {
 	minimap_win_ = ron::resolve_iface_rect(*mini_el_, mid_.w(), mid_.h()).offset(mid_.l, mid_.t);
 	if (ml_el_) minilib_win_ = ron::resolve_iface_rect(*ml_el_, w, h);  // top level, centred, top 25
 	map_ = rect_in(*mini_el_, "IFACERECT", "map", minimap_win_.w(), minimap_win_.h()).offset(minimap_win_.l, minimap_win_.t);
+	// IFaceMinimap (ui-spec 6.6): the controls overlap the corners of the rectangular map.
+	minimap_buttons_.clear();
+	static const struct { const char* name; int option; } buttons[] = {
+	    {"cycle_military", 97}, {"cycle_general", 98}, {"objectives", 93}, {"cycle_peasant", 95}};
+	for (const auto& button : buttons) {
+		const ron::XmlElement* e = ron::iface_child(*mini_el_, "BUTTON", button.name);
+		const ron::XmlElement* t = e ? ron::iface_child(*e, "IFACETEX", "tex") : nullptr;
+		if (!t) continue;
+		const IfaceRect rc = ron::resolve_iface_rect(*e, minimap_win_.w(), minimap_win_.h()).offset(minimap_win_.l, minimap_win_.t);
+		minimap_buttons_.push_back({rc, ron::iface_piece(*t), button.option});
+	}
 	sel_win_ = ron::resolve_iface_rect(*sel_el_, right_.w(), right_.h()).offset(right_.l, right_.t);
 	opt_win_ = ron::resolve_iface_rect(*opt_el_, left_.w(), left_.h()).offset(left_.l, left_.t);
 	for (int x = 0; x < 5; x++) {
@@ -425,6 +436,14 @@ void Hud::draw_tooltip(UiRenderer& ui, const State& s) {
 	// Resource panel buttons (IFaceResources::on_button_move @0081b720): toggles 315 / 314 / 316, sell 60 and buy 57
 	// with the row's good as the object.
 	Option res_op;
+	if (!op) {
+		const int id = minimap_button_at(hover_x_, hover_y_);
+		if (id >= 0) {
+			res_op.option = id;
+			op = &res_op;
+			slot = 400 + id;
+		}
+	}
 	if (!op) {
 		// IFaceLibrary::on_button_move @008079c0: RESEARCH with the button's type.
 		const int id = library_cell_at(hover_x_, hover_y_, s);
@@ -1290,13 +1309,18 @@ void Hud::draw_minimap(UiRenderer& ui, const State& s) {
 		if (r - l >= 2 && b - t >= 2) ui.frame(std::round(l), std::round(t), std::round(r - l), std::round(b - t), kWhite);
 	}
 	ui.next_window();
-	for (const char* n : {"cycle_military", "cycle_general", "objectives", "cycle_peasant"}) {
-		const ron::XmlElement* e = ron::iface_child(*mini_el_, "BUTTON", n);
-		const ron::XmlElement* t = e ? ron::iface_child(*e, "IFACETEX", "tex") : nullptr;
-		if (!t) continue;
-		const IfaceRect rc = ron::resolve_iface_rect(*e, minimap_win_.w(), minimap_win_.h()).offset(minimap_win_.l, minimap_win_.t);
-		ui.add(ron::iface_piece(*t), float(rc.l), float(rc.t));
+	for (const auto& b : minimap_buttons_) {
+		const bool disabled = b.option == 95 && !s.idle_citizen;
+		const bool down = pressed_minimap_ == b.option && b.rect.contains(hover_x_, hover_y_);
+		ui.add(b.tex, float(b.rect.l), float(b.rect.t), 0, 0, disabled ? 0xFF707070u : down ? kGrey : kWhite);
 	}
+}
+
+int Hud::minimap_button_at(int x, int y) const {
+	for (const auto& b : minimap_buttons_) {
+		if (b.rect.contains(x, y)) return b.option;
+	}
+	return -1;
 }
 
 int Hud::multi_index_at(int x, int y, const State& s) const {
@@ -1650,6 +1674,11 @@ Action Hud::mouse_down(int x, int y, bool right, const State& s) {
 	hover_x_ = x, hover_y_ = y;
 	if (!captures(x, y)) return a;
 	a.kind = ActionKind::Consumed;
+	pressed_minimap_ = minimap_button_at(x, y);
+	if (pressed_minimap_ >= 0) {
+		if (right || (pressed_minimap_ == 95 && !s.idle_citizen)) pressed_minimap_ = -2;  // swallow release too
+		return a;
+	}
 	float wx, wy;
 	if (map_.contains(x, y) && minimap_to_world(x, y, s, wx, wy)) {
 		// WorldMap::on_left_down: press / drag moves the camera; right release orders at that point.
@@ -1685,6 +1714,12 @@ Action Hud::mouse_up(int x, int y, bool right, const State& s) {
 	const bool was_drag = minimap_drag_;
 	minimap_drag_ = false;
 	if (was_drag) return {ActionKind::Consumed};
+	const int button = minimap_button_at(x, y), was = pressed_minimap_;
+	pressed_minimap_ = -1;
+	if (was != -1 || button >= 0) {
+		if (!right && button >= 0 && button == was && (button != 95 || s.idle_citizen)) return {ActionKind::GlobalOption, button};
+		return {ActionKind::Consumed};
+	}
 	if (!captures(x, y)) {
 		pressed_slot_ = -1;
 		return a;

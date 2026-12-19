@@ -199,6 +199,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   bois, métal, pétrole) avec le prix en richesse par lot de 100 (chiffres jeu 1, teinte achat 0x006C1E / vente
   0x007B9B, x2/3 si désactivé). Clic = BUY 57 / SELL 60 (Maj = x5, Alt = tout) via `issue_buy / issue_sell`. Les
   trois volets (marché / ressources / infrastructure) s'ouvrent et se ferment au clic, état gardé dans `ResourcePanel`.
+- Minicarte : clic et infobulle des boutons citoyens inactifs, militaires, généraux et objectifs.
 - Minicarte : calque territoire (render_borders) : couleur de bordure du propriétaire par demi-wcoord, alpha 0x50
   dedans / 0xC8 sur les bords (voisin non possédé ou non allié), sous le brouillard ; recalculé toutes les 15 frames.
 - Simulation : patrouille au sol (`sim/patrol.*` : PATROL opcode 10, ordre GROUP_PATROL, `do_patrol`,
@@ -2517,6 +2518,16 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   université et y affecter un érudit. Le compteur doit passer de 0/7 à 1/7, sans révéler les effectifs adverses.
 - Vérification locale sans affichage sur macOS : huit langues, niveaux de détail, compteurs de mines, camps,
   fermes et universités, sélection et survol. Compilation de ronmap et 64 tests de régression réussis.
+
+### 2026-12-18 — Boutons de la minicarte
+
+- Partager les rectangles de l'interface entre le dessin et la souris. Traiter les boutons avant la carte,
+  déclencher au relâchement sur le même bouton et réutiliser les options globales 95, 97, 98 et 93.
+  Le bouton des citoyens est grisé et inactif sans le drapeau `kIdlePeasant` (ui-spec 6.6).
+- Contrôle manuel : laisser deux citoyens sans ordre, cliquer deux fois pour passer de l'un à l'autre,
+  les affecter puis vérifier le bouton grisé. Vérifier aussi le déplacement de la caméra sur la carte.
+- Test local sans affichage sur 247 instants d'une partie, trois tailles et les deux modes de l'interface.
+  648 sélections de citoyen inactif et 93 clics désactivés vérifiés. Compilation Mac arm64.
 
 ### 2026-12-14 — Repère de dégâts des unités locales
 
