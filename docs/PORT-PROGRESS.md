@@ -95,6 +95,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
 - Pertes de PV des unités locales : repère rouge temporaire et barre de vie, même hors sélection.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
+- Noms de villes : les graines de scénario sur 32 bits restent valides pour les villes suivantes.
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
 - Transports : les unités terrestres embarquent, traversent l'eau et débarquent (propagation du flag de chemin 4 à
   chaque arrivée sur un point, comme `Unit::do_move`). Déterminisme vérifié (Europe 6000 frames, arm64 = x86_64).
@@ -2461,6 +2462,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   la ressource apparaît après installation, disparaît au remballage et revient après la seconde installation.
   Vérification manuelle : envoyer un marchand sur une ressource, le sélectionner et le survoler, puis le déplacer.
 - Compilation Mac arm64 et 64 tests de régression réussis. Aucun changement de simulation.
+
+### 2026-12-18 — Index des noms de villes
+
+- Dans `City::generate_name`, calculer le reste en non signé, vérifier la plage avant le modulo et les
+  bornes avant de lire le nom. Conserver les compteurs partagés et le chemin normal de la première ville.
+- Test intégré : activer une deuxième ville avec une graine dont le bit de poids fort vaut 1 et vérifier
+  son nom et le compteur. 84 tests réussis. Sur une rediffusion locale, les neuf villes fondées après
+  le départ portent un nom de leur liste nationale. Sept indices étaient hors limites auparavant.
 
 ### 2026-12-14 — Apparence des bâtiments après amélioration
 

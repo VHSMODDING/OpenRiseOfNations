@@ -69,6 +69,23 @@ int main(int argc, char** argv) {
    net::Setup::Player c; c.who = p.who; c.peer = p.who == 0 ? 0 : -1;
    c.difficulty = p.who == 1 ? 5 : 2; c.team = 0; setup.players.push_back(c);
   }
+  { // A high-bit scenario seed used to produce a negative index when naming the second city.
+    auto town = make();
+    const int tribe = town->leaders[0].tribe;
+    const auto& names = rules.tribes.at(size_t(tribe)).cities;
+    for (int i = 1; i < 8; ++i)
+      if (town->leaders[i].tribe == tribe) town->leaders[i].tribe = tribe == 0 ? 1 : 0;
+    town->leaders[0].city_name = 1;
+    town->world_seed = -3 - tribe;
+    const int o = init_build_site(*town, 0, ptype::kVillage, 12000, 12000, true, -1);
+    Build* site = o >= 0 ? town->build(0, o) : nullptr;
+    if (!site) throw std::runtime_error("city site missing");
+    build_activate_full(*town, *site, false, false, true);
+    const auto& name = town->cities[0].at(size_t(site->city)).name;
+    check(town->leaders[0].city_name == 2 && !name.empty() &&
+          std::any_of(names.begin(), names.end(), [&](const auto& n) { return to_utf8(n) == name; }),
+          "second city uses a name from its nation with a high-bit world seed");
+  }
   auto configured = make(setup);
   check(get_diff(*configured, 1) == 5, "individual difficulty overrides global difficulty");
   check(get_gather_handicap(*configured, 1) == 50, "economic difficulty uses the same setting");
