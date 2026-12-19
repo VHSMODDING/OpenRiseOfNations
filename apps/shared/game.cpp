@@ -2471,7 +2471,9 @@ void MapRenderer::encodeBuildings(rg::Encoder& enc) {
 		}
 	}
 	std::vector<const PlacedBuilding*> order;
-	for (const PlacedBuilding& b : _placed) order.push_back(&b);
+	for (const PlacedBuilding& b : _placed) {
+		if (b.asset) order.push_back(&b);  // farms have their own underlays and wheat / animals
+	}
 	for (const PlacedBuilding& b : ghost) order.push_back(&b);
 	for (const PlacedBuilding* bp : order) {
 		const PlacedBuilding& b = *bp;
@@ -3526,6 +3528,11 @@ void MapRenderer::syncSimBuildings() {
 	}
 	for (const ron::sim::BuildView& b : _curView.builds) {
 		if (!b.alive || have.count({b.who, b.o})) continue;
+		// Farms have no building sprite, but picking, selection and worker orders use the same placement list.
+		if (ron::sim::type_is(_game->type(b.type), ron::sim::ptype::kFarm)) {
+			_placed.push_back({"FARM", float(b.x), float(b.y), b.color, nullptr, b.who, b.o, b.type, _game->leaders[size_t(b.who)].age});
+			continue;
+		}
 		const std::string g = buildingGraphicForType_who(b.type, b.who);
 		if (g.empty() || !placeBuilding_x_y_team(g, float(b.x), float(b.y), b.color)) continue;
 		for (PlacedBuilding& p : _placed) {
