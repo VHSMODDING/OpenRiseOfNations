@@ -194,6 +194,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   d'options.xml, et pour former / rechercher / construire le nom du type et son coût en icônes (blanc si payable,
   rouge sinon). Balisage `{ } [ ] {*n #ICONn` et plaque « scroll » dans `platform/common/ui` (réutilisés par
   `script_view`).
+- Survol des six ressources de base : aide de collecte et exemples avec stock et revenu actuels.
 - Marché (ui-spec 6.2, `draw_market_area` / `draw_market_button` / `on_button_clicked`) : volet gauche du panneau
   des ressources, titre Acheter | Vendre (noms d'options.xml), une paire de boutons par bien du marché (nourriture,
   bois, métal, pétrole) avec le prix en richesse par lot de 100 (chiffres jeu 1, teinte achat 0x006C1E / vente
@@ -2419,6 +2420,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   limites « Information » et « Information précoce » correspondent au même âge et restent distinctes.
 - Trois tests dans `ron-regression`. Vérification locale des 64 couples dans les deux ordres de sélection,
   en solo et avec les messages du salon LAN entre hôte et client dans le même processus.
+
+### 2026-12-18 — Aide des ressources du panneau
+
+- Lire la rubrique `GOODS` du fichier d'aide localisé. Conserver la ligne du rythme de collecte.
+  Au niveau détaillé, remplacer les deux paramètres par le stock et le taux affichés, sans double signe.
+- Test local du survol des six biens sur trois états d'une partie, pour quatre niveaux et huit langues
+  (576 cas). Vérification manuelle : passer le pointeur sur le bois puis changer le niveau d'aide.
+  Compilation Mac arm64 et 83 tests de régression réussis.
 
 ### 2026-12-13 — Visibilité des bancs de poissons
 

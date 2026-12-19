@@ -5506,8 +5506,9 @@ bool MapRenderer::panelTip(int option, int index, hud::Tip& tip) {
 	if (option == 165 && index >= 0 && index < 50) {
 		tip.title = "#ICON" + std::to_string(index + 1) + L(0xd50c) + sim::to_utf8(_game->type(index).display_name) + L(0xdb38);
 		if (index < 6) {
-			const int32_t inc = ld.income[size_t(index)];
-			tip.lines.push_back(subst(L(0xe150), (inc + 8) / 16, gather_secs(index)));
+			const int rate = (ld.income[size_t(index)] + 8) / 16;
+			tip.lines.push_back(subst(L(0xe150), rate, gather_secs(index)));
+			_hud.good_help(index, tip, ld.bucket[size_t(index)], rate);
 		}
 		return true;
 	}
