@@ -7004,8 +7004,8 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 // - 23 Build::train: 125 "$UNITTYPE0(s) created." (neon, located);
 // - 24 Build::do_queue (add_feedback, RED): 129 / 130 population limit (S_POP_LIMIT), 132 caravan limit;
 // - 25 Build::do_queue: 135 "$CAPTAINKIRK0 is developing NUCLEAR WEAPONS!" for the others (RED, S_ALLY / ENEMY_NUKE_RESEARCH).
-// TODO(ui): the text bubbles ("Assimilated!", "Caravan: n Wealth", the goody amount, "Population limit!" every 220
-// frames), say_full_name (titles), the unit's own S_CREATED sound, the airbase limit bubble.
+// TODO(ui): "Population limit!" every 220 frames, say_full_name (titles), the unit's own S_CREATED sound,
+// the airbase limit bubble.
 std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, const scriptview::Env& env) {
 	namespace sim = ron::sim;
 	const int me = localPlayer();
@@ -7023,6 +7023,12 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 		                                                                                     : std::string();
 	};
 	auto good = [&](int t) { return t >= 0 && t < sim::kNumTypes ? sim::to_utf8(_game->type(t).display_name) : std::string(); };
+	// The short map labels are separate translations from the located messages in the console.
+	auto bubble = [&](const std::string& text) {
+		if (text.empty() || ev.x < 0 || ev.y < 0) return;
+		if (_sviewOn) _sview.add_bubble(text, float(ev.x), float(ev.y), me, env);
+		if (_headless) std::printf("frame %d: bubble: %s\n", _game->frame, text.c_str());
+	};
 	ticks = 5 * 45;
 	switch (ev.kind) {
 		case 10:
@@ -7048,6 +7054,7 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 			if (ev.who != me) return {};
 			color = _sview.leader_neon(env, me);
 			_msgX = ev.x, _msgY = ev.y;
+			bubble(subst(subst(loc.translated_at_offset(0x11ecc), "$NUMBER0", std::to_string(ev.o)), "$RESOURCENAME0", good(ev.value)));
 			return subst(subst(loc.translated_at_offset(0x11ee0), "$NUMBER0", std::to_string(ev.o)), "$RESOURCENAME0", good(ev.value));
 		case 14: {
 			if (ev.who != me) return {};
@@ -7070,6 +7077,7 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 			color = _sview.leader_neon(env, me);
 			_msgX = ev.x, _msgY = ev.y;
 			_msgSound = "CITY_ASSIMILATED";
+			bubble(loc.translated_at_offset(0x1630));
 			return subst(loc.translated_at_offset(0x161c), "$CITYNAME0", city_name(ev.who, ev.value));
 		case 17:
 			if (ev.who != me) return {};
@@ -7082,6 +7090,7 @@ std::string MapRenderer::eventMessage2(const ron::sim::GameEvent& ev, uint32_t& 
 			color = _sview.leader_neon(env, me);
 			_msgX = ev.x, _msgY = ev.y;
 			_msgSound = "FIRST_CARAVAN";
+			bubble(subst(subst(loc.translated_at_offset(0x1658), "$NUMBER0", std::to_string(ev.o)), "$GOODNAME0", good(ev.o2)));
 			return subst(subst(subst(loc.translated_at_offset(0x1644), "$CITYNAME0", city_name(ev.other, ev.value)), "$NUMBER0",
 			                   std::to_string(ev.o)),
 			             "$GOODNAME1", good(ev.o2));
