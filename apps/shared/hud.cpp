@@ -91,6 +91,7 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 		const size_t buildings = t.find("<BUILDINGS>"), buildings_end = t.find("</BUILDINGS>");
 		const size_t units = t.find("<UNITS>"), units_end = t.find("</UNITS>");
 		const size_t spells = t.find("<SPELLS>"), spells_end = t.find("</SPELLS>");
+		const size_t goods = t.find("<GOODS>"), goods_end = t.find("</GOODS>");
 		const size_t library = t.find("<LIBRARY>"), library_end = t.find("</LIBRARY>");
 		size_t i = 0;
 		while ((i = t.find("<ENTRY name=\"", i)) != std::string::npos) {
@@ -129,6 +130,7 @@ bool Hud::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std:
 			if (i > buildings && i < buildings_end) help_["BUILDINGS/" + key] = out;
 			if (i > units && i < units_end) help_["UNITS/" + key] = out;
 			if (i > spells && i < spells_end) help_["SPELLS/" + key] = out;
+			if (i > goods && i < goods_end) help_["GOODS/" + key] = out;
 			if (i > library && i < library_end) help_["LIBRARY/" + key] = out;
 			i = s1;
 		}
@@ -373,6 +375,22 @@ bool Hud::help_key(const std::string& key, Tip& tip, const int* numbers) const {
 		}
 	}
 	return any;
+}
+
+// GOODS/<key> explains collection. The verbose example uses the same stock and rate as the row.
+void Hud::good_help(int good, Tip& tip, int stock, int rate) const {
+	static const char* keys[6] = {"FOOD", "TIMBER", "WEALTH", "KNOWLEDGE", "METAL", "OIL"};
+	if (good < 0 || good >= 6) return;
+	Tip body;
+	if (!help_key(std::string("GOODS/") + keys[good], body)) return;
+	for (std::string& line : body.lines) {
+		for (size_t p; (p = line.find("$NUMBER0")) != std::string::npos;) line.replace(p, 8, std::to_string(stock));
+		for (size_t p; (p = line.find("$STRING0")) != std::string::npos;) {
+			line.replace(p, 8, std::to_string(rate));
+			if (rate <= 0 && p > 0 && line[p - 1] == '+') line.erase(p - 1, 1);
+		}
+		if (line.find('$') == std::string::npos) tip.lines.push_back(std::move(line));
+	}
 }
 
 // Reuse the normal detail levels and markup. Some bullets (e.g. wonder effects) need
