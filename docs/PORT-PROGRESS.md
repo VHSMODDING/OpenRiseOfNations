@@ -91,6 +91,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   dérive Herd::process), Animal::process / work / do_idle (pâture, retour vers le troupeau, animaux de ferme), oiseaux
   (patrouille + Animal::think_bird), volées `Objects::add_flock`, visibilité AnimalData::is_seen. Joueurs 8 et 9
   valides comme dans Game::init_rules_and_teams.
+- Fermes : sélection, infobulle d'effectif et ordres de travail sur la carte, sans sprite supplémentaire.
 - Apparence des bâtiments : mise à jour du modèle en place lors des changements d'âge ou de type.
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
 - Pertes de PV des unités locales : repère rouge temporaire et barre de vie, même hors sélection.
@@ -2570,3 +2571,12 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 ### 2026-12-15 — README
 
 - Section « Contributors » ajoutée (VHSMODDING, ben-wright-1, mickeyc17).
+
+### 2026-12-18 — Sélection des fermes
+
+- Les fermes, rendues à part, manquaient dans la liste des bâtiments utilisée par la souris. Les inscrire
+  sans sprite dans `syncSimBuildings` et les ignorer dans la passe des sprites. Mêmes contrôles de visibilité.
+- Test local sans affichage sur une partie enregistrée : 10 fermes sur 10 sélectionnables avec effectif et
+  ordre de collecte à la bonne cible, contre 0 avant. Les 25 fermes non découvertes restent inaccessibles.
+- Vérification manuelle : survoler le champ à côté du citoyen, le sélectionner, puis y affecter un citoyen
+  d'un clic droit. Compilation Mac arm64 et 83 tests de régression réussis.
