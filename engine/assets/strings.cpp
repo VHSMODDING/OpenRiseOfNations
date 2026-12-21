@@ -202,15 +202,31 @@ std::string read_localised(const GameFiles& files, const std::string& name, Lang
 }
 
 StringTables::StringTables(const GameFiles& files, Language lang) {
-	auto table = [&](const std::string& name, std::vector<std::string>& out, bool raw) {
-		const XmlElement doc = parse_xml(read_localised(files, name, lang));
-		// The translated table keeps its spaces (the code joins pieces with them, e.g. ", " and " ").
-		for_each_element(doc, "STRING", [&](const XmlElement& e) {
-			out.push_back(raw ? decode_numeric(e.get("#raw")) : text_of(e));
-		});
-	};
-	table("internal_strings.xml", internal_, false);
-	table("translated_strings.xml", translated_, true);
+	{
+		const XmlElement doc = parse_xml(read_localised(files, "internal_strings.xml", lang));
+		for_each_element(doc, "STRING", [&](const XmlElement& e) { internal_.push_back(text_of(e)); });
+	}
+	{
+		// Offsets refer to the base table. Some translations (zh, ja, ko) reorder, omit and add rows.
+		// Match the stored keys, not hashes recomputed from the text, which may have been edited.
+		const XmlElement doc = parse_xml(read_localised(files, "translated_strings.xml", lang));
+		std::map<std::string, const XmlElement*> by_hash;
+		if (lang != Language::English) {
+			for_each_element(doc, "STRING", [&](const XmlElement& e) {
+				if (e.has("hash")) by_hash.emplace(e.get("hash"), &e);
+			});
+		}
+		if (!by_hash.empty() && !files.resolve("Data/translated_strings.xml").empty()) {
+			const XmlElement base = parse_xml(read_localised(files, "translated_strings.xml", Language::English));
+			for_each_element(base, "STRING", [&](const XmlElement& e) {
+				const auto it = by_hash.find(e.get("hash"));
+				translated_.push_back(decode_numeric((it == by_hash.end() ? e : *it->second).get("#raw")));
+			});
+		} else {
+			// Preserve spaces used to join fragments (e.g. ", " and " ").
+			for_each_element(doc, "STRING", [&](const XmlElement& e) { translated_.push_back(decode_numeric(e.get("#raw"))); });
+		}
+	}
 	{
 		const XmlElement doc = parse_xml(read_localised(files, "string_lookup.xml", lang));
 		for_each_element(doc, "CAT", [&](const XmlElement& cat) {
