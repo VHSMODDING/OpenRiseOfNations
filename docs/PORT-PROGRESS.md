@@ -2609,3 +2609,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   ordre de collecte à la bonne cible, contre 0 avant. Les 25 fermes non découvertes restent inaccessibles.
 - Vérification manuelle : survoler le champ à côté du citoyen, le sélectionner, puis y affecter un citoyen
   d'un clic droit. Compilation Mac arm64 et 83 tests de régression réussis.
+
+### 2026-12-21 — Contributions intégrées (PR #20 à #25 de mickeyc17)
+
+- Fusionnées sur `main` : #20 (fermes sélectionnables et cibles des ordres des citoyens), #21 (nom de ville : plus de
+  lecture hors du tableau avec une graine de carte à bit haut ; mêmes noms pour une graine ordinaire), #22 (les quatre
+  boutons de la minicarte déclenchent leur action au lieu de déplacer la caméra), #23 (tables traduites zh / ja / ko
+  réordonnées : lignes associées par leur attribut hash), #24 (textes courts sur la carte : exploration, caravanes,
+  assimilation), #25 (aide de récolte des ressources de base dans l'infobulle).
+- Vérifié : build complet, `ron-regression` 84/84, `ron-prod-check` identique, `ron-ui-check` 0 échec en en / fr / de /
+  zh / ja / ko, `ron-ctw-check --play 3` identique. Rendu à l'écran non vérifié.
+- #26 (ruines et ressources sur la minicarte) encore en brouillon : laissée ouverte.
