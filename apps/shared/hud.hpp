@@ -36,7 +36,7 @@ struct Object {
 	std::string tex_id;  // icon atlas (TEX_UNITS_n / TEX_BUILDINGS_n), "" for none
 	int tex_col = 0, tex_row = 0, tex_x = -1, tex_y = -1;
 	bool own = false;  // owned by the viewing player
-	int attack = -1, armor = -1, range = -1;  // stat values to show (-1: not shown)
+	std::string attack, armor, range;  // formatted combat stats, empty if not shown
 	// Buildings: construction progress of an unfinished site (0..100, -1 none), the production queue ([0] in progress).
 	int progress = -1;
 	bool building_site = false;

@@ -4274,6 +4274,26 @@ void MapRenderer::describeType(int type, hud::Tip& tip) {
 	}
 }
 
+// draw_stat (ui-spec 6): use the same bonuses as combat, including temporary ones.
+// A remembered building may stay selected after it leaves sight.
+static void combat_stats(const ron::sim::Game& game, int me, hud::Object& panel) {
+	namespace sim = ron::sim;
+	const auto* ob = game.object(panel.who, panel.o);
+	if (!ob || !ob->alive() || !ob->ptype || ob->type != panel.type) return;
+	if (!panel.own && !sim::object_is_now_seen(game, *ob, me)) return;
+	const auto& type = *ob->ptype;
+	if (panel.building && (!(ob->flags & sim::objflag::kActive) || type.attack <= 0)) return;
+	auto stat = [](int base, int total) -> std::string {
+		if (total <= 0) return {};
+		if (total > base && base > 0) return std::to_string(base) + "+" + std::to_string(total - base);
+		return std::to_string(total);
+	};
+	panel.attack = stat(type.attack / 10, sim::obj_attack(game, *ob) / 10);
+	panel.armor = stat(type.armor, sim::obj_armor(game, *ob));
+	const int lo = sim::obj_min_range(game, *ob), hi = sim::obj_max_range(game, *ob);
+	if (hi > 0) panel.range = lo > 0 && lo < hi ? std::to_string(lo) + "-" + std::to_string(hi) : std::to_string(hi);
+}
+
 hud::State MapRenderer::makeHudState() {
 	// A merchant probes nearby resources before unpacking, and can retain the previous
 	// good while moving. Only label an idle, deployed collector after an income update.
@@ -4349,10 +4369,6 @@ hud::State MapRenderer::makeHudState() {
 		ob.rgb[0] = tc[0], ob.rgb[1] = tc[1], ob.rgb[2] = tc[2];
 		ob.name = typeName(u->type) + collectionLabel(*u);
 		unitIcon_who_o_into_col_row_x_y(u->type, who, o, ob.tex_id, ob.tex_col, ob.tex_row, ob.tex_x, ob.tex_y);
-		const ron::sim::Type& T = _game->type(u->type);
-		ob.attack = T.attack > 0 ? T.attack / 10 : -1;  // draw_stat: base / 10 (+ bonus / 10, no bonuses yet)
-		ob.armor = T.armor > 0 ? T.armor : -1;
-		ob.range = T.max_range > 0 ? T.max_range : -1;
 		s.selection.push_back(ob);
 	}
 	for (const auto& [who, o] : _selectedBuilds) {
@@ -4384,6 +4400,7 @@ hud::State MapRenderer::makeHudState() {
 		ob.repeat = v->repeat;
 		s.selection.push_back(ob);
 	}
+	if (_game && s.selection.size() == 1) combat_stats(*_game, me, s.selection.front());
 	s.options = hudOptions();
 	if (_game && _selectedBuilds.size() == 1 && _selectedBuilds.front().first == me) {
 		// IFaceMain: a finished own Library replaces the command card with IFaceLibrary.

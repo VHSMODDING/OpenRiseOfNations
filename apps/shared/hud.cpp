@@ -1465,7 +1465,7 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 	// the icon at its left, right column with the icon at its right. Values in a 10 px font, white.
 	struct Stat {
 		const char* icon;
-		int value;
+		std::string value;
 		int id;  // OPTION_UNIT_INFO index (0 armor, 1 attack, 3 range)
 	};
 	std::vector<Stat> stats;
@@ -1474,9 +1474,9 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 		const IfaceRect cell = rect_in(e, "IFACERECT", "stat_long", pw, ph).offset(ox, oy);
 		ui.text_centered(ui.font(10, ron::kFontBold), o.staffing, cell, kWhite, kBlack);
 	}
-	if (o.attack >= 0) stats.push_back({"stat_attack", o.attack, 1});
-	if (o.armor >= 0) stats.push_back({"stat_armor", o.armor, 0});
-	if (o.range >= 0) stats.push_back({"stat_range", o.range, 3});
+	if (!o.attack.empty()) stats.push_back({"stat_attack", o.attack, 1});
+	if (!o.armor.empty()) stats.push_back({"stat_armor", o.armor, 0});
+	if (!o.range.empty()) stats.push_back({"stat_range", o.range, 3});
 	for (size_t i = 0; i < stats.size() && i < 8; i++) {
 		const int col = int(i % 2), row = int(i / 2);
 		const IfaceRect cell = rect_in(e, "IFACERECT", "stat_short", pw, ph, col * 4 + row).offset(ox, oy);
@@ -1487,7 +1487,7 @@ void Hud::draw_selected(UiRenderer& ui, const State& s) {
 		ui.add(bg, float(bx), float(cell.t));
 		ui.next_layer();
 		ui.add(icon, float(col == 0 ? cell.l : cell.r - icon.width), float(cell.t - 3));
-		ui.text_centered(ui.font(10), std::to_string(stats[i].value), {bx, bx + bg.width, cell.t, cell.b}, kWhite);
+		ui.text_centered(ui.font(10), stats[i].value, {bx, bx + bg.width, cell.t, cell.b}, kWhite);
 		ui.next_layer();
 	}
 }
