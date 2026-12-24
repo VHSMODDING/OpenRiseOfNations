@@ -1278,17 +1278,14 @@ void Hud::draw_minimap(UiRenderer& ui, const State& s) {
 		ui.add_quad("MINIMAP_FOG", xy, uv, kWhite, UiType::Multiply);
 		ui.next_layer();
 	}
-	// Blips (add_blip @008ce500): a black 1-pixel frame around an s x s square; buildings first, then units.
-	for (int pass = 0; pass < 2; pass++) {
-		for (const Blip& b : s.blips) {
-			if (b.building != (pass == 0)) continue;
-			float x, y;
-			world_to_minimap(b.x, b.y, s, x, y);
-			const int half = b.size / 2;
-			const float bx = std::floor(x) - float(half), by = std::floor(y) - float(half);
-			ui.fill(bx - 1, by - 1, float(b.size + 2), float(b.size + 2), kBlack, UiType::Normal);
-			ui.fill(bx, by, float(b.size), float(b.size), rgb(b.rgb[0], b.rgb[1], b.rgb[2]), UiType::Normal);
-		}
+	// Blips (add_blip @008ce500) in batch order: ruins, resources, buildings, units.
+	for (const Blip& b : s.blips) {
+		float x, y;
+		world_to_minimap(b.x, b.y, s, x, y);
+		const int half = b.size / 2;
+		const float bx = std::floor(x) - float(half), by = std::floor(y) - float(half);
+		ui.fill(bx - 1, by - 1, float(b.size + 2), float(b.size + 2), b.white_rim ? kWhite : kBlack, UiType::Normal);
+		ui.fill(bx, by, float(b.size), float(b.size), rgb(b.rgb[0], b.rgb[1], b.rgb[2]), UiType::Normal);
 	}
 	ui.next_layer();
 	// Pings (WorldMap::render_ping @008ca6d0, ui-spec 6.6): the "default" PING phase of EFFECTS/MINIMAP (64 x 64 alpha mask,
