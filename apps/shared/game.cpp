@@ -875,17 +875,26 @@ void MapRenderer::encodeUnits(rg::Encoder& enc) {
 	}
 }
 
-// Show damage to the visible unit targets of our selection without selecting them.
-// Use the full visibility check here: the draw list can include undetected cloaked units.
-std::set<std::pair<int32_t, int32_t>> MapRenderer::healthBarUnits() {
+// Include targets of selected troops and defenses only while in sight. Remembering
+// an enemy building under fog does not grant live information about its health.
+std::set<std::pair<int32_t, int32_t>> MapRenderer::healthBarObjects() {
 	std::set<std::pair<int32_t, int32_t>> bars(_selected.begin(), _selected.end());
 	const int me = localPlayer();
 	if (!_game || me < 0 || me >= 8) return bars;
+	auto add_target = [&](int who, int o) {
+		const auto* target = _game->object(who, o);
+		if (!target || !target->alive() || !ron::sim::is_enemy(*_game, me, who)) return;
+		if (target->is_unit && !static_cast<const ron::sim::Unit&>(*target).on_map()) return;
+		if (ron::sim::object_is_now_seen(*_game, *target, me)) bars.emplace(who, o);
+	};
 	for (const auto& u : _curView.units) {
-		if (u.who != me || u.target_o < 0 || !u.alive || !u.on_map || !bars.count({me, u.o})) continue;
-		const auto* target = _game->unit(u.target_who, u.target_o);
-		if (!target || !target->alive() || !target->on_map() || !ron::sim::is_enemy(*_game, me, u.target_who)) continue;
-		if (ron::sim::object_is_seen(*_game, *target, me, false)) bars.emplace(u.target_who, u.target_o);
+		if (u.who == me && u.target_o >= 0 && u.alive && u.on_map && bars.count({me, u.o}))
+			add_target(u.target_who, u.target_o);
+	}
+	for (const auto& [who, o] : _selectedBuilds) {
+		if (who != me) continue;
+		const auto* b = buildView_o(who, o);
+		if (b && b->alive && b->active && b->attacking) add_target(b->target_who, b->target_o);
 	}
 	return bars;
 }
@@ -910,22 +919,12 @@ void MapRenderer::trackUnitDamage() {
 	}
 }
 
-// Health bars over the selected units and their targets (ObjectsOut::draw_overlays, after tone mapping):
-// a camera-facing strip above the unit, green for the remaining hit points over dark red.
-void MapRenderer::encodeHealthBars(rg::Encoder& enc) {
-	if (_selected.empty() && _damageFlashes.empty()) return;
-	const auto bars = healthBarUnits();
-	static const ron::RenderState& bar_rs = *ron::find_render_state("Circle Blend");
+// Camera-facing health bars after tone mapping (ObjectsOut::draw_overlays).
+std::vector<ron::ColorVertex> MapRenderer::healthBarVertices(float upp) {
+	const auto bars = healthBarObjects();
 	std::vector<ron::ColorVertex> verts;
-	for (const SimUnitDrawn& u : _drawnUnits) {
-		if (u.max_hp <= 0) continue;
-		const auto flash = _damageFlashes.find(sim_key(u.who, u.o));
-		const bool hurt = flash != _damageFlashes.end() && u.who == localPlayer() && u.uid == flash->second.uid;
-		if (!hurt && !bars.count({u.who, u.o})) continue;
-		const float frac = std::clamp(float(u.hp) / float(u.max_hp), 0.0f, 1.0f);
-		// A fixed on-screen size (28 x 4 pixels), 34 pixels above the unit's feet.
-		const float upp = units_per_pixel(_zoom, float(_targets.width()));
-		const simd_float3 c = simd_make_float3(u.x, u.y, std::max(0.0f, _terrain.sample_height(u.x, u.y))) + kUp * (34.0f * upp);
+	auto add_bar = [&](simd_float3 c, int hp, int max_hp, bool hurt) {
+		const float frac = std::clamp(float(hp) / float(max_hp), 0.0f, 1.0f);
 		const float w = 28 * upp, h = 4 * upp;
 		auto vertex = [&](float x, float y, uint8_t r, uint8_t g, uint8_t b) {
 			const simd_float3 p = c + kRight * x + kUp * y;
@@ -944,7 +943,33 @@ void MapRenderer::encodeHealthBars(rg::Encoder& enc) {
 		};
 		quad(-w / 2, -w / 2 + w * frac, 40, 220, 40);
 		if (frac < 1) quad(-w / 2 + w * frac, w / 2, 120, 0, 0);
+	};
+	for (const SimUnitDrawn& u : _drawnUnits) {
+		if (u.max_hp <= 0) continue;
+		const auto flash = _damageFlashes.find(sim_key(u.who, u.o));
+		const bool hurt = flash != _damageFlashes.end() && u.who == localPlayer() && u.uid == flash->second.uid;
+		if (!hurt && !bars.count({u.who, u.o})) continue;
+		const auto feet = simd_make_float3(u.x, u.y, std::max(0.0f, _terrain.sample_height(u.x, u.y)));
+		add_bar(feet + kUp * (34.0f * upp), u.hp, u.max_hp, hurt);
 	}
+	for (const auto& b : _placed) {
+		if (!bars.count({b.who, b.o})) continue;
+		const auto* v = buildView_o(b.who, b.o);
+		if (!v || !v->alive || v->max_hit_points <= 0) continue;
+		// Match the building sprite origin. Farms only have an underlay.
+		const auto* g = b.asset ? b.asset->graphic : nullptr;
+		const float h = g && g->halfoffset ? 96.0f : 0.0f;
+		const auto base = simd_make_float3(b.x - h, b.y - h, _terrain.sample_height(b.x, b.y));
+		const float top = g ? 3.0f * float(g->spriteyoff) : 0.0f;
+		add_bar(base + kUp * std::max(34.0f * upp, top + 6.0f * upp), v->hit_points, v->max_hit_points, false);
+	}
+	return verts;
+}
+
+void MapRenderer::encodeHealthBars(rg::Encoder& enc) {
+	if (_selected.empty() && _selectedBuilds.empty() && _damageFlashes.empty()) return;
+	const auto verts = healthBarVertices(units_per_pixel(_zoom, float(_targets.width())));
+	static const ron::RenderState& bar_rs = *ron::find_render_state("Circle Blend");
 	if (verts.empty()) return;
 	rg::DrawUniforms du = rg::draw_uniforms(bar_rs, matrix_identity_float4x4);
 	enc.bind(bar_rs, rg::VertexKind::Colored);

@@ -94,6 +94,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Fermes : sélection, infobulle d'effectif et ordres de travail sur la carte, sans sprite supplémentaire.
 - Apparence des bâtiments : mise à jour du modèle en place lors des changements d'âge ou de type.
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
+- Barre de vie de la cible visible des troupes et défenses sélectionnées, bâtiments compris.
 - Pertes de PV des unités locales : repère rouge temporaire et barre de vie, même hors sélection.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
 - Noms de villes : les graines de scénario sur 32 bits restent valides pour les villes suivantes.
@@ -2631,3 +2632,11 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Vérifié : build complet, `ron-regression` 84/84, `ron-prod-check` identique, `ron-ui-check` 0 échec en en / fr / de /
   zh / ja / ko, `ron-ctw-check --play 3` identique. Rendu à l'écran non vérifié.
 - #26 (ruines et ressources sur la minicarte) encore en brouillon : laissée ouverte.
+
+### 2026-12-21 — Cibles des troupes et des défenses
+
+- La barre de vie suit aussi les bâtiments visés et la cible des défenses sélectionnées en train de tirer.
+  Une cible commune ne reçoit qu'une barre. La mémoire du brouillard ne suffit pas pour afficher ses PV.
+- Vérifié sans écran sur une partie enregistrée, en sélectionnant les attaquants de chaque camp. Les bâtiments
+  endommagés ont une barre partielle, les bâtiments alliés ou hors de vue n'en ont pas. Reste à vérifier en jeu
+  la position au-dessus des sprites à plusieurs niveaux de zoom.
