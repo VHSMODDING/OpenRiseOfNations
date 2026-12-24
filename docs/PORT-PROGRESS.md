@@ -2649,3 +2649,12 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Vérifié sans écran sur une partie enregistrée, en sélectionnant les attaquants de chaque camp. Les bâtiments
   endommagés ont une barre partielle, les bâtiments alliés ou hors de vue n'en ont pas. Reste à vérifier en jeu
   la position au-dessus des sprites à plusieurs niveaux de zoom.
+
+### 2026-12-24 — Contributions intégrées (PR #26 à #28 de mickeyc17), release 1.0.5
+
+- Fusionnées sur `main` : #26 (ruines et ressources découvertes sur la minicarte, revenu d'une ressource au survol),
+  #27 (barre de vie des bâtiments ennemis visés et des cibles d'une défense sélectionnée, seulement à vue),
+  #28 (panneau de sélection : bonus d'attaque et d'armure, portée minimale, stats des bâtiments défensifs).
+  Interface seulement. Build complet, `ron-regression` 84/84, `ron-prod-check` identique, `ron-ui-check` 0 échec
+  (en / fr / ja), `ron-ctw-check --play 3` identique. Rendu à l'écran non vérifié.
+- Version 1.0.5 (PR #20 à #28).
