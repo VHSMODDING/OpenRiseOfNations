@@ -27,6 +27,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   IA adverse (ai-spec étapes 1-11), capture / élimination / victoire. Détails et stubs : `docs/sim-implementation.md`.
 - HUD (`ui-port.md`) : barre, ressources, sélection, carte de commandes, minicarte, curseurs ; UI des scripts et
   audio (AVFoundation) ; menu principal avec l'art du jeu.
+- Sélection : attaque et armure avec bonus, portée minimale et maximale, statistiques des défenses actives.
 - Combat (Mac + SDL) : barre de vie des unités ennemies visibles visées par les unités locales sélectionnées.
 - Méthode : l'ingénierie inverse produit une spec dans `docs/` (fonctions/adresses citées, pas de code décompilé
   commité) + un outil JS de référence dans `re/tools/` ; le C++ est vérifié octet par octet contre ces références.
@@ -2608,6 +2609,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - #19 (routes des caravanes dessinées) refusée : approximation (routes effacées à l'abandon, seulement celles du joueur
   local, sans croisements). À faire plutôt d'après l'original : routes persistantes, visibles par tous sous le
   brouillard, croisements et rues (ordre de rendu dans `farms-spec.md`, tracé dans `economy-spec.md`).
+
+### 2026-12-21 — Statistiques de combat de la sélection
+
+- Le panneau détaillé consulte les valeurs de combat de l'unité ou du bâtiment défensif en activité.
+  Les bonus d'attaque et d'armure apparaissent à côté de la base et la portée tient compte de la distance
+  minimale. Une cible ennemie hors de vue ne donne pas accès à ces statistiques.
+- Vérifié sans écran sur une partie enregistrée en comparant le panneau aux valeurs de la simulation.
+  À contrôler à l'écran avec une catapulte, une unité près d'un général et une tour.
 
 ### 2026-12-15 — README
 
