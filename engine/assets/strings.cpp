@@ -227,10 +227,15 @@ StringTables::StringTables(const GameFiles& files, Language lang) {
 			for_each_element(doc, "STRING", [&](const XmlElement& e) { translated_.push_back(decode_numeric(e.get("#raw"))); });
 		}
 	}
-	{
-		const XmlElement doc = parse_xml(read_localised(files, "string_lookup.xml", lang));
+	// Technology effects are stored separately from the interface lookup table.
+	for (const std::string file : {"string_lookup.xml", "rules_string_lookup.xml"}) {
+		const bool rules = file == "rules_string_lookup.xml";
+		if (rules && files.resolve("Data/" + file).empty()) continue;
+		const XmlElement doc = parse_xml(read_localised(files, file, lang));
 		for_each_element(doc, "CAT", [&](const XmlElement& cat) {
-			std::vector<Entry>& list = cats_[uint32_t(std::strtoul(cat.get("hash").c_str(), nullptr, 10))];
+			const auto key = uint32_t(std::strtoul(cat.get("hash").c_str(), nullptr, 10));
+			if (rules && key != string_hash("BONUSDESC").hash) return;
+			std::vector<Entry>& list = cats_[key];
 			for (const XmlElement& s : cat.children) {
 				if (s.name != "STRING") continue;
 				list.push_back({uint32_t(std::strtoul(s.get("hash", "4294967295").c_str(), nullptr, 10)),

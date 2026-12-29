@@ -166,6 +166,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 
 ### Interface
 - Textes traduits : alignement des entrées sur les identifiants de la table de base pour les fichiers réordonnés.
+- Recherche : infobulles des améliorations de bâtiments et des quatre technologies finales de la bibliothèque.
 - Aide en jeu : âges, catégories de recherche de la bibliothèque, sorts, survol des unités locales et revenus
   de la ville, du marché et de la raffinerie.
 - **Infobulles et effectifs** : la carte de commandes affiche les descriptions disponibles des bâtiments et unités.
@@ -2649,6 +2650,16 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Vérifié sans écran sur une partie enregistrée, en sélectionnant les attaquants de chaque camp. Les bâtiments
   endommagés ont une barre partielle, les bâtiments alliés ou hors de vue n'en ont pas. Reste à vérifier en jeu
   la position au-dessus des sprites à plusieurs niveaux de zoom.
+
+### 2026-12-28 — Infobulles des recherches
+
+- Le survol d'une recherche de bâtiment ou d'une technologie finale de la bibliothèque présente les effets
+  de TECHBONUSES associés à cette recherche. Les textes BONUSDESC proviennent de rules_string_lookup.xml
+  dans la langue de l'installation. Les nombres viennent des constantes du niveau visé.
+- Vérifié sans écran sur Mac : 44 recherches, 93 descriptions dans chacune des huit langues, sans variable
+  brute, et détails masqués au niveau zéro. Tests de plusieurs valeurs dont le gain de savoir par érudit,
+  les impôts et les forts. ron-regression 84/84 et ron-ui-check sans échec dans les huit langues.
+  À vérifier en jeu : retour à la ligne des longues infobulles.
 
 ### 2026-12-24 — Contributions intégrées (PR #26 à #28 de mickeyc17), release 1.0.5
 

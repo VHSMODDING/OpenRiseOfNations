@@ -4253,6 +4253,37 @@ std::string MapRenderer::staffing(int who, int o) {
 	       std::to_string(b->gather_max);
 }
 
+// TECHBONUSES is indexed by bonus type, not by the position of the button.
+// Use the level being previewed, even if its prerequisite has not been researched.
+static int research_number(const ron::sim::Game& g, int bonus) {
+	namespace et = ron::sim::etype;
+	auto value = [&](const char* key, int index = 0) {
+		const int offset = ron::sim::constant_offset(key);
+		return offset < 0 ? -1 : g.rules->constants.at(uint32_t(offset + index * 4));
+	};
+	if (bonus == et::kVirtualReality) return value("global_prosperity");
+	if (bonus == 771) return value("spy_general_cost");
+	if (bonus >= 727 && bonus <= 729) return (bonus - 726) * value("fort_garrison_upgrade");
+	if (bonus >= 757 && bonus <= 759) return value("building_hp_upgrade");
+	if (bonus >= 766 && bonus <= 768) return value("attrition_upgrade", bonus - 766);
+	// Scholar help describes the increase per scholar, not the new total.
+	if (bonus >= et::kUniversity2 && bonus < et::kUniversity2 + 5) {
+		const int level = bonus - et::kUniversity2;
+		return (value("scholar_rate", level + 1) - value("scholar_rate", level)) / 256;  // EntryFraction
+	}
+	// These tables include the starting value at index zero.
+	static const struct { int first, count; const char* key; } levels[] = {
+		{et::kGranary2, 4, "granary_bonus"}, {et::kFishermen1, 3, "fishermen_bonus"},
+		{et::kLumbermill2, 3, "lumbermill_bonus"}, {et::kSmelter2, 3, "smelter_bonus"},
+		{712, 3, "temple_upgrade_terr"}, {715, 3, "temple_upgrade_hp"}, {718, 3, "temple_upgrade_range"},
+		{721, 3, "fort_upgrade_terr"}, {724, 3, "fort_upgrade_range"}, {730, 3, "fort_upgrade_los"},
+		{et::kTax1, 4, "territory_taxes"}, {et::kMerchants1, 4, "merchants_bonus"},
+	};
+	for (const auto& row : levels)
+		if (bonus >= row.first && bonus < row.first + row.count) return value(row.key, bonus - row.first + 1);
+	return -1;
+}
+
 void MapRenderer::describeType(int type, hud::Tip& tip) {
 	namespace sim = ron::sim;
 	const sim::Type& t = _game->type(type);
@@ -4270,6 +4301,21 @@ void MapRenderer::describeType(int type, hud::Tip& tip) {
 			_hud.type_help("LIBRARY/SCIENCE", tip, c.at(sim::constant_offset("tech_science_discount")),
 			               c.at(sim::constant_offset("tech_science_speedup")));
 		} else if (t.cat >= 0 && t.cat < 3) _hud.type_help(std::string("LIBRARY/") + keys[t.cat], tip);
+		return;
+	}
+	// Building research and the four final Library technologies have no GRAPH key.
+	if (type >= sim::kEndEpochs && type < sim::ptype::kGovBase) {
+		for (int i = sim::kBonuses; i < sim::kEndBonuses; ++i) {
+			const auto& effect = _game->type(i);
+			if (effect.preq[0] != type || effect.desc.empty()) continue;
+			std::string line = locStrings().lookup(sim::to_utf8(effect.desc), "BONUSDESC");
+			if (line.find("$NUMBER0") != std::string::npos) {
+				const int n = research_number(*_game, i);
+				if (n < 0) continue;
+				for (size_t pos; (pos = line.find("$NUMBER0")) != std::string::npos;) line.replace(pos, 8, std::to_string(n));
+			}
+			if (!line.empty() && line.find('$') == std::string::npos) tip.lines.push_back(std::move(line));
+		}
 		return;
 	}
 	if (t.help_name.empty()) return;
