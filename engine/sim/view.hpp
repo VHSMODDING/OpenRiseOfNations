@@ -91,6 +91,7 @@ struct BuildView {
 	// Fog of war (docs/fog-spec.md section 9.3), per player p = 0..7 (bit p):
 	uint8_t seen_by = 0;      // drawn for seat p: BuildData::is_seen(p) (seen now or remembered)
 	uint8_t now_seen_by = 0;  // currently seen by p: BuildData::is_now_seen(p) (WHITE tint; remembered only: GREY)
+	uint16_t uid = 0;  // a new building can reuse the same object slot
 	uint8_t ever_seen = 0, ever_seen_completed = 0;  // the raw memory masks (per player, not ally-combined)
 	// Production (docs/production-spec.md). Construction: progress = job_counter / construct_time (unfinished sites;
 	// the site completes when job_counter reaches construct_time). helpers = builders that worked on it last frame.

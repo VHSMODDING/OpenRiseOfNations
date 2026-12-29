@@ -95,6 +95,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Fermes : sélection, infobulle d'effectif et ordres de travail sur la carte, sans sprite supplémentaire.
 - Apparence des bâtiments : mise à jour du modèle en place lors des changements d'âge ou de type.
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
+- Bâtiments terminés : barre de vie à la sélection et avertissement temporaire en cas de dégâts locaux.
 - Barre de vie de la cible visible des troupes et défenses sélectionnées, bâtiments compris.
 - Pertes de PV des unités locales : repère rouge temporaire et barre de vie, même hors sélection.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
@@ -2621,6 +2622,17 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 ### 2026-12-15 — README
 
 - Section « Contributors » ajoutée (VHSMODDING, ben-wright-1, mickeyc17).
+
+### 2026-12-28 — Vie des bâtiments sélectionnés ou touchés
+
+- La sélection d’un bâtiment actif affiche aussi sa propre barre. Pour un autre joueur, exiger la visibilité
+  actuelle, même si le bâtiment est mémorisé. Conserver la barre de la cible des défenses locales.
+- Comparer les vues successives par propriétaire, emplacement et identifiant. Sur perte de PV d’un bâtiment
+  local terminé, réutiliser le repère et la durée de 15 images des unités. Exclure les changements de type
+  et de capacité. Aucun changement de la simulation.
+- Deux relectures locales sans affichage : 38 sélections sur 38 contre 0 avant, 106 baisses de PV échantillonnées,
+  brouillard, expiration et réutilisation des emplacements vérifiés. Mac arm64, 84 tests de régression réussis.
+  Contrôle visuel restant : hauteur de la barre sur les bâtiments de grande taille.
 
 ### 2026-12-18 — Sélection des fermes
 

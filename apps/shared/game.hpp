@@ -242,6 +242,7 @@ public:
 	std::set<std::pair<int32_t, int32_t>> healthBarObjects();
 	std::vector<ron::ColorVertex> healthBarVertices(float upp);
 	void encodeHealthBars(rg::Encoder& enc);
+	void trackBuildingDamage();
 	bool simulating();
 	void indexPrevView();
 	void trackUnitDamage();

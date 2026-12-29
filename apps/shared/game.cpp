@@ -892,11 +892,27 @@ std::set<std::pair<int32_t, int32_t>> MapRenderer::healthBarObjects() {
 			add_target(u.target_who, u.target_o);
 	}
 	for (const auto& [who, o] : _selectedBuilds) {
-		if (who != me) continue;
 		const auto* b = buildView_o(who, o);
-		if (b && b->alive && b->active && b->attacking) add_target(b->target_who, b->target_o);
+		if (!b || !b->alive || !b->active) continue;
+		if (who == me || (b->now_seen_by & (1u << me))) bars.emplace(who, o);
+		if (who == me && b->attacking) add_target(b->target_who, b->target_o);
 	}
 	return bars;
+}
+
+// make_view visits buildings in owner and slot order. Walk the two views together so
+// checking every frame stays linear even when many buildings take damage at once.
+void MapRenderer::trackBuildingDamage() {
+	const int me = localPlayer();
+	auto prev = _prevView.builds.begin();
+	for (const auto& b : _curView.builds) {
+		if (b.who != me || !b.alive || !b.active) continue;
+		while (prev != _prevView.builds.end() && (prev->who < me || (prev->who == me && prev->o < b.o))) ++prev;
+		if (prev == _prevView.builds.end() || prev->who != me) break;
+		if (prev->o != b.o || prev->uid != b.uid || !prev->alive || !prev->active || prev->type != b.type) continue;
+		if (prev->max_hit_points == b.max_hit_points && prev->hit_points > b.hit_points)
+			_damageFlashes[sim_key(me, b.o)] = {b.uid, _game->frame + 15};
+	}
 }
 
 // Compare consecutive simulation frames, including intermediate steps at fast speed.
@@ -953,15 +969,21 @@ std::vector<ron::ColorVertex> MapRenderer::healthBarVertices(float upp) {
 		add_bar(feet + kUp * (34.0f * upp), u.hp, u.max_hp, hurt);
 	}
 	for (const auto& b : _placed) {
-		if (!bars.count({b.who, b.o})) continue;
+		if (b.who < 0) continue;
+		const auto flash = _damageFlashes.find(sim_key(b.who, b.o));
+		const bool local_hit = flash != _damageFlashes.end() && b.who == localPlayer();
+		const bool bar = bars.count({b.who, b.o}) != 0;
+		if (!local_hit && !bar) continue;
 		const auto* v = buildView_o(b.who, b.o);
 		if (!v || !v->alive || v->max_hit_points <= 0) continue;
+		const bool hurt = local_hit && v->uid == flash->second.uid && v->active;
+		if (!hurt && !bar) continue;
 		// Match the building sprite origin. Farms only have an underlay.
 		const auto* g = b.asset ? b.asset->graphic : nullptr;
 		const float h = g && g->halfoffset ? 96.0f : 0.0f;
 		const auto base = simd_make_float3(b.x - h, b.y - h, _terrain.sample_height(b.x, b.y));
 		const float top = g ? 3.0f * float(g->spriteyoff) : 0.0f;
-		add_bar(base + kUp * std::max(34.0f * upp, top + 6.0f * upp), v->hit_points, v->max_hit_points, false);
+		add_bar(base + kUp * std::max(34.0f * upp, top + 6.0f * upp), v->hit_points, v->max_hit_points, hurt);
 	}
 	return verts;
 }
@@ -1081,6 +1103,7 @@ void MapRenderer::stepSimulation(int frames) {
 		indexPrevView();
 		_curView = ron::sim::make_view(*_game);
 		trackUnitDamage();
+		trackBuildingDamage();
 		// Test hook (headless): RON_RCLICK_TEST=frame,x,y right-clicks the world point (x, y) with every own citizen
 		// selected, through the execute_at_cursor resource hints (no object under the cursor).
 		static const char* rclick = getenv("RON_RCLICK_TEST");
