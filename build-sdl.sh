@@ -58,6 +58,7 @@ echo "Linking $EXE..."
 "$CXX" "${OBJS[@]}" "${LIBS[@]}" -o "$EXE"
 
 if [[ "$TARGET" == "windows" ]]; then
+	cp recomplauncher.json "$OUT/"
 	cp "$SDL_DIR/bin/SDL2.dll" "$OUT/"
 	mkdir -p "$OUT/resources"
 	cp apps/map-mac/resources/menu-logo.png "$OUT/resources/" 2>/dev/null || true
