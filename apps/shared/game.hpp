@@ -245,6 +245,9 @@ public:
 	bool simulating();
 	void indexPrevView();
 	void trackUnitDamage();
+	ron::Image loadAttritionUnderlay(const ron::GameFiles& files);
+	std::vector<ron::ColorVertex> attritionVertices();
+	void encodeAttrition(rg::Encoder& enc);
 	void stepSimulation(int frames);
 	uint32_t netChecksum();
 	bool issueMoveWho_objects_x_y(int who, const std::vector<int32_t>& objs, int32_t x, int32_t y);
@@ -589,7 +592,9 @@ private:
 	bool _netWaiting;
 	ron::sim::GameView _prevView, _curView;
 	std::unordered_map<int64_t, size_t> _prevIndex;  // sim_key(who, o) -> index in _prevView.units
-	struct DamageFlash { uint16_t uid; int until; };
+	struct DamageFlash { uint16_t uid = 0; int until = 0, attrition_until = 0; };
+	rg::TexRef _attritionTex;
+	const ron::RenderState* _attritionState = nullptr;
 	std::unordered_map<int64_t, DamageFlash> _damageFlashes;
 	std::map<std::pair<int, int>, int> _scenarioGraphic;  // (who, o) -> unit graphic from the scenario resolution
 	std::map<int32_t, int> _typeGraphic;                 // sim type -> fallback graphic (units created in game)

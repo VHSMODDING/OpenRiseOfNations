@@ -707,6 +707,12 @@ bool MapRenderer::init(const std::string& dir, const std::string& scenarioPath, 
 	white.width = white.height = 1;
 	white.rgba = {255, 255, 255, 255};
 	_white = makeTexture(white);
+	try {
+		const auto image = loadAttritionUnderlay(*_files);
+		if (!image.rgba.empty()) _attritionTex = makeTexture(image);
+	} catch (const std::exception& e) {
+		std::fprintf(stderr, "attrition underlay: %s\n", e.what());
+	}
 	_lookAt = _hasStartCamera ? _startCamera : simd_make_float3(_mesh.width / 2, _mesh.height / 2, 0);
 	// The interface: layout, UI draw layer, HUD, cursors, the minimap background (docs/ui-port.md).
 	try {
@@ -913,10 +919,80 @@ void MapRenderer::trackUnitDamage() {
 		const auto it = _prevIndex.find(key);
 		if (it == _prevIndex.end()) continue;
 		const auto& prev = _prevView.units[it->second];
-		if (prev.uid == u.uid && prev.alive && prev.on_map && prev.max_hit_points == u.max_hit_points &&
-		    prev.hit_points > u.hit_points)
-			_damageFlashes[key] = {u.uid, frame + 15};
+		if (prev.uid != u.uid || !prev.alive || !prev.on_map) continue;
+		if (!u.attrition_hit && (prev.max_hit_points != u.max_hit_points || prev.hit_points <= u.hit_points)) continue;
+		auto& flash = _damageFlashes[key];
+		if (flash.uid != u.uid) flash = {u.uid, 0, 0};
+		flash.until = frame + 15;
+		if (u.attrition_hit) flash.attrition_until = flash.until;
 	}
+}
+
+// UNDERLAYS texture indices refer to the TEXTURE entries of that section only.
+// Isolate the cell so linear filtering cannot bleed into an adjacent effect.
+ron::Image MapRenderer::loadAttritionUnderlay(const ron::GameFiles& files) {
+	_attritionState = nullptr;
+	ron::Image out;
+	const auto doc = ron::parse_xml(files.read_text("Data/effects_graphics.xml"));
+	ron::for_each_element(doc, "UNDERLAYS", [&](const ron::XmlElement& section) {
+		std::vector<std::string> textures;
+		const ron::XmlElement* effect = nullptr;
+		for (const auto& e : section.children) {
+			if (e.name == "TEXTURE") textures.push_back(ron::normalize_game_path(e.get("file")));
+			if (e.name == "UNDERLAY" && e.get("name") == "Attrition") effect = &e;
+		}
+		if (!effect) return;
+		const int index = effect->get_int("tex0", -1), size = effect->get_int("twidth", 0);
+		const int x = effect->get_int("tu", 0), y = effect->get_int("tv", 0);
+		if (index < 0 || size_t(index) >= textures.size() || size <= 0 || x < 0 || y < 0) return;
+		const auto path = files.resolve(textures[index]);
+		if (path.empty()) return;
+		const auto atlas = ron::parse_tga(ron::read_file(path));
+		if (x > atlas.width - size || y > atlas.height - size) return;
+		_attritionState = ron::find_render_state(effect->get("renderstate"));
+		if (!_attritionState) return;
+		out.width = out.height = size;
+		for (int row = 0; row < size; ++row) {
+			const auto start = atlas.rgba.begin() + 4 * (size_t(y + row) * atlas.width + x);
+			out.rgba.insert(out.rgba.end(), start, start + size * 4);
+		}
+	});
+	return out;
+}
+
+std::vector<ron::ColorVertex> MapRenderer::attritionVertices() {
+	std::vector<ron::ColorVertex> verts;
+	if (!_game || _damageFlashes.empty()) return verts;
+	for (const auto& u : _drawnUnits) {
+		if (u.who != localPlayer()) continue;
+		const auto it = _damageFlashes.find(sim_key(u.who, u.o));
+		if (it == _damageFlashes.end() || it->second.uid != u.uid) continue;
+		const int left = it->second.attrition_until - _game->frame;
+		if (left <= 0 || left > 15) continue;
+		// Attrition uses growth 0: fixed size, fade in and out over the first and last quarter.
+		const float t = (float(left) - 0.5f) / 15.0f;
+		const uint8_t alpha = uint8_t(255 * std::min({1.0f, t * 4, (1 - t) * 4}));
+		auto vertex = [&](float s, float v) {
+			const float x = u.x + (s - 0.5f) * 192, y = u.y + (v - 0.5f) * 192;
+			return ron::ColorVertex{x, y, std::max(0.0f, _terrain.sample_height(x, y)) + 4, 0, 0, 1, s, v, 255, 255, 255, alpha};
+		};
+		const auto a = vertex(0, 0), b = vertex(1, 0), c = vertex(1, 1), d = vertex(0, 1);
+		verts.insert(verts.end(), {a, b, c, a, c, d});
+	}
+	return verts;
+}
+
+void MapRenderer::encodeAttrition(rg::Encoder& enc) {
+	if (!_attritionTex || !_attritionState) return;
+	const auto verts = attritionVertices();
+	if (verts.empty()) return;
+	enc.bind(*_attritionState, rg::VertexKind::Colored);
+	enc.no_cull();
+	const auto vb = rg::make_buffer(verts.data(), verts.size() * sizeof(ron::ColorVertex));
+	enc.vertex_buffer(vb, 0);
+	enc.draw_uniforms(rg::draw_uniforms(*_attritionState, matrix_identity_float4x4));
+	enc.texture(0, _attritionTex);
+	enc.draw(rg::kTriangles, 0, int(verts.size()));
 }
 
 // Camera-facing health bars after tone mapping (ObjectsOut::draw_overlays).
@@ -3258,6 +3334,7 @@ void MapRenderer::renderInto(int w, int h, const rg::Output& output) {
 		static const ron::RenderState river_rs = river_water_state();
 		draw_mesh(river_rs, rg::VertexKind::Colored2, _riverWaterDraw, _riverWaterDraw.tex0, _riverWaterDraw.tex1);
 	}
+	encodeAttrition(enc);
 	// Fog of war last, so it also covers water (the original draws it before objects and water, terrain-spec B6).
 	encodeFog(enc);
 	

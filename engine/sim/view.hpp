@@ -31,6 +31,7 @@ struct UnitView {
 	AnimState anim = AnimState::Idle;
 	bool alive = false;
 	bool on_map = true;  // false: garrisoned / carried (not drawn)
+	bool attrition_hit = false;  // actual attrition damage during the last simulation step
 	bool packed = false;
 	int32_t group = -1;
 	int32_t order = 0;   // OrderType of the current order (0 = none)

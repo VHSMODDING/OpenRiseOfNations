@@ -352,6 +352,7 @@ void unit_init(Game& g, Unit& u, int32_t who, int32_t type, int32_t o, int32_t x
 	u.mana_burn = 0;
 	u.spell_time = 0;
 	u.attrition = 0;
+	u.attrition_hit_frame = -1;
 	u.air_alt = 0;
 	u.idle = 0;
 	u.damage_frame = 0;

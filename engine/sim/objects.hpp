@@ -274,6 +274,7 @@ struct Unit : Object {
 	int32_t tol = 0, offset = 0, start_dist = 0, valid_hit = 0, avoid_land = 0, avoid_sea = 0, endx = 0, endy = 0,
 	        traversed = 0;
 	int32_t announce_frame = 0;
+	int32_t attrition_hit_frame = -1;  // presentation only, not saved or checksummed
 
 	Order* front() { return orders.empty() ? nullptr : &orders.front(); }
 	const Order* front() const { return orders.empty() ? nullptr : &orders.front(); }
