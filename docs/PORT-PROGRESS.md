@@ -92,6 +92,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   dérive Herd::process), Animal::process / work / do_idle (pâture, retour vers le troupeau, animaux de ferme), oiseaux
   (patrouille + Animal::think_bird), volées `Objects::add_flock`, visibilité AnimalData::is_seen. Joueurs 8 et 9
   valides comme dans Game::init_rules_and_teams.
+- Clic droit : ordres limités aux unités locales, file avec Maj / Alt et marche offensive avec Ctrl.
 - Fermes : sélection, infobulle d'effectif et ordres de travail sur la carte, sans sprite supplémentaire.
 - Apparence des bâtiments : mise à jour du modèle en place lors des changements d'âge ou de type.
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
@@ -2641,6 +2642,16 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Vérifié : build complet, `ron-regression` 84/84, `ron-prod-check` identique, `ron-ui-check` 0 échec en en / fr / de /
   zh / ja / ko, `ron-ctw-check --play 3` identique. Rendu à l'écran non vérifié.
 - #26 (ruines et ressources sur la minicarte) encore en brouillon : laissée ouverte.
+
+### 2026-12-28 — Clic droit et ordres de déplacement
+
+- Consulter une unité adverse ne permet plus de lui donner des ordres. Le déplacement et l'attaque directe
+  prennent en compte Maj (ajout en fin de file) et Alt (en tête). Ctrl déclenche la marche offensive,
+  Ctrl + Alt force le déplacement. Le curseur et l'attaque utilisent le même test de sélection en coordonnées
+  d'interface, y compris sur écran Retina.
+- Vérifié sans écran sur Mac par le gestionnaire de clics en partie rapide à deux nations. Les ordres émis
+  respectent le joueur et la file. Deux destinations avec Maj donnent deux ordres, un clic simple les remplace.
+  À vérifier en jeu avec une sélection de plusieurs unités et à différentes échelles.
 
 ### 2026-12-21 — Cibles des troupes et des défenses
 

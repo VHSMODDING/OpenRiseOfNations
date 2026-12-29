@@ -1282,7 +1282,7 @@ bool MapRenderer::commandResourceHintAt(Pt p, uint32_t m) {
 	if (objs.empty()) return false;
 	int32_t pw = -1, po = -1, pt = -1;
 	if (pickAt_who_o_type(p, pw, po, pt)) return false;
-	return resourceHintAtGround(groundAt(p), objs, m);
+	return resourceHintAtGround(groundAt(toDrawable(p)), objs, m);
 }
 
 bool MapRenderer::resourceHintAtGround(simd_float2 g, const std::vector<int32_t>& objs, uint32_t m) {
@@ -1705,35 +1705,36 @@ void MapRenderer::commandAirPatrolAt(Pt p) {
 	issueAs_block(localPlayer(), [&]() -> bool { return _cm.issue_launch_patrol(*_game, objs, x, y); });
 }
 
+// Object picking uses UI points, ground projection uses drawable pixels.
 void MapRenderer::commandMoveAt(Pt p, uint32_t m) {
-	if (!_game || _selected.empty()) return;
-	if (commandRepairAt(p, m, false)) return;
-	if (commandGatherAt(p, m)) return;
-	if (commandTradeAt(p, m)) return;
-	if (commandGarrisonAt(p)) return;
-	if (commandResourceHintAt(p, m)) return;
-	{
-		// Planes: right-click an enemy = airstrike, the ground = patrol there.
-		bool planes = true;
-		for (const auto& [who, o] : _selected) {
-			const ron::sim::Unit* u = _game->unit(who, o);
-			if (!u || !ron::sim::unit_is_plane(*u)) planes = false;
-		}
-		if (planes) {
-			if (!commandAirstrikeAt(p)) commandAirPatrolAt(p);
-			return;
-		}
+	if (!_game || ownSelectedUnits().empty()) return;
+	const Pt drawable = toDrawable(p);
+	if (m & NSEventModifierFlagControl) {
+		const simd_float2 g = groundAt(drawable);
+		orderAtWorldX_y_modifiers(g.x, g.y, m, (m & NSEventModifierFlagOption) ? ron::sim::kMoveTo : ron::sim::kAttackTo);
+		return;
 	}
-	if (commandAttackAt(p)) return;
+	if (commandRepairAt(drawable, m, false)) return;
+	if (commandGatherAt(drawable, m)) return;
+	if (commandTradeAt(drawable, m)) return;
+	if (commandGarrisonAt(drawable)) return;
+	if (commandResourceHintAt(p, m)) return;
+	// Planes: right-click an enemy = airstrike, the ground = patrol there.
+	bool planes = true;
+	for (const auto& [who, o] : _selected) {
+		if (who != localPlayer()) continue;
+		const ron::sim::Unit* u = _game->unit(who, o);
+		if (!u || !ron::sim::unit_is_plane(*u)) planes = false;
+	}
+	if (planes) {
+		if (!commandAirstrikeAt(p)) commandAirPatrolAt(drawable);
+		return;
+	}
+	if (commandAttackAt(p, m)) return;
 	if (merchantHintAt(p)) return;
-	const simd_float2 g = groundAt(p);
-	const int32_t x = int32_t(std::lround(std::clamp(g.x, 0.0f, _mesh.width - 1))),
-	              y = int32_t(std::lround(std::clamp(g.y, 0.0f, _mesh.height - 1)));
-	transportHint(x, y);
-	std::map<int32_t, std::vector<int32_t>> by_owner;
-	for (const auto& [who, o] : _selected) by_owner[who].push_back(o);
-	for (const auto& [who, objs] : by_owner) issueMoveWho_objects_x_y(who, objs, x, y);
-	std::printf("move %zu unit(s) to (%d, %d) at frame %d\n", _selected.size(), x, y, _game->frame);
+	const simd_float2 g = groundAt(drawable);
+	transportHint(int32_t(std::lround(g.x)), int32_t(std::lround(g.y)));
+	orderAtWorldX_y_modifiers(g.x, g.y, m);
 }
 
 // Console::execute_at_cursor, merchants (COUNT_TYPE 61) or fishermen (317) right-clicking a seen good (find_good, not
@@ -1758,7 +1759,7 @@ bool MapRenderer::merchantHintAt(Pt p) {
 	if (!first) return false;
 	int32_t pw = -1, po = -1, pt = -1;
 	if (pickAt_who_o_type(p, pw, po, pt)) return false;
-	return merchantHintAtGround(groundAt(p));
+	return merchantHintAtGround(groundAt(toDrawable(p)));
 }
 
 bool MapRenderer::merchantHintAtGround(simd_float2 g) {
@@ -1858,37 +1859,17 @@ void MapRenderer::transportHint(int32_t x, int32_t y) {
 	if (!sim::unit_can_transport(*u)) orderFeedback((u->unit_masks2 & sim::kUnitMask2NoTransport) ? 0x3728 : 0x373c);
 }
 
-// Right-click on a drawn unit or building of another player: ATTACK for each owner's selected units that are at war
-// with it. Returns false when nothing hostile is under the cursor.
-bool MapRenderer::commandAttackAt(Pt p) {
-	int32_t tw = -1, to = -1;
-	float best = 30;  // pixels
-	for (const SimUnitDrawn& d : _drawnUnits) {
-		const simd_float3 base = simd_make_float3(d.x, d.y, std::max(0.0f, _terrain.sample_height(d.x, d.y)));
-		const float dist = simd_distance(screenOf(base + simd_make_float3(0, 0, 60)), simd_make_float2(float(p.x), float(p.y)));
-		if (dist < best) best = dist, tw = d.who, to = d.o;
-	}
-	if (tw < 0) {
-		const simd_float2 g = groundAt(p);
-		float bestw = 450;  // world units from the footprint centre
-		for (const PlacedBuilding& b : _placed) {
-			if (b.who < 0) continue;
-			if (_fogOn && !ron::sim::build_seen_by(*_game, _game->local_play, b.who, b.o)) continue;
-			const float dist = simd_distance(g, simd_make_float2(b.x, b.y));
-			if (dist < bestw) bestw = dist, tw = b.who, to = b.o;
-		}
-	}
-	if (tw < 0) return false;
-	std::map<int32_t, std::vector<int32_t>> by_owner;
-	for (const auto& [who, o] : _selected) {
-		if (ron::sim::is_enemy(*_game, who, tw)) by_owner[who].push_back(o);
-	}
-	if (by_owner.empty()) {
-		// Console::execute_at_cursor: a target of a nation we are neither allied nor at war with -> ping_target (RED)
-		// and Console::tell_no_war; no order.
-		const int me = localPlayer();
-		if (me < 0 || tw == me || tw >= ron::sim::kNumLeaders || ron::sim::is_ally(*_game, me, tw) || ron::sim::is_enemy(*_game, me, tw))
-			return false;
+// Use the cursor's hit test at every UI scale. Inspecting another player's
+// units must never issue orders on that player's behalf.
+bool MapRenderer::commandAttackAt(Pt p, uint32_t m) {
+	const int me = localPlayer();
+	const auto objs = ownSelectedUnits();
+	if (me < 0 || objs.empty()) return false;
+	int32_t tw = -1, to = -1, type = -1;
+	if (!pickAt_who_o_type(p, tw, to, type) || tw < 0 || tw >= ron::sim::kNumLeaders || tw == me) return false;
+	if (!ron::sim::is_enemy(*_game, me, tw)) {
+		if (ron::sim::is_ally(*_game, me, tw)) return false;
+		// A neutral nation: ping_target (RED) and Console::tell_no_war, no order.
 		const ron::sim::Object* t = _game->object(tw, to);
 		if (_sviewOn && t) _sview.add_event(float(t->x), float(t->y), 0xFFFF0000, scriptEnv());
 		ron::sim::GameEvent e;
@@ -1897,12 +1878,9 @@ bool MapRenderer::commandAttackAt(Pt p) {
 		gameMessage(e, scriptEnv(), scriptCallbacks());
 		return true;
 	}
-	for (const auto& [who, objs] : by_owner) {
-		_cm.play = who;
-		_cm.play_who = who;
-		if (_cm.issue_attack(*_game, objs, to, tw)) _cm.process_turn(*_game);
-	}
-	std::printf("attack %d:%d with %zu owner group(s) at frame %d\n", tw, to, by_owner.size(), _game->frame);
+	const auto q = (m & NSEventModifierFlagShift) ? ron::sim::kQueueLast :
+	               (m & NSEventModifierFlagOption) ? ron::sim::kQueueFirst : ron::sim::kQueueNew;
+	issueAs_block(me, [&]() { return _cm.issue_attack(*_game, objs, to, tw, q); });
 	return true;
 }
 
@@ -6056,7 +6034,7 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 				_placeType = -1, _targeting = -1;  // a right click cancels a pending placement or target
 				if (_sviewOn) _sview.set_instructions("");
 			} else if (!_selected.empty()) {
-				commandMoveAt(toDrawable(p), m);
+				commandMoveAt(p, m);
 			} else if (!_selectedBuilds.empty()) {
 				if (rallyOnObjectAt(p, m)) return;
 				const simd_float2 g = groundAt(toDrawable(p));
@@ -6073,16 +6051,16 @@ void MapRenderer::uiMouseUp_right_modifiers(Pt p, bool right, uint32_t m) {
 	} else if (_targeting >= 0) {
 		const simd_float2 g = groundAt(toDrawable(p));
 		if (_targeting == hud::kOptMoveTo) orderAtWorldX_y_modifiers(g.x, g.y, m);
-		if (_targeting == hud::kOptAttackTo && !commandAttackAt(toDrawable(p))) orderAtWorldX_y_modifiers(g.x, g.y, m, 2);
+		if (_targeting == hud::kOptAttackTo && !commandAttackAt(p, m)) orderAtWorldX_y_modifiers(g.x, g.y, m, 2);
 		if (_targeting == hud::kOptPatrol) orderAtWorldX_y_modifiers(g.x, g.y, m, 0);
 		if (_targeting == hud::kOptRepair) commandRepairAt(toDrawable(p), m, true);
 		if (_targeting == hud::kOptGuard) commandGuardAt(p, m);
 		if (_targeting == hud::kOptDisembark) commandDisembarkAt(p, m);
 		if (_targeting == hud::kOptAttackGround) commandAttackGroundAt(g.x, g.y, m);
 		if (_targeting == hud::kOptGarrison) commandGarrisonAt(toDrawable(p), true);
-		if (_targeting == hud::kOptAirstrike) commandAirstrikeAt(toDrawable(p));
+		if (_targeting == hud::kOptAirstrike) commandAirstrikeAt(p);
 		if (_targeting == hud::kOptAirPatrol) commandAirPatrolAt(toDrawable(p));
-		if (_targeting == cmdcard::kOptSpell) commandSpellAt(toDrawable(p));
+		if (_targeting == cmdcard::kOptSpell) commandSpellAt(p);
 		_targeting = -1;
 	} else if (pres() && pres()->mouse_selection_disabled) {
 		_boxing = false;  // mouse_selection_disable: clicks and boxes select nothing
