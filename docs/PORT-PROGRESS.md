@@ -97,6 +97,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
 - Barre de vie de la cible visible des troupes et défenses sélectionnées, bâtiments compris.
 - Pertes de PV des unités locales : repère rouge temporaire et barre de vie, même hors sélection.
+- Attrition des unités locales : effet au sol à chaque dégât, y compris les fractions de PV.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
 - Noms de villes : les graines de scénario sur 32 bits restent valides pour les villes suivantes.
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
@@ -2578,6 +2579,16 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   les affecter puis vérifier le bouton grisé. Vérifier aussi le déplacement de la caméra sur la carte.
 - Test local sans affichage sur 247 instants d'une partie, trois tailles et les deux modes de l'interface.
   648 sélections de citoyen inactif et 93 clics désactivés vérifiés. Compilation Mac arm64.
+
+### 2026-12-28 — Effet d’attrition des unités locales
+
+- Transmettre au rendu le tick de dégât effectif, même lorsqu’une escouade ne perd qu’une fraction de PV.
+  Le repère est transitoire, hors sauvegarde et somme de contrôle. Le changement de territoire seul ne suffit pas.
+- Charger la case Attrition de UNDERLAYS et son état de rendu depuis les fichiers du joueur. Fondu sur 15 images
+  de simulation comme le repère de dégâts. En son absence, la barre et le repère restent disponibles.
+- Mac arm64, 86 tests réussis. Deux relectures sans affichage : 1 483 ticks locaux dont 668 sans changement
+  des PV entiers. Vérification de la géométrie, du fondu, de l’expiration et de l’exclusion des unités adverses.
+  Taille et durée de l’effet à comparer à l’écran avec et sans ravitaillement.
 
 ### 2026-12-14 — Repère de dégâts des unités locales
 

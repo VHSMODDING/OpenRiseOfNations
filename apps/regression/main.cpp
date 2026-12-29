@@ -18,6 +18,8 @@
 #include "sim/ai.hpp"
 #include "sim/air.hpp"
 #include "sim/anim_assets.hpp"
+#include "sim/attrition.hpp"
+#include "sim/view.hpp"
 #include "sim/capture.hpp"
 #include "sim/checksum.hpp"
 #include "sim/combat.hpp"
@@ -308,6 +310,16 @@ int main(int argc, char** argv) {
     if (cu) unit_repair_damage(*r, *cu, 100000);
     check(cu && before >= 2 && dead == before - 1 && unit_curr_uber_size(*r, *cu) == before,
           "healing regenerates dead squad members");
+    // A single attrition tick can be less than a whole hit point for a squad.
+    UnitView v;
+    unit_view(*r, 0, cap, v, false);
+    const int hp = v.hit_points;
+    unit_suffer_attrition(*r, *cu);
+    ++r->frame;
+    check(unit_view(*r, 0, cap, v, false) && v.attrition_hit && v.hit_points == hp && cu->damage_frac > 0,
+          "fractional attrition is visible without a whole hit point change");
+    ++r->frame;
+    check(unit_view(*r, 0, cap, v, false) && !v.attrition_hit, "attrition hit is reported for one frame");
   }
   {  // pushers: a general (hero) shoves an idle friendly soldier out of its circles (Unit::detect_boat_collision)
     auto p = make();

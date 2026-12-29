@@ -217,6 +217,7 @@ void unit_process_attrition(Game& g, Unit& u) {
 
 // Unit::suffer_attrition: 1 hp for single units, 6/16 or 16/n sixteenths of a hit point per chain member.
 void unit_suffer_attrition(Game& g, Unit& u) {
+	u.attrition_hit_frame = g.frame;  // also for fractional squad damage, after the supply check
 	// The once-a-game warning (Leader +0x1f8, presentation): in non-allied territory, other = the owner, o = 1 when
 	// the owner is Russian (tribe 13), o2 = 1 when a Factory is available (supply wagons from it).
 	if (u.who >= 0 && u.who < 8 && !(g.attrition_warned & (1u << u.who))) {

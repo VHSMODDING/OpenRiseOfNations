@@ -38,6 +38,7 @@ void fill(const Game& g, const Unit& u, UnitView& v, bool with_guys) {
 	v.anim = u.guys.empty() ? AnimState::Idle : anim_state(u.guys[0].cur_anim);
 	v.alive = u.alive();
 	v.on_map = u.on_map();
+	v.attrition_hit = u.attrition_hit_frame >= 0 && u.attrition_hit_frame == g.frame - 1;
 	v.packed = (u.unit_masks & umask::kPacked) != 0;
 	v.group = u.group;
 	v.order = u.order_type();
