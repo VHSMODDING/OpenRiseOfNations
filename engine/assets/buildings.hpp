@@ -31,7 +31,13 @@ struct BuildGraphic {
 	std::vector<BuildAddon> addons;
 };
 
+// SCHOLARPOS entries in seating order, relative to the university centre.
+struct ScholarPosition {
+	int x, y, angle;
+};
+
 struct BuildCatalog {
+	std::vector<ScholarPosition> scholar_positions;
 	std::vector<BuildGraphic> builds;
 	std::map<std::string, size_t> by_lower;  // lowercase name -> index
 
