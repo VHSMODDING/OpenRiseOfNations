@@ -2,6 +2,7 @@
 # Package OpenRiseOfNations as a macOS app and a .dmg disk image:
 #   build/OpenRiseOfNations.app            (universal: Apple Silicon + Intel, ad-hoc signed)
 #   build/OpenRiseOfNations-<version>.dmg  (the app plus a shortcut to /Applications)
+#   build/OpenRiseOfNations-<version>-macos.zip  (RecompLauncher)
 # Needs only Apple's Command Line Tools. Set SKIP_BUILD=1 to reuse an existing build/ronmap.
 # Optional real signing / notarisation: set CODESIGN_ID="Developer ID Application: ..." (and notarise the .dmg yourself).
 set -euo pipefail
@@ -10,6 +11,7 @@ cd "$(dirname "$0")"
 NAME=OpenRiseOfNations
 VERSION=$(cat VERSION 2>/dev/null || echo 0.0.0)
 APP=build/$NAME.app
+ZIP=build/$NAME-$VERSION-macos.zip
 DMG=build/$NAME-$VERSION.dmg
 
 if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
@@ -59,6 +61,12 @@ echo "Signing ..."
 codesign --force --deep --options runtime --sign "${CODESIGN_ID:--}" "$APP"
 codesign --verify --verbose=1 "$APP"
 
+# Keep the manifest beside the signed bundle. Rebuild from scratch to avoid stale entries.
+echo "Creating $ZIP ..."
+rm -f "$ZIP"
+cp recomplauncher.json build/
+(cd build && /usr/bin/zip -qry "${ZIP##*/}" "$NAME.app" recomplauncher.json)
+
 echo "Creating $DMG ..."
 STAGE=build/dmg-stage
 rm -rf "$STAGE" "$DMG"
@@ -72,4 +80,5 @@ rm -rf "$STAGE"
 echo
 echo "Done:"
 echo "  $APP   ($(lipo -archs "$APP/Contents/MacOS/$NAME"))"
+echo "  $ZIP   ($(du -h "$ZIP" | cut -f1))"
 echo "  $DMG   ($(du -h "$DMG" | cut -f1))"
