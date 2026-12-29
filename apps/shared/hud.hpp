@@ -82,12 +82,20 @@ struct Blip {
 };
 
 // A minimap ping (Scene::add_ping / MessageWin::add_event, ui-spec 6.6): world point, the pinging leader's colour, the
-// graphic tick it started; the "default" EFFECTS/MINIMAP/PING phase and the owner-coloured square.
+// graphic tick it started and whether to use the attack effect.
 struct Ping {
 	float x = 0, y = 0;
 	uint8_t rgb[3] = {255, 255, 255};
 	int start_tick = 0, end_tick = 0;
-	bool flash = true;
+	bool flash = true, attack = false;
+};
+
+// One overlapping alpha mask from the attack ping in effects_graphics.xml.
+struct AttackPhase {
+	std::string texture;
+	float start = 1, end = 0;
+	uint32_t color = 0xFFFF0000;
+	bool fade = true;
 };
 
 // One line of the stats panel above the minimap (StatWinEntry2, StatWin::setup_normal_entries @7ecc40): the
@@ -197,6 +205,7 @@ struct State {
 	int hilite_option = -1, hilite_object = -1;
 	std::string highlight_tex;
 	std::vector<Ping> pings;
+	std::vector<AttackPhase> attack_phases;
 	// Options::describe for a command-card button: fills the tip (the HUD has already put the option's NAME / DESC in).
 	std::function<void(const Option&, Tip&)> describe;
 	// OPTION_MOUSEOVER_OBJECT: the map object under the mouse (UI point), its tip and a stable id; false = none.

@@ -1298,7 +1298,20 @@ void Hud::draw_minimap(UiRenderer& ui, const State& s) {
 		const int t = s.graphic_tick - pg.start_tick;
 		const float p = float(8 - (t % 8)) / 8.0f;  // 1 .. 1/8
 		const uint32_t col = rgb(pg.rgb[0], pg.rgb[1], pg.rgb[2]);
-		if (!s.ping_tex.empty() && pg.flash) {
+		if (pg.attack && pg.flash && !s.attack_phases.empty()) {
+			// WorldMap::render_ping (-10): successive 64px masks overlap at a fixed half-size of 16px.
+			const float xy[8] = {x - 16, y - 16, x + 16, y - 16, x + 16, y + 16, x - 16, y + 16};
+			const float uv[8] = {0, 0, 64, 0, 64, 64, 0, 64};
+			for (const auto& a : s.attack_phases) {
+				if (p < a.end || p > a.start) continue;
+				const float f = (p - a.end) / (a.start - a.end);
+				const float alpha = a.fade ? 2 * std::min(f, 1 - f) : 1;
+				std::string id;
+				if (alpha <= 0 || !ui.file_texture(a.texture, &id)) continue;
+				const uint32_t tint = (uint32_t(alpha * float(a.color >> 24)) << 24) | (a.color & 0xFFFFFF);
+				ui.add_quad(id, xy, uv, tint, UiType::ColorAlphaMod);
+			}
+		} else if (!s.ping_tex.empty() && pg.flash) {
 			// scaleby 1, scalespeed 0.5: the size grows from 1x to 1.5x over the cycle; alpha 2 * (p or 1 - p).
 			const float hs = 16.0f * (1.0f + (1.0f - p) * 0.5f);
 			const float alpha = p > 0.5f ? 2 * (1 - p) : 2 * p;

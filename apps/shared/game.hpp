@@ -737,7 +737,7 @@ private:
 	std::string _msgSound;
 	std::string _notice;  // the AnimNotice image of the line being built (IFaceMainBase::do_notice), empty for none
 	void showNotice(const std::string& text, const scriptview::Env& env);
-	void messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb);
+	void messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb, bool attack = false);
 	int _msgX = -1, _msgY = -1;
 	std::string eventMessage(const ron::sim::GameEvent& ev, uint32_t& color, int& ticks, bool& blink, const scriptview::Env& env);
 	void confirmDeclare(int whom);

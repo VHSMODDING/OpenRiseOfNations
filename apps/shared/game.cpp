@@ -4645,6 +4645,8 @@ hud::State MapRenderer::makeHudState() {
 	}
 	if (_sviewOn) {
 		s.pings = _sview.pings();
+		if (std::any_of(s.pings.begin(), s.pings.end(), [](const hud::Ping& p) { return p.attack; }))
+			s.attack_phases = _sview.attack_phases();
 		if (!s.pings.empty()) _ui.file_texture("art/AttackAlertCircle1.tga", &s.ping_tex);  // EFFECTS/MINIMAP/PING "default"
 	}
 	return s;
@@ -6963,7 +6965,7 @@ std::string MapRenderer::eventMessage(const ron::sim::GameEvent& ev, uint32_t& c
 		// Object::do_damage warnings (2684..2691, WHITE, standard duration): own city / capital / raid lines for the
 		// victim; allied lines (2685, 2687) when the victim is another leader allied with the console; the unit lines
 		// (2689 raided, 2690 scout, 2691 attacked) only when the attacker is not allied with the victim.
-		// TODO(ui): the ping (-10) / ANNOUNCE_CIRCLE and the S_* sounds.
+		// The attack ping (-10) follows the same recipient checks as this message.
 		const int m = ev.value;
 		if (m == 2683) {  // CtW: the campaign's hero in danger (the hero's name; do_notice in RED; S_YOUR_CAPITAL_ATTACKED)
 			if (ev.who != me) return {};
@@ -7513,8 +7515,8 @@ void MapRenderer::gameMessage(const ron::sim::GameEvent& ev, const scriptview::E
 
 // The located event (MessageWin::add_event: minimap ping in the message colour, ANNOUNCE_CIRCLE) and the
 // SoundGlobal one-shot of the message just added.
-void MapRenderer::messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb) {
-	if (_sviewOn && _msgX >= 0 && _msgY >= 0) _sview.add_event(float(_msgX), float(_msgY), color, env);
+void MapRenderer::messageExtras(uint32_t color, const scriptview::Env& env, const scriptview::Callbacks& cb, bool attack) {
+	if (_sviewOn && _msgX >= 0 && _msgY >= 0) _sview.add_event(float(_msgX), float(_msgY), color, env, attack);
 	if (!_msgSound.empty() && _sviewOn) _sview.play_global(_msgSound, cb);
 	if (_headless && !_msgSound.empty()) std::printf("frame %d: sound %s\n", _game->frame, _msgSound.c_str());
 }
@@ -7862,7 +7864,7 @@ void MapRenderer::consumeScript() {
 			_msgSound.clear(), _msgX = _msgY = -1, _notice.clear();
 			const std::string text = eventMessage(ev, color, ticks, blink, env);
 			if (!text.empty() && _sviewOn) _sview.game_message(text, color, env, ticks, blink);
-			if (!text.empty() || (ev.kind == 20 && !_msgSound.empty())) messageExtras(color, env, cb);
+			if (!text.empty() || (ev.kind == 20 && !_msgSound.empty())) messageExtras(color, env, cb, ev.kind == 9);
 			if (!text.empty() && _headless) std::printf("frame %d: message: %s\n", _game->frame, text.c_str());
 			if (!text.empty()) showNotice(text, env);
 			_notice.clear();
