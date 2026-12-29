@@ -109,6 +109,7 @@ GameView make_view(const Game& g, bool with_guys) {
 			BuildView bv;
 			bv.who = b->who;
 			bv.o = b->o;
+			bv.uid = b->uid;
 			bv.type = b->type;
 			bv.color = g.leaders[size_t(who)].color;
 			bv.x = b->x;
