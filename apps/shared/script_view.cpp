@@ -56,9 +56,19 @@ bool View::init(const ron::GameFiles& files, const ron::IfaceLayout& layout, std
 			arrow_tex_ = ron::normalize_game_path(e.get("texture"));
 			arrow_head_px_ = e.get_int("tex_arrowhead", 18);
 		});
+		attack_phases_.clear();
 		ron::for_each_element(eg, "PING", [&](const ron::XmlElement& e) {
-			if (ron::to_lower(e.get("name")) != "default" || !ping_tex_.empty()) return;
-			if (const ron::XmlElement* ph = e.child("PHASE")) ping_tex_ = ron::normalize_game_path(ph->get("texture"));
+			if (ron::to_lower(e.get("name")) != "attack") return;
+			for (const auto& ph : e.children) {
+				if (ph.name != "PHASE") continue;
+				hud::AttackPhase a;
+				a.texture = ron::normalize_game_path(ph.get("texture"));
+				a.start = ph.get_float("start_pct", 1.0f);
+				a.end = ph.get_float("end_pct");
+				a.fade = ph.get_int("usealpha") != 0;
+				if (!ph.get("color").empty()) a.color = uint32_t(std::strtoul(ph.get("color").c_str(), nullptr, 0));
+				if (!a.texture.empty() && a.start > a.end) attack_phases_.push_back(a);
+			}
 		});
 		const ron::XmlElement sg = ron::parse_xml(files.read_text("Data/soundglobals.xml"));
 		ron::for_each_element(sg, "GLOBAL", [&](const ron::XmlElement& e) {
@@ -235,8 +245,10 @@ void View::consume(const ScriptPresentation& p, const Env& env, const Callbacks&
 	marks_ = std::move(marks);
 }
 
-void View::add_event(float x, float y, uint32_t color, const Env& env) {
+void View::add_event(float x, float y, uint32_t color, const Env& env, bool attack) {
 	hud::Ping pg;
+	pg.attack = attack;
+	if (attack) color = kRed;
 	pg.x = x, pg.y = y;
 	pg.rgb[0] = uint8_t(color >> 16), pg.rgb[1] = uint8_t(color >> 8), pg.rgb[2] = uint8_t(color);
 	pg.start_tick = env.tick;

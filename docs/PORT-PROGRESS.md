@@ -28,6 +28,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - HUD (`ui-port.md`) : barre, ressources, sélection, carte de commandes, minicarte, curseurs ; UI des scripts et
   audio (AVFoundation) ; menu principal avec l'art du jeu.
 - Sélection : attaque et armure avec bonus, portée minimale et maximale, statistiques des défenses actives.
+- Alertes d'attaque sur la minicarte : les phases rouges de l'effet attack distinguent le danger des autres messages.
 - Combat (Mac + SDL) : barre de vie des unités ennemies visibles visées par les unités locales sélectionnées.
 - Méthode : l'ingénierie inverse produit une spec dans `docs/` (fonctions/adresses citées, pas de code décompilé
   commité) + un outil JS de référence dans `re/tools/` ; le C++ est vérifié octet par octet contre ces références.
@@ -2658,3 +2659,11 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   Interface seulement. Build complet, `ron-regression` 84/84, `ron-prod-check` identique, `ron-ui-check` 0 échec
   (en / fr / ja), `ron-ctw-check --play 3` identique. Rendu à l'écran non vérifié.
 - Version 1.0.5 (PR #20 à #28).
+
+### 2026-12-28 — Alertes d'attaque sur la minicarte
+
+- Les avertissements de dégâts destinés au joueur (événement 9) marquent leur position en rouge.
+  Le HUD superpose les masques de l'effet attack selon les intervalles, couleurs et fondus de
+  effects_graphics.xml. Le texte des messages et les autres repères conservent leurs couleurs.
+- Vérifié sur Mac sans écran avec les quatre textures installées, les sommets et couleurs des huit temps du
+  cycle, le filtrage des destinataires et l'expiration. Reste à vérifier en jeu lors d'un raid hors champ.

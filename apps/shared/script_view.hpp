@@ -80,7 +80,7 @@ public:
 	}
 	// MessageWin::add_event @007e9b70 for a located message: a minimap ping in its colour (ping_times: the
 	// profile default, 180 ticks taken as for script pings) and the ANNOUNCE_CIRCLE; the older pings stay.
-	void add_event(float x, float y, uint32_t color, const Env& env);
+	void add_event(float x, float y, uint32_t color, const Env& env, bool attack = false);
 	// PingSplineGenerator::add_arrow @910100: a ping path (world points, >= 2) drawn as an arrow strip in `color` for
 	// `duration` graphic ticks (180), with the add_event of its end point. `preview` replaces the local drag preview.
 	void add_ping_arc(const std::vector<std::array<float, 2>>& pts, uint32_t color, const Env& env);
@@ -97,6 +97,7 @@ public:
 
 	// MessageWin::scenario_message_rect of the last draw (get_objectives_*): all zero when no objectives are shown.
 	ron::sim::ScriptRect objectives_rect() const { return objectives_rect_; }
+	const std::vector<hud::AttackPhase>& attack_phases() const { return attack_phases_; }
 	const std::vector<hud::Ping>& pings() const { return pings_; }
 	struct Announce {  // MessageWin::add_event's shrinking ANNOUNCE_CIRCLE (8 ticks) on the terrain
 		float x = 0, y = 0;
@@ -163,7 +164,8 @@ private:
 	const ron::GameFiles* files_ = nullptr;
 	const ron::IfaceLayout* layout_ = nullptr;
 	const ron::XmlElement *rm_el_ = nullptr, *msg_el_ = nullptr, *popup_el_ = nullptr;
-	std::string arrow_tex_, ping_tex_;
+	std::string arrow_tex_;
+	std::vector<hud::AttackPhase> attack_phases_;
 	int arrow_head_px_ = 18;
 	uint64_t last_seq_ = 0;
 	std::vector<Message> messages_;
