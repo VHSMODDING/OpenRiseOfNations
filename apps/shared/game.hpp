@@ -282,7 +282,7 @@ public:
 	void commandAirPatrolAt(Pt p);                // LAUNCH_PATROL at the ground point
 	std::vector<int32_t> ownAirObjects();         // own selected planes, and own selected bases holding planes
 	void commandMoveAt(Pt p, uint32_t m = 0);
-	bool commandAttackAt(Pt p);
+	bool commandAttackAt(Pt p, uint32_t m);
 	bool issueAttackWho_objects_targetWho_target(int who, const std::vector<int32_t>& objs, int tw, int to);
 	int graphicForUnit(const ron::sim::UnitView& u);
 	int graphicForPiece_fallback(int32_t piece, int fallback);
