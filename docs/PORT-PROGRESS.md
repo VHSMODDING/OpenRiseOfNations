@@ -93,6 +93,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
   (patrouille + Animal::think_bird), volées `Objects::add_flock`, visibilité AnimalData::is_seen. Joueurs 8 et 9
   valides comme dans Game::init_rules_and_teams.
 - Fermes : sélection, infobulle d'effectif et ordres de travail sur la carte, sans sprite supplémentaire.
+- Universités du joueur : affichage des érudits aux places SCHOLARPOS, avec leurs animations de cours.
 - Apparence des bâtiments : mise à jour du modèle en place lors des changements d'âge ou de type.
 - Rendu des troupeaux de ressources (Mac + SDL) : variantes choisies par la simulation, sans cible de clic.
 - Barre de vie de la cible visible des troupes et défenses sélectionnées, bâtiments compris.
@@ -2504,6 +2505,15 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Test intégré : activer une deuxième ville avec une graine dont le bit de poids fort vaut 1 et vérifier
   son nom et le compteur. 84 tests réussis. Sur une rediffusion locale, les neuf villes fondées après
   le départ portent un nom de leur liste nationale. Sept indices étaient hors limites auparavant.
+
+### 2026-12-28 — Érudits dans les universités
+
+- Lire les places SCHOLARPOS dans le catalogue des bâtiments. Retrouver la place de chaque érudit local
+  dans la chaîne des occupants d’une université active. Réutiliser la figurine et l’horloge de la simulation.
+  Les érudits à l’intérieur ne sont pas des cibles de clic.
+- Relecture sans affichage sur Mac arm64 : 5 166 présences vérifiées, de zéro à sept érudits par université,
+  huit animations, départs et exclusion des occupants adverses. 84 tests de régression réussis.
+- À contrôler à l’écran : alignement sur les bancs selon le style et l’âge, puis sélection du bâtiment.
 
 ### 2026-12-14 — Apparence des bâtiments après amélioration
 

@@ -2066,6 +2066,29 @@ void MapRenderer::encodeFog(rg::Encoder& enc) {
 	enc.draw_indexed(rg::kTriangles, int(_fog.indices.size()), _fogIB, 0, rg::kIndexU32);
 }
 
+// The university's first occupant teaches, the rest study (guy_set_anim).
+// Count preceding scholars along the inside chain, not by unit number or training queue.
+static const ron::ScholarPosition* scholar_seat(const ron::sim::Game& g, const ron::sim::UnitView& u,
+                                                const ron::BuildCatalog& catalog) {
+	namespace sim = ron::sim;
+	auto scholar = [](int type) { return type == sim::ptype::kScholars || type == sim::ptype::kScholarsKorean; };
+	if (!scholar(u.type) || u.who != g.local_play) return nullptr;
+	const sim::Unit* cur = g.unit(u.who, u.o);
+	if (!cur || cur->uid != u.uid) return nullptr;
+	for (const auto& seat : catalog.scholar_positions) {
+		if (cur->inside_up < 0 || cur->inside_up_who != u.who) return nullptr;
+		const auto* parent = g.object(u.who, cur->inside_up);
+		if (!parent || !parent->alive() || parent->inside_down != cur->o || parent->inside_down_who != u.who) return nullptr;
+		if (!parent->is_unit) {
+			if (parent->type != sim::ptype::kUniversity || !(parent->flags & sim::objflag::kActive)) return nullptr;
+			return &seat;
+		}
+		if (!scholar(parent->type)) return nullptr;
+		cur = static_cast<const sim::Unit*>(parent);
+	}
+	return nullptr;
+}
+
 // Interpolates the last two simulation frames by the time since the last step (graphic_percent).
 void MapRenderer::buildFigures() {
 	_figures.clear();
@@ -2078,8 +2101,10 @@ void MapRenderer::buildFigures() {
 		return float(v * 360.0 / 4294967296.0) + 180.0f;                  // GuyOut::draw adds 180 degrees
 	};
 	for (const ron::sim::UnitView& u : _curView.units) {
-		if (!u.alive || !u.on_map) continue;
-		if (_fogOn && !(u.seen_by & (1u << (_game->local_play & 7)))) continue;  // GraphicPieces::draw_unit: is_seen
+		if (!u.alive) continue;
+		const auto* seat = u.on_map ? nullptr : scholar_seat(*_game, u, _builds);
+		if (!u.on_map && (!seat || u.guys.empty())) continue;
+		if (!seat && _fogOn && !(u.seen_by & (1u << (_game->local_play & 7)))) continue;  // GraphicPieces::draw_unit: is_seen
 		// Herd animals use -TYPE0/1/2 rather than age variants. Their simulation piece
 		// selects the graphic even when graphicForUnit has no default for the type.
 		const bool herd = u.who == ron::sim::kHerdWho;
@@ -2099,6 +2124,12 @@ void MapRenderer::buildFigures() {
 			f.x = mix(prev.x, cur.x);
 			f.y = mix(prev.y, cur.y);
 			f.angle_deg = angle(prev.angle, cur.angle);
+			if (seat) {
+				// Inside units share the building centre. Like the sprite, offsets use three world units per texel.
+				f.x = float(u.x) + 3.0f * seat->x;
+				f.y = float(u.y) + 3.0f * seat->y;
+				f.angle_deg = float(seat->angle) + 180.0f;
+			}
 			if (u.type >= 0 && u.type < ron::sim::kNumTypes && _game->type(u.type).domain == 2) {
 				// Aircraft fly at the sim's altitude, banked and pitched.
 				f.z = float(prev.z) + float(cur.z - prev.z) * float(t);
@@ -2125,7 +2156,7 @@ void MapRenderer::buildFigures() {
 		}
 		d.count = _figures.size() - d.first;
 		// The fish are scenery. Picking them as units would intercept a right-click on the resource.
-		if (!herd) _drawnUnits.push_back(d);
+		if (!herd && !seat) _drawnUnits.push_back(d);  // clicks on scholars still pick the university
 	}
 	// Corpses: the death animation, then its last pose until the corpse expires (combat-spec 6). Hidden where the
 	// player does not see the cell now (deaths are skipped by is_seen of their cell, fog-spec 9.3).

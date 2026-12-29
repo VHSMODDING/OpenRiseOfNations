@@ -36,7 +36,11 @@ const BuildGraphic* BuildCatalog::find_variant(const std::string& type, const st
 
 BuildCatalog load_build_catalog(const GameFiles& files, const std::map<std::string, std::string>& anim_names) {
 	BuildCatalog cat;
-	for_each_element(parse_xml(files.read_text("Data/building_graphics.xml")), "BUILD", [&](const XmlElement& e) {
+	const auto doc = parse_xml(files.read_text("Data/building_graphics.xml"));
+	for_each_element(doc, "SCHOLARPOS", [&](const XmlElement& e) {
+		cat.scholar_positions.push_back({e.get_int("x", 0), e.get_int("y", 0), e.get_int("angle", 0)});
+	});
+	for_each_element(doc, "BUILD", [&](const XmlElement& e) {
 		BuildGraphic g;
 		g.name = e.get("name");
 		if (g.name.empty()) return;
@@ -62,7 +66,7 @@ BuildCatalog load_build_catalog(const GameFiles& files, const std::map<std::stri
 	});
 	// Farms are a separate <FARM texture=...><DEFAULT><AGE0 spritexoff ...>, registered here under the name "FARM". The game
 	// draws no farm sprite (docs/farms-spec.md): only the texture is used, as a fallback for the tileset's FARMTEX.
-	for_each_element(parse_xml(files.read_text("Data/building_graphics.xml")), "FARM", [&](const XmlElement& e) {
+	for_each_element(doc, "FARM", [&](const XmlElement& e) {
 		BuildGraphic g;
 		g.name = "FARM";
 		g.texture = normalize_game_path(e.get("texture"));
