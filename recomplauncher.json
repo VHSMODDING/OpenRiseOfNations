@@ -1,0 +1,31 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "OpenRiseOfNations",
+  "repo": "VHSMODDING/OpenRiseOfNations",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Select your Rise of Nations: Extended Edition installation folder containing Data and scenario.",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "OpenRiseOfNations.app",
+      "OpenRiseOfNations.exe"
+    ],
+    "args": [
+      "{input:game}"
+    ],
+    "env": {
+      "RON_NO_UPDATE_CHECK": "1"
+    },
+    "opens": "game"
+  }
+}
