@@ -11,6 +11,7 @@
 #include "sim/economy.hpp"
 #include "sim/groups.hpp"
 #include "sim/guard.hpp"
+#include "sim/heroes.hpp"
 #include "sim/search.hpp"
 #include "../shared/command_card.hpp"
 #include "keymap.hpp"
@@ -4330,23 +4331,55 @@ void MapRenderer::describeType(int type, hud::Tip& tip) {
 	}
 	if (t.help_name.empty()) return;
 	const std::string key = sim::to_utf8(t.help_name);
+	const int me = localPlayer();
+	auto bonus = [&](const char* name, int level = 1) {
+		const int off = sim::constant_offset(name);
+		return off < 0 ? -1 : _game->rules->constants.at(uint32_t(off + 4 * (level - 1)));
+	};
+	const bool player = me >= 0 && me < sim::kNumLeaders;
 	if (t.kind == sim::Kind::Spell) {
 		_hud.type_help("SPELLS/" + key, tip);
 	} else if (t.kind == sim::Kind::Unit) {
-		_hud.type_help("UNITS/" + key, tip);
+		if (key == "GENERAL" && player) {
+			const int armor = bonus("general_rally_armor") * (1 + sim::general_upgrade(*_game, me));
+			const int range = bonus("general_building_range");
+			// The garrison bullet uses a single value for both stats.
+			_hud.type_help("UNITS/" + key, tip, armor, range == bonus("general_building_attack") ? range : -1);
+		} else _hud.type_help("UNITS/" + key, tip);
 	} else if (t.kind == sim::Kind::Build) {
 		if (sim::is_wonder_type(type)) {
 			_hud.type_help("BUILDINGS/" + key, tip, wonder_help(*_game, type));
 			return;
 		}
 		// Use the same level-dependent percentages as City::calc_gather.
-		const int me = localPlayer();
-		auto bonus = [&](const char* name, int level) {
-			const int off = sim::constant_offset(name);
-			return off < 0 ? -1 : _game->rules->constants.at(uint32_t(off + 4 * (level - 1)));
-		};
 		int number = -1, number1 = -1;
-		if (type >= sim::ptype::kVillage && type <= sim::ptype::kMetropolis) {
+		if (type == sim::ptype::kTemple && player) {
+			// Border and HP research are independent of one another and of attack range.
+			auto level = [&](int first) {
+				for (int i = 2; i >= 0; --i)
+					if (sim::has_preq(*_game, me, first + i)) return i + 2;
+				return 1;
+			};
+			int borders = bonus("temple_upgrade_terr", level(712));
+			int hp = bonus("temple_upgrade_hp", level(715));
+			int range = sim::get_temple_range(*_game, me);
+			if (sim::has_wonder(*_game, me, sim::ptype::kTikal)) {
+				// Match territory.cpp (floor), build.cpp and unit_stats.cpp (ceil).
+				const int factor = 100 + bonus("tikal_temple_hp");
+				borders = borders * factor / 100;
+				hp = (hp * factor + 99) / 100;
+				range = (range * factor + 99) / 100;
+			}
+			if (_game->ctw && _game->leaders[size_t(me)].num_bonus_cards[32])
+				borders = borders * (100 + bonus("ctw_missionaries_bonus")) / 100;
+			_hud.type_help("BUILDINGS/" + key, tip, {{"$NUMBER0", std::to_string(borders)},
+			                                      {"$NUMBER1", std::to_string(hp)}, {"$NUMBER2", std::to_string(range)}});
+			return;
+		}
+		if (type == sim::ptype::kFarm && player && bonus("farms_per_city_level") == 0) {
+			// If city level affects the cap there is no single limit for the build menu.
+			number = sim::get_farm_limit(*_game, me);
+		} else if (type >= sim::ptype::kVillage && type <= sim::ptype::kMetropolis) {
 			number = bonus("city_gather", 1);
 			number1 = bonus("city_gather", 2);
 		} else if (type == sim::ptype::kRefinery) {
