@@ -74,6 +74,12 @@ struct Option {
 	bool orange = false;   // setup_button: ORANGE (255,160,0) for on / mixed (AUTO_EXPLORE on, mixed stance or form)
 };
 
+// One waypoint of a selected local building (WorldMap, ui-spec 6.6).
+struct RallyMark {
+	float x, y;
+	bool last;
+};
+
 struct Blip {
 	float x = 0, y = 0;  // world units
 	uint8_t rgb[3] = {255, 255, 255};
@@ -166,6 +172,7 @@ struct State {
 	const std::vector<uint8_t>* fog = nullptr;
 	int fog_xs = 0, fog_ys = 0;
 	std::vector<Blip> blips;
+	std::vector<RallyMark> rally;
 	float view_corners[4] = {0, 0, 0, 0};  // the main view's screen corners (0,0) and (w,h) on z = 0: x0, y0, x1, y1
 	bool has_territory = false;  // the "MINIMAP_TERRITORY" texture (owner border colours) is registered
 	int territory_xs = 0, territory_ys = 0;

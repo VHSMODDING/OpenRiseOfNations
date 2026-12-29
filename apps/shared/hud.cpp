@@ -1287,6 +1287,22 @@ void Hud::draw_minimap(UiRenderer& ui, const State& s) {
 		ui.fill(bx - 1, by - 1, float(b.size + 2), float(b.size + 2), b.white_rim ? kWhite : kBlack, UiType::Normal);
 		ui.fill(bx, by, float(b.size), float(b.size), rgb(b.rgb[0], b.rgb[1], b.rgb[2]), UiType::Normal);
 	}
+	// Rally points sit above blips. Mark the last point of each route with an X.
+	if (!s.rally.empty()) ui.next_layer();
+	for (const auto& mark : s.rally) {
+		float x, y;
+		world_to_minimap(mark.x, mark.y, s, x, y);
+		x = std::floor(x), y = std::floor(y);
+		ui.fill(x - 1, y - 1, 2, 2, kWhite);
+		if (mark.last) {
+			for (int d = 1; d <= 3; ++d) {
+				ui.fill(x - d - 1, y - d - 1, 1, 1, kWhite);
+				ui.fill(x + d, y - d - 1, 1, 1, kWhite);
+				ui.fill(x - d - 1, y + d, 1, 1, kWhite);
+				ui.fill(x + d, y + d, 1, 1, kWhite);
+			}
+		}
+	}
 	ui.next_layer();
 	// Pings (WorldMap::render_ping @008ca6d0, ui-spec 6.6): the "default" PING phase of EFFECTS/MINIMAP (64 x 64 alpha mask,
 	// half-size 16 px x the usescale term, alpha a triangle wave over the 8-tick cycle) and the pinging player's square

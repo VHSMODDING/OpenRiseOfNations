@@ -4428,6 +4428,21 @@ hud::State MapRenderer::makeHudState() {
 		const uint8_t* tc = kUnitTeamColors[std::clamp(v->color, 0, 8)];
 		ob.rgb[0] = tc[0], ob.rgb[1] = tc[1], ob.rgb[2] = tc[2];
 		ob.name = typeName(v->type);
+		if (ob.own && v->alive && !v->rally_inside) {
+			for (size_t i = 0; i < v->rally.size(); ++i) {
+				const auto& point = v->rally[i];
+				int x = point.x, y = point.y;
+				if (point.action == 3) {
+					// An air target stores (slot, owner), not coordinates. Don't track it through fog.
+					const auto* target = _game->object(y, x);
+					if (!target || !target->alive() || !ron::sim::object_is_now_seen(*_game, *target, me)) continue;
+					if (target->is_unit && !static_cast<const ron::sim::Unit&>(*target).on_map()) continue;
+					x = target->x, y = target->y;
+				}
+				if (x < 0 || y < 0 || x >= s.world_w || y >= s.world_h) continue;
+				s.rally.push_back({float(x), float(y), i + 1 == v->rally.size()});
+			}
+		}
 		if (_selectedBuilds.size() == 1 && _selected.empty()) ob.staffing = staffing(who, o);
 		const ron::sim::Type& T = _game->type(v->type);
 		ob.tex_id = ron::sim::to_utf8(T.tex.id), ob.tex_col = T.tex.col, ob.tex_row = T.tex.row;
