@@ -2623,6 +2623,17 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 
 - Section « Contributors » ajoutée (VHSMODDING, ben-wright-1, mickeyc17).
 
+### 2026-12-28 — Vie des bâtiments sélectionnés ou touchés
+
+- La sélection d’un bâtiment actif affiche aussi sa propre barre. Pour un autre joueur, exiger la visibilité
+  actuelle, même si le bâtiment est mémorisé. Conserver la barre de la cible des défenses locales.
+- Comparer les vues successives par propriétaire, emplacement et identifiant. Sur perte de PV d’un bâtiment
+  local terminé, réutiliser le repère et la durée de 15 images des unités. Exclure les changements de type
+  et de capacité. Aucun changement de la simulation.
+- Deux relectures locales sans affichage : 38 sélections sur 38 contre 0 avant, 106 baisses de PV échantillonnées,
+  brouillard, expiration et réutilisation des emplacements vérifiés. Mac arm64, 84 tests de régression réussis.
+  Contrôle visuel restant : hauteur de la barre sur les bâtiments de grande taille.
+
 ### 2026-12-18 — Sélection des fermes
 
 - Les fermes, rendues à part, manquaient dans la liste des bâtiments utilisée par la souris. Les inscrire
@@ -2642,17 +2653,6 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Vérifié : build complet, `ron-regression` 84/84, `ron-prod-check` identique, `ron-ui-check` 0 échec en en / fr / de /
   zh / ja / ko, `ron-ctw-check --play 3` identique. Rendu à l'écran non vérifié.
 - #26 (ruines et ressources sur la minicarte) encore en brouillon : laissée ouverte.
-
-### 2026-12-28 — Vie des bâtiments sélectionnés ou touchés
-
-- La sélection d’un bâtiment actif affiche aussi sa propre barre. Pour un autre joueur, exiger la visibilité
-  actuelle, même si le bâtiment est mémorisé. Conserver la barre de la cible des défenses locales.
-- Comparer les vues successives par propriétaire, emplacement et identifiant. Sur perte de PV d’un bâtiment
-  local terminé, réutiliser le repère et la durée de 15 images des unités. Exclure les changements de type
-  et de capacité. Aucun changement de la simulation.
-- Deux relectures locales sans affichage : 38 sélections sur 38 contre 0 avant, 106 baisses de PV échantillonnées,
-  brouillard, expiration et réutilisation des emplacements vérifiés. Mac arm64, 84 tests de régression réussis.
-  Contrôle visuel restant : hauteur de la barre sur les bâtiments de grande taille.
 
 ### 2026-12-21 — Cibles des troupes et des défenses
 
