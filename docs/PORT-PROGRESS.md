@@ -99,6 +99,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Pertes de PV des unités locales : repère rouge temporaire et barre de vie, même hors sélection.
 - Soins et attrition (`sim/attrition.*`, `process_healing`).
 - Noms de villes : les graines de scénario sur 32 bits restent valides pour les villes suivantes.
+- Points de ralliement des bâtiments locaux sélectionnés sur la minicarte, croix à la dernière destination.
 - Garnisons (`sim/garrison.*`) : entrer, sortir, tout éjecter, flèches ; commandes + UI.
 - Transports : les unités terrestres embarquent, traversent l'eau et débarquent (propagation du flag de chemin 4 à
   chaque arrivée sur un point, comme `Unit::do_move`). Déterminisme vérifié (Europe 6000 frames, arm64 = x86_64).
@@ -2630,6 +2631,15 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
   ordre de collecte à la bonne cible, contre 0 avant. Les 25 fermes non découvertes restent inaccessibles.
 - Vérification manuelle : survoler le champ à côté du citoyen, le sélectionner, puis y affecter un citoyen
   d'un clic droit. Compilation Mac arm64 et 83 tests de régression réussis.
+
+### 2026-12-28 — Ralliement sur la minicarte
+
+- La minicarte affiche les points de passage des bâtiments sélectionnés du joueur local et une croix
+  à la fin de chaque trajet. Les unités maintenues en garnison n'ont pas de destination extérieure.
+  Un ordre aérien vise un objet dont il faut vérifier la visibilité avant de montrer sa position.
+- Vérifié sur Mac sans écran : création et remplacement par une commande de ralliement, ajout avec Maj,
+  géométrie des points et de la croix, sélection multiple, cible cachée ou périmée, désélection.
+  À contrôler en jeu sur la minicarte avec une caserne et plusieurs points de passage.
 
 ### 2026-12-21 — Contributions intégrées (PR #20 à #25 de mickeyc17)
 
