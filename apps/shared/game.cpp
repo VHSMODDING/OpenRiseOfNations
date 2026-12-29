@@ -4240,6 +4240,62 @@ void MapRenderer::fillStatLines(std::vector<hud::StatLine>& out) {
 	}
 }
 
+// The indices in BUILDINGS help are sparse and do not follow the order of the bullets.
+static std::map<std::string, std::string> wonder_help(const ron::sim::Game& g, int type) {
+	namespace sim = ron::sim;
+	using namespace ron::sim::ptype;
+	std::map<std::string, std::string> values{{"$STRING0", std::to_string(g.type(type).wonder_val)}};
+	auto rule = [&](const char* name) {
+		const int off = sim::constant_offset(name);
+		return off < 0 ? -1 : g.rules->constants.at(uint32_t(off));
+	};
+	auto set = [&](int index, const char* name) {
+		const int n = rule(name);
+		if (n >= 0) values["$NUMBER" + std::to_string(index)] = std::to_string(n);
+	};
+	switch (type) {
+		case kPyramids: set(1, "pyramids_commerce"); set(2, "pyramids_city_limit"); set(3, "pyramids_food"); break;
+		case kColossus: set(1, "colossus_wealth"); set(2, "colossus_pop_cap"); set(4, "colossus_commerce"); break;
+		case kHangingGardens: set(1, "hanging_gardens_knowledge"); break;
+		case kTerraCotta: {
+			set(2, "terra_cotta_free");
+			// Build::process uses 15 ticks per second with a special half-second delay for 7.
+			const int d = rule("terra_cotta_delay");
+			if (d < 0) break;
+			char seconds[32];
+			std::snprintf(seconds, sizeof seconds, "%.3g", d == 7 ? 0.5 : d / 15.0);
+			std::string delay = seconds;
+			using L = ron::Language;
+			const auto lang = ron::current_language();
+			if (lang == L::French || lang == L::German || lang == L::Italian || lang == L::Spanish)
+				std::replace(delay.begin(), delay.end(), '.', ',');
+			// Spanish uses NUMBER3 where the other translations use STRING3.
+			values["$NUMBER3"] = values["$STRING3"] = delay;
+			break;
+		}
+		case kColosseum: set(1, "colosseum_territory_bonus"); set(2, "colosseum_attrition"); set(5, "colosseum_fort_cost"); break;
+		case kTikal: set(1, "tikal_timber"); set(3, "tikal_timber_commerce"); set(4, "tikal_temple_hp"); break;
+		case kPorcelain:
+			set(1, "porcelain_ships");
+			// The text gives one percentage for two bonuses, which can differ in rules.xml.
+			if (rule("porcelain_rare") == rule("porcelain_market")) set(2, "porcelain_rare");
+			break;
+		case kRedFort: set(1, "red_fort_heal"); break;
+		case kAngkorWat: set(2, "angkor_metal"); set(3, "angkor_ships"); set(4, "angkor_metal_commerce"); break;
+		case kVersailles: set(1, "versailles_knowledge_costs"); set(4, "versailles_units_move"); break;
+		case kLiberty:
+			set(2, "liberty_attrition");
+			if (rule("liberty_bombers") == rule("liberty_air_defense")) set(3, "liberty_bombers");
+			break;
+		case kKremlin: set(1, "kremlin_commerce"); set(2, "kremlin_attrition"); break;
+		case kTajMahal: set(1, "taj_building_hp"); set(2, "taj_wealth"); set(3, "taj_wealth_commerce"); break;
+		case kEiffel: set(1, "eiffel_oil"); set(2, "eiffel_tower_territory_bonus"); set(3, "eiffel_oil_commerce"); break;
+		case kSupercollider: set(1, "super_buy"); set(2, "super_sell"); break;
+		case kSpaceProgram: set(3, "space_air_speed"); set(4, "space_air_cost"); break;
+	}
+	return values;
+}
+
 // Match the gather order's slot check, including assigned citizens on their way and scholars
 // inside the university. Never read live staffing for another player's buildings through fog.
 std::string MapRenderer::staffing(int who, int o) {
@@ -4279,6 +4335,10 @@ void MapRenderer::describeType(int type, hud::Tip& tip) {
 	} else if (t.kind == sim::Kind::Unit) {
 		_hud.type_help("UNITS/" + key, tip);
 	} else if (t.kind == sim::Kind::Build) {
+		if (sim::is_wonder_type(type)) {
+			_hud.type_help("BUILDINGS/" + key, tip, wonder_help(*_game, type));
+			return;
+		}
 		// Use the same level-dependent percentages as City::calc_gather.
 		const int me = localPlayer();
 		auto bonus = [&](const char* name, int level) {

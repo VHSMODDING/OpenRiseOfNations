@@ -168,6 +168,7 @@ MinGW), avec des parties LAN crossplay Mac ↔ Windows. Pas de compatibilité r�
 - Textes traduits : alignement des entrées sur les identifiants de la table de base pour les fichiers réordonnés.
 - Aide en jeu : âges, catégories de recherche de la bibliothèque, sorts, survol des unités locales et revenus
   de la ville, du marché et de la raffinerie.
+- **Merveilles** : points et effets dans les infobulles des 17 merveilles selon les règles de la partie.
 - **Infobulles et effectifs** : la carte de commandes affiche les descriptions disponibles des bâtiments et unités.
   La sélection et le survol indiquent les places occupées et la capacité de nos bâtiments de collecte en activité.
 - **Ordres des citoyens** : Maj + clic droit sur un chantier ou un bâtiment endommagé ajoute le travail à la file.
@@ -2559,6 +2560,14 @@ livrés, puis ce lot pour le reste). Une comparaison statique de `bhs_builtin_ta
 - Vérification locale sans affichage dans huit langues : les 35 recherches ordinaires de la bibliothèque aux
   quatre niveaux de détail, 45 pouvoirs décrits au niveau normal. Effectifs vérifiés séparément.
   Compilation Mac et 83 tests du moteur réussis. À vérifier à l'écran : recherche de sciences, marché et raffinerie.
+
+### 2026-12-28 — Aide des merveilles
+
+- Résoudre les paramètres NUMBER et STRING par leur nom dans les entrées BUILDINGS. Les valeurs des merveilles
+  viennent du type et des constantes. Pour l’armée de terre cuite, le délai de 7 correspond à une demi-seconde.
+- Test local sans affichage : 64 lignes sur 65 contre 14 auparavant, dans huit langues. Vérification des quatre
+  niveaux de détail et de constantes modifiées. Une ligne de la Tour de porcelaine reste masquée quand son unique
+  pourcentage ne peut exprimer les deux taux différents des marchés et des ressources rares.
 
 ### 2026-12-13 — Descriptions des bâtiments et des unités, places de collecte
 

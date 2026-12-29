@@ -393,17 +393,24 @@ void Hud::good_help(int good, Tip& tip, int stock, int rate) const {
 	}
 }
 
-// Reuse the normal detail levels and markup. Some bullets (e.g. wonder effects) need
-// additional values from the simulation. Keep the other bullets, never show raw tokens.
 void Hud::type_help(const std::string& key, Tip& tip, int number, int number1) const {
+	std::map<std::string, std::string> values;
+	if (number >= 0) values["$NUMBER0"] = std::to_string(number);
+	if (number1 >= 0) values["$NUMBER1"] = std::to_string(number1);
+	type_help(key, tip, values);
+}
+
+// Keep the detail level and original markup. Only omit bullets with unresolved placeholders.
+void Hud::type_help(const std::string& key, Tip& tip, const std::map<std::string, std::string>& values) const {
 	Tip body;
 	if (!help_key(key, body)) return;
 	for (std::string& line : body.lines) {
-		for (int k = 0; k < 2; ++k) {
-			const int value = k == 0 ? number : number1;
-			if (value < 0) continue;
-			const std::string token = "$NUMBER" + std::to_string(k);
-			for (size_t p; (p = line.find(token)) != std::string::npos;) line.replace(p, token.size(), std::to_string(value));
+		for (size_t p = 0; (p = line.find('$', p)) != std::string::npos;) {
+			const size_t end = line.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_", p + 1);
+			const auto it = values.find(line.substr(p, end - p));
+			if (it == values.end()) break;
+			line.replace(p, it->first.size(), it->second);
+			p += it->second.size();
 		}
 		if (line.find('$') == std::string::npos) tip.lines.push_back(std::move(line));
 	}

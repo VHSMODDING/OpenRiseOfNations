@@ -226,6 +226,7 @@ public:
 	int verbosity() const { return verbosity_; }
 	void good_help(int good, Tip& tip, int stock, int rate) const;
 	void type_help(const std::string& key, Tip& tip, int number = -1, int number1 = -1) const;
+	void type_help(const std::string& key, Tip& tip, const std::map<std::string, std::string>& values) const;
 	// Scene::load_help_key for `key` (a "CATEGORY/NAME" key uses NAME) with $NUMBER0 / $NUMBER1 = numbers[0..1].
 	bool help_key(const std::string& key, Tip& tip, const int* numbers) const;
 	void set_hotkey_text(const std::string& s) const { hotkey_ = s; }
